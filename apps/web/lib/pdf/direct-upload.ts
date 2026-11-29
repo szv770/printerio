@@ -16,7 +16,17 @@ export type StageResult = { ok: true; path: string } | { ok: false; error: strin
 export interface StageDeps {
   getSlot(claimedBytes: number): Promise<{ ok: true; path: string; token: string } | { ok: false; error: string }>;
   upload(path: string, token: string, file: File): Promise<{ error: { message: string } | null }>;
+  /** Overridable in tests so retry backoff doesn't actually sleep. */
+  wait?(ms: number): Promise<void>;
 }
+
+// supabase-js's storage client catches a dropped connection / DNS / CORS failure itself and returns it as
+// an `error` rather than throwing, so on the wire a flaky mobile upload looks identical to Supabase
+// actually rejecting the file. Tell them apart by message so the user isn't told "use a smaller file" for
+// what's really a connection problem, and retry the kind that's worth retrying.
+const NETWORK_ERROR_PATTERN = /failed to fetch|load failed|network ?error|ECONNRESET|ETIMEDOUT/i;
+const UPLOAD_ATTEMPTS = 3;
+const RETRY_DELAY_MS = [1000, 2000];
 
 export async function stageLargeFile(file: File, deps: StageDeps): Promise<StageResult> {
   let slot;
@@ -26,13 +36,23 @@ export async function stageLargeFile(file: File, deps: StageDeps): Promise<Stage
     return { ok: false, error: UPLOAD_NETWORK_FAILED };
   }
   if (!slot.ok) return { ok: false, error: slot.error };
-  try {
-    const { error } = await deps.upload(slot.path, slot.token, file);
-    if (error) return { ok: false, error: `Storage refused the upload (${error.message}). Try again, or use a smaller file.` };
-  } catch {
-    return { ok: false, error: UPLOAD_NETWORK_FAILED };
+
+  const wait = deps.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  for (let attempt = 1; attempt <= UPLOAD_ATTEMPTS; attempt++) {
+    let error: { message: string } | null;
+    try {
+      ({ error } = await deps.upload(slot.path, slot.token, file));
+    } catch {
+      error = { message: "Failed to fetch" };
+    }
+    if (!error) return { ok: true, path: slot.path };
+    // A previous attempt's bytes may have actually landed even though the client saw a failure first;
+    // Supabase reporting a conflict on retry means the file is already there, so that counts as success.
+    if (/already exists/i.test(error.message)) return { ok: true, path: slot.path };
+    if (!NETWORK_ERROR_PATTERN.test(error.message)) return { ok: false, error: `Storage refused the upload (${error.message}). Try again, or use a smaller file.` };
+    if (attempt < UPLOAD_ATTEMPTS) await wait(RETRY_DELAY_MS[attempt - 1] ?? 1000);
   }
-  return { ok: true, path: slot.path };
+  return { ok: false, error: UPLOAD_NETWORK_FAILED };
 }
 
 /** The browser half of the real dependencies: the upload itself, with the browser Supabase client and the signed token. */
