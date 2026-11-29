@@ -20,3 +20,7 @@ at it and restarts their services (backups: `.env.bak`). Logs: `tools\self-host\
    to the redirect URLs.
 
 The IPP gateway stays on `szvtech.org` (devices already use it); moving it means everyone re-adds the printer.
+
+## Weekly database copy
+Separate one-time setup (needs the PostgreSQL tools and the Supabase database password): `docs/backup-restore.md`.
+It adds the task `Printio weekly backup` (Sundays 02:30) and a restore drill. Not yet run on the PC.
