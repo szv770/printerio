@@ -3,7 +3,41 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 import { analyzePdfContent } from "./content-analysis";
-import { scanPdf } from "./test-scan";
+import { ccittScanPdf, scanPdf } from "./test-scan";
+
+// 2026-11-29: an old black-and-white scanned pamphlet came out "enlarged too much and cut off". Its pages are CCITT
+// images, which the server could not decode (no wasm), so the scan was measured as white and only what was printed on
+// top of it (a page number, a stamp) counted as ink.
+describe("analyzePdfContent on black-and-white (CCITT) scans", () => {
+  const TEXT = { x0: 0.125, y0: 0.08, x1: 0.875, y1: 0.9 };
+  const PAGE_NUMBER = { x: 296, y: 30, width: 20, height: 10 };
+
+  it("measures the scan's own ink, not only a page number printed on top of it", async () => {
+    const [c] = (await analyzePdfContent(await ccittScanPdf([{ width: 612, height: 792, ink: TEXT, mark: PAGE_NUMBER }])))!;
+    if (c?.kind !== "content") throw new Error(`expected content, got ${c?.kind}`);
+    expect(c.box.x0).toBeLessThanOrEqual(TEXT.x0 * 612 + 1);
+    expect(c.box.x1).toBeGreaterThanOrEqual(TEXT.x1 * 612 - 1);
+    expect(c.box.y1).toBeGreaterThanOrEqual(792 * (1 - TEXT.y0) - 1);
+    expect(c.box.y0).toBeLessThanOrEqual(PAGE_NUMBER.y);
+  });
+
+  it("a CCITT scan with text on it is content, not blank, and still crops to its ink", async () => {
+    const [c] = (await analyzePdfContent(await ccittScanPdf([{ width: 612, height: 792, ink: { x0: 0.5, y0: 0.5, x1: 0.75, y1: 0.6 } }])))!;
+    if (c?.kind !== "content") throw new Error(`expected content, got ${c?.kind}`);
+    expect(c.scan).toBe(true);
+    expect(c.box.x0).toBeGreaterThan(0.4 * 612);
+    expect(c.box.x0).toBeLessThanOrEqual(0.5 * 612 + 1);
+    expect(c.box.x1).toBeGreaterThanOrEqual(0.75 * 612 - 1);
+    expect(c.box.y1).toBeGreaterThanOrEqual(792 * 0.5 - 1);
+  });
+
+  it("an image that cannot be decoded is never measured smaller than the image itself", async () => {
+    const [c] = (await analyzePdfContent(await ccittScanPdf([{ width: 612, height: 792, ink: TEXT, mark: PAGE_NUMBER, corrupt: true }])))!;
+    if (c?.kind !== "content") throw new Error(`expected content, got ${c?.kind}`);
+    expect(c.scan).toBeFalsy();
+    expect(c.box).toEqual({ x0: 0, y0: 0, x1: 612, y1: 792 });
+  });
+});
 
 describe("analyzePdfContent on scans (one full-page image per page)", () => {
   it("finds where the ink really is, not the image's whole rectangle", async () => {

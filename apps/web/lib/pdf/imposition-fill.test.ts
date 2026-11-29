@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 
 // The first call loads pdfjs (a large module); allow for a cold start.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
-import { PDFDocument, StandardFonts, PDFArray, PDFRawStream, decodePDFRawStream, type PDFPage } from "pdf-lib";
+import { PDFDocument, StandardFonts, PDFArray, PDFName, PDFNumber, PDFRawStream, decodePDFRawStream, type PDFPage } from "pdf-lib";
 import { imposeBookletPdf, IMPOSITION_GUTTER_PT, IMPOSITION_MARGIN_PT } from "./imposition";
 import { analyzePdfContent } from "./content-analysis";
-import { scanPdf } from "./test-scan";
+import { ccittScanPdf, scanPdf } from "./test-scan";
 
 const LETTER = { width: 612, height: 792 };
 
@@ -158,6 +158,38 @@ describe("imposeBookletPdf fit: fill", () => {
     expect(p3Fill).toBeCloseTo(p1Fill, 9);
     expect(p1Fill).toBeGreaterThan(keep[1]! * 1.15); // and they were still enlarged by the crop
     for (const [i, s] of fill.entries()) expect(s).toBeGreaterThanOrEqual(keep[i]! - 1e-9); // no page ever gets smaller
+  });
+
+  it("a black-and-white (CCITT) scanned pamphlet: every page keeps all its text and is enlarged only as far as its text allows", async () => {
+    // 2026-11-29 live report: such a booklet came out "enlarged too much and cut off".
+    const TEXT = { x0: 0.125, y0: 0.08, x1: 0.875, y1: 0.9 };
+    const pageNumber = { x: 296, y: 30, width: 20, height: 10 };
+    const bytes = await ccittScanPdf(Array.from({ length: 8 }, () => ({ width: 612, height: 792, ink: TEXT, mark: pageNumber })));
+    const ink = { x0: TEXT.x0 * 612, x1: TEXT.x1 * 612, y0: pageNumber.y, y1: 792 * (1 - TEXT.y0) };
+
+    const imposed = await imposeBookletPdf(bytes, LETTER, "left", { fit: "fill" });
+    // Each embedded page is a Form XObject whose BBox is its crop, and a BBox clips: it must hold all the ink.
+    const out = await PDFDocument.load(imposed);
+    const bboxes = out.context
+      .enumerateIndirectObjects()
+      .map(([, o]) => o)
+      .filter((o): o is PDFRawStream => o instanceof PDFRawStream && o.dict.get(PDFName.of("Subtype")) === PDFName.of("Form"))
+      .map((s) => s.dict.lookup(PDFName.of("BBox"), PDFArray).asArray().map((n) => (n as PDFNumber).asNumber()));
+    expect(bboxes).toHaveLength(8);
+    for (const [x0, y0, x1, y1] of bboxes as [number, number, number, number][]) {
+      expect(x0).toBeLessThanOrEqual(ink.x0);
+      expect(y0).toBeLessThanOrEqual(ink.y0);
+      expect(x1).toBeGreaterThanOrEqual(ink.x1);
+      expect(y1).toBeGreaterThanOrEqual(ink.y1);
+    }
+
+    const keep = await scalesOf(await imposeBookletPdf(bytes, LETTER, "left", { fit: "keep" }));
+    const fill = await scalesOf(imposed);
+    const inkFits = Math.min(CELL_W / (ink.x1 - ink.x0), CELL_H / (ink.y1 - ink.y0));
+    for (const s of fill) {
+      expect(s).toBeLessThanOrEqual(inkFits + 1e-9); // never enlarged past the point where the text would leave the cell
+      expect(s).toBeGreaterThan(keep[0]! * 1.15); // and the scan's blank border is still cropped away
+    }
   });
 
   it("scans: each page's ink fills its cell as far as it can, whatever corner it sits in, and nothing is cut", async () => {

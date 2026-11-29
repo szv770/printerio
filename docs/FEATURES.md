@@ -66,7 +66,7 @@ a hosted option that needs no server in the building. Pricing and billing do not
 | Hole punch, 3 holes on the left edge (print dialog finishing 5 / 78, website switch) | Built, testing. Settings proven by labelled prints (2026-11-01: single-sided, double-sided long edge, and with a top-left staple, all portrait); whole path not yet run through the real dialog/agent. Needs the printer profile's Hole punch capability switched on by an admin (off now, so it is held). Held: punch with a top-right or bottom-left staple, booklet, short-edge flip, landscape, together with two staples. The list lives in `PROVEN_FINISHING_COMBOS` (packages/shared/src/pjl.ts) |
 | Booklet, left binding and right binding | Proven |
 | Booklet: pages scaled to fill, blank margins trimmed | Proven (on text documents) |
-| Booklet: scans measured so each scan fills its cell | Built, testing |
+| Booklet: scans measured so each scan fills its cell | Built, testing. Black-and-white scans (CCITT / JBIG2, typical of old scans) came out enlarged and cut off until 2026-11-29: the server could not read those images, so it measured only the page number. Fixed and tested on made-up scans, not yet on the reported PDF; a scan the server still cannot read is left whole |
 | Booklet: no question about blank pages, an inline note instead | Built, testing |
 | Booklet: preview that draws scanned pages | Built, testing |
 | 11x17 booklet with Letter pages at full size | Built, testing |

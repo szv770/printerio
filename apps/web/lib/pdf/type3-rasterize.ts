@@ -1,6 +1,7 @@
 import "server-only";
 import { deflateSync } from "node:zlib";
 import { PICTURE_COPY_MAX_PAGES as RASTERIZE_MAX_PAGES } from "./type3-fonts";
+import { pdfjsServerWasmUrl } from "./pdfjs-server";
 import { PDFDocument, PDFRawStream, concatTransformationMatrix, drawObject, popGraphicsState, pushGraphicsState } from "pdf-lib";
 
 /**
@@ -78,6 +79,8 @@ export async function rasterizePdf(bytes: Uint8Array, opts: { color: boolean }):
     const pdfjs = await loadPdfjs();
     doc = await pdfjs.getDocument({
       data: new Uint8Array(bytes),
+      // Scanned pictures inside the document (CCITT / JBIG2 / JPEG 2000) would otherwise come out white.
+      ...(pdfjsServerWasmUrl() ? { wasmUrl: pdfjsServerWasmUrl() } : {}),
       verbosity: 0,
       isEvalSupported: false,
       useSystemFonts: false,

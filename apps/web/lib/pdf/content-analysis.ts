@@ -1,5 +1,6 @@
 import "server-only";
 import type { Box, PageContent } from "./crop";
+import { pdfjsServerWasmUrl } from "./pdfjs-server";
 
 /**
  * Finds where each page of a PDF actually has ink (text, images, vector graphics), ignoring its blank margins.
@@ -10,6 +11,7 @@ import type { Box, PageContent } from "./crop";
  * can only be too LARGE (so a crop never cuts content), never too small:
  *  - clipping paths are ignored (content is measured unclipped);
  *  - a shading, a repeated image or a rotated page is reported as "unknown"/full page rather than guessed;
+ *  - a scan whose image pdf.js cannot decode keeps the image's whole box (it would render white and look empty);
  *  - anything that throws, or exceeds the page / time budget, yields null ("do not crop").
  * Only white filled shapes (page backgrounds, white boxes) are ignored, since they carry no ink.
  *
@@ -92,6 +94,12 @@ interface PdfjsPage {
   getTextContent: () => Promise<{ items: Array<{ str?: string; width?: number; height?: number; transform?: number[] }> }>;
   getOperatorList: (params?: Record<string, unknown>) => Promise<{ fnArray: number[]; argsArray: unknown[] }>;
   cleanup: () => void;
+  objs: PdfjsObjects;
+  commonObjs: PdfjsObjects;
+}
+interface PdfjsObjects {
+  has: (id: string) => boolean;
+  get: (id: string) => unknown;
 }
 interface CanvasFactoryLike {
   create: (w: number, h: number) => { canvas: unknown; context: { getImageData: (x: number, y: number, w: number, h: number) => { data: Uint8ClampedArray } } };
@@ -117,7 +125,7 @@ async function loadPdfjs(): Promise<PdfjsModule> {
   return pdfjsPromise;
 }
 
-async function analyzePage(pdfjs: PdfjsModule, page: PdfjsPage, rasterInk?: (page: PdfjsPage) => Promise<Box | "blank" | null>): Promise<PageContent> {
+async function analyzePage(pdfjs: PdfjsModule, page: PdfjsPage, rasterInk?: (page: PdfjsPage, imageIds: string[]) => Promise<Box | "blank" | null>): Promise<PageContent> {
   // pdf-lib (which does the imposition) does not apply /Rotate; rather than reason about both, do not crop.
   if (page.rotate % 360 !== 0) return { kind: "unknown" };
   const acc = new Accumulator();
@@ -168,6 +176,7 @@ async function analyzePage(pdfjs: PdfjsModule, page: PdfjsPage, rasterInk?: (pag
   let unknown = false;
   let lineWidth = 1;
   let biggestImageArea = 0;
+  const imageIds: string[] = [];
 
   for (let i = 0; i < ol.fnArray.length; i++) {
     const fn = ol.fnArray[i]!;
@@ -202,6 +211,7 @@ async function analyzePage(pdfjs: PdfjsModule, page: PdfjsPage, rasterInk?: (pag
     } else if (imageOps.has(fn)) {
       acc.addRect(0, 0, 1, 1, ctm);
       biggestImageArea = Math.max(biggestImageArea, Math.abs(ctm[0] * ctm[3] - ctm[1] * ctm[2]));
+      if (fn === OPS.paintImageXObject && typeof args?.[0] === "string") imageIds.push(args[0]);
     } else if (fn === OPS.paintImageXObjectRepeat || fn === OPS.paintImageMaskXObjectRepeat || fn === OPS.shadingFill || fn === OPS.paintShading) {
       unknown = true; // tiled images and shadings fill an area the operator list does not bound
     } else if (fn === OPS.constructPath && args) {
@@ -222,15 +232,26 @@ async function analyzePage(pdfjs: PdfjsModule, page: PdfjsPage, rasterInk?: (pag
   const pageArea = Math.abs((page.view[2]! - page.view[0]!) * (page.view[3]! - page.view[1]!));
   if (rasterInk && pageArea > 0 && biggestImageArea >= SCAN_IMAGE_SHARE * pageArea) {
     // A scan. If the picture cannot be measured the operator box stands (the whole image: nothing is cut).
-    const ink = await rasterInk(page).catch(() => null);
+    const ink = await rasterInk(page, imageIds).catch(() => null);
     if (ink === "blank") return { kind: "blank" };
     if (ink) return { kind: "content", box: ink, scan: true };
   }
   return { kind: "content", box: acc.box };
 }
 
-/** Renders a page small and returns the box (PDF user space) around everything that is not near-white, or null if it could not be measured. */
-async function measureInk(doc: PdfjsDoc, page: PdfjsPage): Promise<Box | "blank" | null> {
+/** True when pdf.js gave up on an image (it then draws nothing there, so the rendered page looks whiter than it is). */
+function imageFailed(page: PdfjsPage, id: string): boolean {
+  for (const objs of [page.objs, page.commonObjs]) {
+    if (objs.has(id)) return objs.get(id) == null;
+  }
+  return false;
+}
+
+/**
+ * Renders a page small and returns the box (PDF user space) around everything that is not near-white, or null if it
+ * could not be measured (including when any of `imageIds` failed to decode).
+ */
+async function measureInk(doc: PdfjsDoc, page: PdfjsPage, imageIds: string[]): Promise<Box | "blank" | null> {
   const factory = doc.canvasFactory;
   if (!factory) return null;
   const [vx0, vy0, vx1, vy1] = page.view as [number, number, number, number];
@@ -244,6 +265,7 @@ async function measureInk(doc: PdfjsDoc, page: PdfjsPage): Promise<Box | "blank"
   const target = factory.create(pxW, pxH);
   try {
     await page.render({ canvasContext: target.context, canvas: target.canvas, viewport, background: "rgb(255,255,255)" }).promise;
+    if (imageIds.some((id) => imageFailed(page, id))) return null;
     const { data } = target.context.getImageData(0, 0, pxW, pxH);
     let minX = pxW;
     let maxX = -1;
@@ -288,11 +310,16 @@ async function measureInk(doc: PdfjsDoc, page: PdfjsPage): Promise<Box | "blank"
 export async function analyzePdfContent(bytes: Uint8Array): Promise<PageContent[] | null> {
   let doc: PdfjsDoc | null = null;
   if (bytes.byteLength > MAX_ANALYSIS_BYTES) return null;
+  // Without the decoders a scan stored as CCITT / JBIG2 / JPEG 2000 renders white and its text would be cropped off;
+  // an image mask that fails is even dropped from the operator list. Not cropping at all is the safe answer.
+  const wasmUrl = pdfjsServerWasmUrl();
+  if (!wasmUrl) return null;
   try {
     const pdfjs = await loadPdfjs();
     // pdfjs takes ownership of (transfers) the buffer it is given, so hand it a copy.
     const task = pdfjs.getDocument({
       data: new Uint8Array(bytes),
+      wasmUrl,
       verbosity: 0,
       isEvalSupported: false,
       useSystemFonts: false,
@@ -304,7 +331,7 @@ export async function analyzePdfContent(bytes: Uint8Array): Promise<PageContent[
     const deadline = Date.now() + TIME_BUDGET_MS;
     const rasterDeadline = Date.now() + RASTER_BUDGET_MS;
     const currentDoc = doc;
-    const rasterInk = async (p: PdfjsPage): Promise<Box | "blank" | null> => (Date.now() > rasterDeadline ? null : measureInk(currentDoc, p));
+    const rasterInk = async (p: PdfjsPage, imageIds: string[]): Promise<Box | "blank" | null> => (Date.now() > rasterDeadline ? null : measureInk(currentDoc, p, imageIds));
     const out: PageContent[] = [];
     for (let n = 1; n <= doc.numPages; n++) {
       if (Date.now() > deadline) return null;

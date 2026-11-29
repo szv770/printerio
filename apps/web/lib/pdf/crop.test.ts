@@ -30,6 +30,21 @@ describe("computeUniformCrop", () => {
     expect(crops[1]).toEqual(crops[0]);
   });
 
+  it("a scan measured after the raster budget ran out (its whole image box, no scan flag) never cuts a page of its size", () => {
+    // Pages 1-2 of a long scan were measured; page 3 was not, so it reports the full image like any other content
+    // and joins the Letter group of page 4, a typed page. The group's margins can only shrink to that full box.
+    const typed = content(72, 72, 540, 720);
+    const crops = computeUniformCrop([
+      { page: LETTER, content: { kind: "content", box: { x0: 80, y0: 90, x1: 530, y1: 700 }, scan: true } },
+      { page: LETTER, content: { kind: "content", box: { x0: 100, y0: 300, x1: 400, y1: 500 }, scan: true } },
+      { page: LETTER, content: content(0, 0, 612, 792) },
+      { page: LETTER, content: typed },
+    ])!;
+    expect(crops[2]).toEqual(LETTER);
+    expect(crops[3]).toEqual(LETTER); // the typed page loses its enlargement, but nothing on it is cut
+    expect(crops[0]).toEqual({ x0: 76, y0: 86, x1: 534, y1: 704 }); // measured scans keep their own crop
+  });
+
   it("returns null (no crop) when any page could not be analysed", () => {
     expect(
       computeUniformCrop([

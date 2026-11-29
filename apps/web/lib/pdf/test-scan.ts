@@ -1,7 +1,7 @@
 // Test helper: builds a PDF whose pages are ONE full-page image (like a scan), with dark ink only inside a given
 // rectangle (in page fractions, origin top-left). No native code: the PNG is encoded by hand with zlib.
 import { deflateSync } from "node:zlib";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, PDFRawStream, concatTransformationMatrix, drawObject, popGraphicsState, pushGraphicsState } from "pdf-lib";
 
 function crc32(buf: Uint8Array): number {
   let c = ~0;
@@ -58,6 +58,69 @@ export async function scanPdf(pages: ScanPage[]): Promise<Uint8Array> {
     const img = await doc.embedPng(png);
     const page = doc.addPage([p.width, p.height]);
     page.drawImage(img, { x: 0, y: 0, width: p.width, height: p.height });
+  }
+  return doc.save();
+}
+
+// CCITT Group 3 (Modified Huffman, K=0) code words for runs that are multiples of 64 px: a make-up code, then the
+// terminating code for 0. Black-and-white archival scans are CCITT or JBIG2, which pdf.js 6 decodes only through wasm.
+const MH_WHITE: Record<number, string> = { 0: "00110101", 64: "11011", 128: "10010", 192: "010111", 256: "0110111", 320: "00110110", 384: "00110111", 448: "01100100", 512: "01100101" };
+const MH_BLACK: Record<number, string> = { 0: "0000110111", 64: "0000001111", 128: "000011001000", 192: "000011001001", 256: "000001011011", 320: "000000110011", 384: "000000110100", 448: "000000110101", 512: "0000001101100" };
+const CCITT_COLUMNS = 512;
+const CELL = CCITT_COLUMNS / 8;
+
+function mhRow(cells: boolean[]): string {
+  let bits = "";
+  let black = false;
+  let i = 0;
+  for (;;) {
+    let run = 0;
+    while (i < cells.length && cells[i] === black) (run += CELL, i++);
+    const codes = black ? MH_BLACK : MH_WHITE;
+    bits += (run > 0 ? codes[run]! : "") + codes[0]!;
+    if (i >= cells.length) return bits;
+    black = !black;
+  }
+}
+
+export interface CcittScanPage {
+  width: number;
+  height: number;
+  /** Ink as fractions of the page, origin top-left (x snaps to eighths of the width), drawn as lines of text. */
+  ink: { x0: number; y0: number; x1: number; y1: number } | null;
+  /** A small printed (vector) mark on top of the scan, e.g. a page number or a library stamp, in PDF points. */
+  mark?: { x: number; y: number; width: number; height: number };
+  /** Image bytes no decoder accepts (labelled JBIG2), like a damaged scan. */
+  corrupt?: boolean;
+}
+
+/** Scans stored the way old black-and-white scans usually are: one full-page CCITT fax image per page. */
+export async function ccittScanPdf(pages: CcittScanPage[]): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  for (const p of pages) {
+    const rows = Math.round((CCITT_COLUMNS * p.height) / p.width);
+    let bits = "";
+    for (let y = 0; y < rows; y++) {
+      const fy = y / rows;
+      const line = !!p.ink && fy >= p.ink.y0 && fy <= p.ink.y1 && y % 16 < 10;
+      bits += mhRow(Array.from({ length: 8 }, (_, c) => line && (c + 0.5) / 8 >= p.ink!.x0 && (c + 0.5) / 8 <= p.ink!.x1));
+    }
+    bits = bits.padEnd(Math.ceil(bits.length / 8) * 8, "0");
+    const data = p.corrupt ? new Uint8Array(64).fill(0xa5) : Uint8Array.from({ length: bits.length / 8 }, (_, i) => parseInt(bits.slice(i * 8, i * 8 + 8), 2));
+    const dict = doc.context.obj({
+      Type: "XObject",
+      Subtype: "Image",
+      Width: CCITT_COLUMNS,
+      Height: rows,
+      ColorSpace: "DeviceGray",
+      BitsPerComponent: 1,
+      ...(p.corrupt ? { Filter: "JBIG2Decode" } : { Filter: "CCITTFaxDecode", DecodeParms: { K: 0, Columns: CCITT_COLUMNS, Rows: rows } }),
+    });
+    const ref = doc.context.register(PDFRawStream.of(dict, data));
+    const page = doc.addPage([p.width, p.height]);
+    const name = page.node.newXObject("Scan", ref);
+    page.pushOperators(pushGraphicsState(), concatTransformationMatrix(p.width, 0, 0, p.height, 0, 0), drawObject(name), popGraphicsState());
+    if (p.mark) page.drawRectangle(p.mark);
   }
   return doc.save();
 }
