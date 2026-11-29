@@ -35,6 +35,8 @@ import type { AgentActivity, AgentVersionStatus, QueueUsage } from "@/lib/agent-
 import { commandPhase, parseCommandResult } from "@/lib/command-result";
 import { LocalTime } from "@/components/LocalTime";
 import { UpdatePanel } from "./UpdatePanel";
+import { WebsiteBuildStatus } from "./WebsiteBuildStatus";
+import { deriveWebUpdateView } from "@/lib/web-update-status";
 import { setAgentPollIntervalAction } from "../actions";
 import { POLL_PRESETS } from "@/lib/poll-interval";
 // "Send test print" is deliberately the SAME server action the Printers page
@@ -111,6 +113,7 @@ export function AgentDetail({
   nowMs: number;
   canManage: boolean;
 }) {
+  const webUpdate = deriveWebUpdateView(agent.web_update_status, nowMs);
   return (
     <div className="flex flex-col gap-4">
       {canManage && (
@@ -120,6 +123,11 @@ export function AgentDetail({
             nowMs={nowMs}
             commands={recentCommands.map((c) => ({ ...c, checkOnly: c.checkOnly === true }))}
           />
+          {webUpdate && (
+            <div className="mt-2">
+              <WebsiteBuildStatus view={webUpdate} />
+            </div>
+          )}
         </div>
       )}
       <ConnectionCard agent={agent} connection={connection} activity={activity} />

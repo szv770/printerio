@@ -134,6 +134,7 @@ a hosted option that needs no server in the building. Pricing and billing do not
 | Admin pages: people, printers and devices, rules and limits, reports, approvals, all jobs, settings | Proven |
 | Live job list that refreshes by itself | Proven |
 | Update the print server from the website, with live progress | Built, testing |
+| See on the print server page whether the website rebuild after an update finished or failed (interim, while the site runs on the office PC) | Built, testing |
 | Print agent and gateway run as Windows services that restart themselves | Proven |
 | Weekly cleanup of old files | Proven |
 | Whole-setup security review | Planned |

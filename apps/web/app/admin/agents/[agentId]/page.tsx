@@ -16,6 +16,7 @@ import { deriveUpdateView, isUpdateLive } from "@/lib/update-progress";
 import { AgentDetail } from "./AgentDetail";
 import { CommandAutoRefresh } from "./CommandAutoRefresh";
 import { refreshIntervalMs } from "@/lib/ui/command-refresh";
+import { deriveWebUpdateView } from "@/lib/web-update-status";
 
 /** How many recently-issued remote commands to show. Enough to see whether the
  *  button you just pressed was actually picked up and what the Agent answered,
@@ -135,7 +136,8 @@ export default async function AgentDetailPage({ params }: { params: Promise<{ ag
   );
   const updateView = deriveUpdateView({ commands: recentCommands, lastSeenAt: agent.last_seen_at, nowMs });
   const updateLive = isUpdateLive(updateView);
-  const live = hasActiveCommand(recentCommands, nowMs) || updateLive;
+  const webBuilding = deriveWebUpdateView(agent.web_update_status, nowMs)?.inProgress === true;
+  const live = hasActiveCommand(recentCommands, nowMs) || updateLive || webBuilding;
 
   return (
     <div className="mx-auto max-w-3xl">

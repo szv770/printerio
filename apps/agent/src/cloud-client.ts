@@ -27,6 +27,7 @@ import type { JobState, RawTarget } from "@printio/shared";
 import type { Logger } from "./logger.js";
 import { redactBearerHeader } from "./logger.js";
 import { CloudApiError, CloudNetworkError } from "./errors.js";
+import type { WebUpdateStatus } from "./web-update-status.js";
 
 const MAX_RETRIES = 4;
 const BASE_BACKOFF_MS = 500;
@@ -335,12 +336,14 @@ export class CloudClient {
     queues: HeartbeatQueue[],
     machine?: HeartbeatMachineInfo,
     rawPrinters?: HeartbeatRawPrinter[],
+    webUpdate?: WebUpdateStatus | null,
   ): Promise<HeartbeatResponse> {
     return this.poll<HeartbeatResponse>("POST", "/api/agents/heartbeat", {
       version,
       queues,
       ...(machine ? { machine } : {}),
       ...(rawPrinters && rawPrinters.length > 0 ? { rawPrinters } : {}),
+      ...(webUpdate ? { webUpdate } : {}),
     });
   }
 

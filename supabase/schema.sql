@@ -3620,3 +3620,10 @@ create policy "users change their own print preferences" on user_print_preferenc
 revoke delete, truncate, references, trigger on public.user_print_preferences from authenticated;
 revoke all on public.user_print_preferences from anon;
 grant select, insert, update on public.user_print_preferences to authenticated, service_role;
+
+-- 0057: INTERIM (delete with the Cloudflare move): the website rebuild status the Agent last read on its PC. Display only.
+alter table agents add column web_update_status jsonb
+  check (web_update_status is null or (jsonb_typeof(web_update_status) = 'object' and octet_length(web_update_status::text) <= 2000));
+comment on column agents.web_update_status is
+  'INTERIM (delete with the Cloudflare move): the website rebuild status this Agent last read from its own PC, '
+  '{state: building|done|failed, message, at}. Self-reported by the Agent, display only. Null until reported.';

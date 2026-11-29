@@ -35,6 +35,7 @@ export type Database = {
           paused_by: string | null
           status: string
           version: string | null
+          web_update_status: Json | null
         }
         Insert: {
           created_at?: string
@@ -56,6 +57,7 @@ export type Database = {
           paused_by?: string | null
           status?: string
           version?: string | null
+          web_update_status?: Json | null
         }
         Update: {
           created_at?: string
@@ -77,6 +79,7 @@ export type Database = {
           paused_by?: string | null
           status?: string
           version?: string | null
+          web_update_status?: Json | null
         }
         Relationships: [
           {

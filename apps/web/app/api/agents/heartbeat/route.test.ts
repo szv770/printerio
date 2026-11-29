@@ -98,3 +98,38 @@ describe("heartbeat: write reduction", () => {
     expect(agentUpdates()[0]!.values).toMatchObject({ version: "2", hostname: "pc2", discovered_queues: [{ windowsQueueName: "Q1", status: "ready", reportedAt: expect.any(String) }] });
   });
 });
+
+describe("heartbeat: website rebuild status (INTERIM)", () => {
+  const isWebWrite = (c: FakeCall) => c.table === "agents" && c.op === "update" && "web_update_status" in (c.values as object);
+  const webUpdates = () => fake.calls.filter(isWebWrite);
+
+  it("stores the narrowed report on this agent's own row only", async () => {
+    await post({ version: "1", webUpdate: { state: "done", message: "The website was updated.", at: "2026-11-29T11:00:00Z", extra: "dropped" } });
+    expect(webUpdates()).toHaveLength(1);
+    expect(webUpdates()[0]!.values).toEqual({ web_update_status: { state: "done", message: "The website was updated.", at: "2026-11-29T11:00:00.000Z" } });
+    expect(webUpdates()[0]!.filters).toEqual([["eq", "id", "agent-1"]]);
+  });
+
+  it("writes nothing for a missing or unusable report (silence never clears the last one)", async () => {
+    await post({ version: "1" });
+    await post({ version: "1", webUpdate: { state: "hacked", message: "x" } });
+    await post({ version: "1", webUpdate: "done" });
+    expect(webUpdates()).toHaveLength(0);
+  });
+
+  it("a failed write (e.g. the column is missing) never fails the heartbeat", async () => {
+    respond = (c) => (isWebWrite(c) ? { data: null, error: { message: 'column "web_update_status" does not exist' } } : ok());
+    const res = await post({ version: "1", webUpdate: { state: "failed", message: "x", at: "2026-11-29T11:00:00Z" } });
+    expect(res.status).toBe(200);
+    expect((await res.json()).ok).toBe(true);
+  });
+
+  it("even a thrown error from that write never fails the heartbeat", async () => {
+    respond = (c) => {
+      if (isWebWrite(c)) throw new Error("network");
+      return ok();
+    };
+    const res = await post({ version: "1", webUpdate: { state: "building", message: "x", at: "2026-11-29T11:00:00Z" } });
+    expect(res.status).toBe(200);
+  });
+});

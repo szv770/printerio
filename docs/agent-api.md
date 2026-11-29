@@ -82,6 +82,13 @@ Agent build simply reports nothing and nothing is lost. **These values are displ
 they are never used to authenticate, authorize, or route anything (`docs/architecture.md`
 sec 3.2), which is what makes accepting a self-report safe here at all.
 
+**INTERIM `webUpdate` (delete with the Cloudflare move).** On Windows the Agent also reads the website
+rebuild's status file (`C:\ProgramData\Printio\WebUpdate\status.json`, written by
+`tools/self-host/update-web.ps1`) and, when it changed (or every 10 minutes), sends it as
+`"webUpdate": { "state": "building" | "done" | "failed", "message": "...", "at": "<ISO>" }`. The website
+narrows it (`lib/web-update-status.ts`) into `agents.web_update_status` in a separate write whose failure
+never fails the heartbeat; the print server page shows it. Display only, like the machine fields.
+
 **Cadence (phase B, 2026-11).** A current Agent sends the heartbeat once at start-up and then at most
 every `PRINTIO_HEARTBEAT_SECONDS` (default 30, clamped to 10-120; `0` or `cycle` = every poll cycle, the
 old behaviour and the rollback switch). While it believes it is paused it heartbeats every cycle, so a

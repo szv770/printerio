@@ -22,6 +22,7 @@ import type { HeartbeatRawPrinter } from "./cloud-client.js";
 import { probePrinter } from "./printer-probe.js";
 import { isSending } from "./send-activity.js";
 import type { RawTargetCheck } from "./raw-host-policy.js";
+import { readWebUpdateStatus, type WebUpdateStatus } from "./web-update-status.js";
 
 export interface HealthMonitorOptions {
   /** Asks one printer how it is. Injectable for tests. */
@@ -32,9 +33,14 @@ export interface HealthMonitorOptions {
   isSending?: () => boolean;
   /** At most one status question per printer per this many milliseconds (default 60 s), so the printer can still go to sleep. */
   probeIntervalMs?: number;
+  /** INTERIM: reads the website rebuild status on this PC (web-update-status.ts). Injectable for tests. */
+  readWebUpdate?: () => Promise<WebUpdateStatus | null>;
+  /** INTERIM: an unchanged website rebuild status is still resent this often (default 10 min), in case a write was lost. */
+  webUpdateResendMs?: number;
 }
 
 const MAX_PROBED_PRINTERS = 8;
+const WEB_UPDATE_READ_TIMEOUT_MS = 2_000;
 
 export interface HealthMonitor {
   /**
@@ -77,6 +83,30 @@ export function createHealthMonitor(
   const sendingNow = options.isSending ?? isSending;
   const probeIntervalMs = options.probeIntervalMs ?? 60_000;
   let lastProbeAt = 0;
+  const readWebUpdate = options.readWebUpdate ?? (() => readWebUpdateStatus());
+  const webUpdateResendMs = options.webUpdateResendMs ?? 10 * 60_000;
+  let webUpdateSent: { key: string; at: number } | null = null;
+
+  /** INTERIM: the website rebuild status to send now, or null when unchanged since the last delivered one. Never throws. */
+  async function webUpdateToSend(): Promise<{ status: WebUpdateStatus; key: string } | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const status = await Promise.race([
+        readWebUpdate(),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), WEB_UPDATE_READ_TIMEOUT_MS);
+        }),
+      ]);
+      if (!status) return null;
+      const key = JSON.stringify(status);
+      if (webUpdateSent && webUpdateSent.key === key && Date.now() - webUpdateSent.at < webUpdateResendMs) return null;
+      return { status, key };
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   /** Asks each known printer how it is, unless a job is being sent. Never throws. */
   async function askPrinters(): Promise<HeartbeatRawPrinter[]> {
@@ -101,6 +131,7 @@ export function createHealthMonitor(
     async sendHeartbeat(): Promise<boolean> {
       const queues = await printerManager.discoverQueues();
       const rawReports = await askPrinters();
+      const webUpdate = await webUpdateToSend();
       try {
         const res = await cloudClient.heartbeat(
           AGENT_VERSION,
@@ -112,7 +143,9 @@ export function createHealthMonitor(
           })),
           collectMachineInfo(),
           rawReports,
+          webUpdate?.status,
         );
+        if (webUpdate) webUpdateSent = { key: webUpdate.key, at: Date.now() };
         printerTargets = Array.isArray(res.rawPrinters)
           ? res.rawPrinters.filter((t) => t && typeof t.printerId === "string" && typeof t.host === "string" && Number.isInteger(t.port))
           : printerTargets;

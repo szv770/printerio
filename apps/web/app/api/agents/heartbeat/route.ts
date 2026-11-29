@@ -3,6 +3,7 @@ import { apiError } from "@/lib/api-errors";
 import { authenticateAgentRequest } from "@/lib/agent-auth";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { narrowProbeReports, printerUpdateFromReport, rawPrinterTargets } from "@/lib/printers/probe-report";
+import { narrowWebUpdateStatus } from "@/lib/web-update-status";
 
 interface HeartbeatBody {
   version?: string;
@@ -16,6 +17,8 @@ interface HeartbeatBody {
     ipAddresses?: unknown;
     isGitCheckout?: unknown;
   };
+  /** INTERIM, optional: the website rebuild status file on the Agent's PC, sent only when it changed (lib/web-update-status.ts). */
+  webUpdate?: unknown;
 }
 
 const MAX_MACHINE_FIELD_LENGTH = 200;
@@ -196,6 +199,17 @@ export async function POST(request: Request) {
       supabase.from("printers").update(printerUpdateFromReport(report, nowIso)).eq("id", report.printerId).eq("organization_id", agent.organizationId),
     ),
   );
+
+  // INTERIM (delete with the Cloudflare move): its own UPDATE whose failure is ignored, so this display-only report can
+  // never fail the heartbeat that keeps the print server looking online (for example where migration 0057 is missing).
+  const webUpdate = narrowWebUpdateStatus(body.webUpdate);
+  if (webUpdate) {
+    try {
+      await supabase.from("agents").update({ web_update_status: { ...webUpdate } }).eq("id", agent.id);
+    } catch {
+      // ignore: the Agent resends it within minutes
+    }
+  }
 
   // Tell the Agent whether an admin currently has it paused, so it can stop
   // asking for work client-side too (apps/agent/src/health-monitor.ts). This
