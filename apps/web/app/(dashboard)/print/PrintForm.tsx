@@ -137,6 +137,8 @@ export function PrintForm({
   const [uploading, setUploading] = useState(false);
   /** Bumped whenever a different file is picked, so the booklet prompt below cannot outlive the file it asked about. */
   const [fileVersion, setFileVersion] = useState(0);
+  /** Bumped by every file-input change; an older, still-running onFileChange sees the mismatch and stops writing. */
+  const fileRun = useRef(0);
   /** What the form looked like when the server last asked the padding question (null = not asked / cleared). */
   const [askedSignature, setAskedSignature] = useState<string | null>(null);
   /** The server response whose booklet prompt the member cancelled - that response's prompt stays hidden. */
@@ -276,6 +278,12 @@ export function PrintForm({
   async function onFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const input = e.target;
     const file = input.files?.[0];
+    // The `cancelled` flag of an effect, for an event handler: reading and parsing a big scan takes seconds on a
+    // phone, and a newer change event (another pick, or the picker firing again) can arrive meanwhile. Without
+    // this, the older run kept writing after the newer one had reset everything, which left the page count set
+    // but no bytes - the plain "Pages to print" box instead of the tap grid (2026-11-29, Android Chrome).
+    const run = ++fileRun.current;
+    const superseded = () => run !== fileRun.current;
     setFileVersion((v) => v + 1);
     fileSnapshots.current.clear();
     staged.current = null;
@@ -285,6 +293,7 @@ export function PrintForm({
     setFileNotice(null);
     setFileName(file?.name ?? null);
     setFileSizeLabel(file ? formatFileSize(file.size) : null);
+    setThumbnailLoading(false);
     setThumbnailReady(false);
     setPreviewSkipped(false);
     if (!file) return;
@@ -311,6 +320,7 @@ export function PrintForm({
     } catch {
       return; // can't read it here - let the server have the final say
     }
+    if (superseded()) return;
 
     const headerCheck = precheckPdfHeader(new Uint8Array(bytes.slice(0, 5)));
     if (!headerCheck.ok) {
@@ -323,6 +333,7 @@ export function PrintForm({
     try {
       const { PDFDocument } = await import("pdf-lib");
       const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+      if (superseded()) return;
       if (blockType3Fonts && hasType3Fonts(doc)) {
         // Printio prints a picture copy of these (up to a page limit); longer ones are refused with the explanation.
         if (doc.getPageCount() > PICTURE_COPY_MAX_PAGES) {
@@ -334,12 +345,14 @@ export function PrintForm({
       setEstimatedPages(doc.getPageCount());
       // Attachments/JavaScript are not rejected: the server strips them (lib/pdf/sanitize.ts) before printing.
     } catch {
+      if (superseded()) return;
       setEstimatedPages(null); // not a fatal UI error - server preflight is authoritative anyway
     }
 
     if (canvasRef.current) {
       setThumbnailLoading(true);
       const ok = await renderPdfPageToCanvas(bytes, canvasRef.current, { maxWidthPx: THUMBNAIL_MAX_WIDTH_PX });
+      if (superseded()) return; // the newer run owns the spinner and the thumbnail now
       setThumbnailLoading(false);
       setThumbnailReady(ok);
     }
