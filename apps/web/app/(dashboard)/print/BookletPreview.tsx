@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Spinner } from "@/components/ui";
 import { pdfjsAssetOptions } from "@/lib/pdf/pdfjs-options";
@@ -15,7 +15,7 @@ export interface BookletPreviewData {
   blankPagesAdded: number;
 }
 
-async function loadBytes(data: BookletPreviewData): Promise<Uint8Array> {
+async function loadBytes(data: Pick<BookletPreviewData, "pdfUrl" | "pdfBase64">): Promise<Uint8Array> {
   if (data.pdfUrl) {
     const res = await fetch(data.pdfUrl);
     if (!res.ok) throw new Error(`preview download failed (${res.status})`);
@@ -33,17 +33,103 @@ function base64ToBytes(b64: string): Uint8Array {
   return out;
 }
 
+interface PageLike {
+  getViewport(o: { scale: number }): { width: number; height: number };
+  render(o: Record<string, unknown>): { promise: Promise<void>; cancel(): void };
+  cleanup(): void;
+}
+
+interface Doc {
+  pdf: { numPages: number; getPage(n: number): Promise<PageLike> };
+  /** False once this copy is being destroyed (the preview closed or was replaced): its failures are not "blank pages". */
+  alive: boolean;
+}
+
+/** One draw of one side. Cancelling it stops pdf.js mid-render. */
+interface DrawJob {
+  cancelled: boolean;
+  task?: { cancel(): void };
+}
+
+type Draw = (n: number, canvas: HTMLCanvasElement, job: DrawJob) => Promise<"drawn" | "blank" | "cancelled">;
+
+/**
+ * One sheet side. Like the page picker's thumbnails, it is drawn only once it scrolls near view, but it also lets go of
+ * its picture again once it is well out of view: at phone resolution a side is a ~4 MB bitmap, and a long booklet
+ * (56 sides for a 54-page scan) held all at once was enough to crash Chrome on Android. The observer's root is the
+ * carousel itself, so the margin reaches the neighbouring slides (a viewport margin never sees past the carousel's
+ * own clipping) and a swipe usually lands on a side that is already drawn.
+ */
+function Side({ i, ratio, root, draw, failed, onBlank }: { i: number; ratio: number; root: RefObject<HTMLDivElement | null>; draw: Draw; failed: boolean; onBlank: () => void }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  // A browser without IntersectionObserver just draws every side, as before.
+  const [near, setNear] = useState(() => typeof IntersectionObserver === "undefined");
+  const [drawn, setDrawn] = useState(false);
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        const last = entries[entries.length - 1];
+        if (last) setNear(last.isIntersecting);
+      },
+      { root: root.current, rootMargin: "0px 100%" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [root]);
+
+  useEffect(() => {
+    const c = canvas.current;
+    if (!near || !c) return;
+    const job: DrawJob = { cancelled: false };
+    void draw(i + 1, c, job).then((result) => {
+      if (result === "cancelled" || job.cancelled) return;
+      if (result === "blank") onBlank();
+      setDrawn(true);
+    });
+    return () => {
+      job.cancelled = true;
+      job.task?.cancel();
+      // Free the bitmap; it is drawn again if the side comes back near view.
+      c.width = 0;
+      c.height = 0;
+      setDrawn(false);
+    };
+  }, [near, i, draw, onBlank]);
+
+  return (
+    <figure className="w-[92%] max-w-[600px] shrink-0 snap-center sm:w-[560px]">
+      <div ref={box} className="relative overflow-hidden rounded-md bg-white shadow-[var(--shadow-card)] ring-1 ring-black/10">
+        <canvas ref={canvas} className="block h-auto w-full" style={{ aspectRatio: String(ratio) }} />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-1/2 border-l border-dashed border-black/40" />
+        {!drawn && !failed && (
+          <div className="absolute inset-0 flex items-center justify-center bg-white/70">
+            <Spinner />
+          </div>
+        )}
+      </div>
+      <figcaption className="mt-1 text-xs text-[var(--color-muted)]">
+        Sheet {Math.floor(i / 2) + 1}, {i % 2 === 0 ? "front" : "back"}
+      </figcaption>
+    </figure>
+  );
+}
+
 /**
  * Shows the imposed booklet exactly as the printer will get it: one slide per sheet side (front, back), a dashed
  * line where it folds. Drawn to canvases with pdfjs-dist (Android Chrome cannot show a PDF inside the page), loaded
- * only once a preview has been asked for. Slides swipe on a phone (scroll snap); the arrows are for a mouse.
+ * only once a preview has been asked for, and each side only while it is near view (see Side). Slides swipe on a
+ * phone (scroll snap); the arrows are for a mouse.
  * The PDF already has left or right binding applied, so what is drawn is what is printed; the caption just says it.
  */
 export function BookletPreview({ data }: { data: BookletPreviewData }) {
-  const canvases = useRef<Array<HTMLCanvasElement | null>>([]);
+  const { pdfUrl, pdfBase64 } = data;
   const scroller = useRef<HTMLDivElement>(null);
+  const [doc, setDoc] = useState<Doc | null>(null);
   const [sides, setSides] = useState(data.sheets * 2);
-  const [rendered, setRendered] = useState(0);
   const [failed, setFailed] = useState(false);
   const [someBlank, setSomeBlank] = useState(false);
   // The real sheet shape (Letter landscape for a regular booklet, 11x17 landscape for the large one), known after page 1.
@@ -52,45 +138,65 @@ export function BookletPreview({ data }: { data: BookletPreviewData }) {
 
   useEffect(() => {
     let cancelled = false;
+    let task: { destroy(): Promise<void> } | null = null;
+    let loaded: Doc | null = null;
     (async () => {
       try {
         const pdfjs = await import("pdfjs-dist");
         pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
-        const pdf = await pdfjs.getDocument({ data: await loadBytes(data), ...pdfjsAssetOptions() }).promise;
+        const bytes = await loadBytes({ pdfUrl, pdfBase64 });
         if (cancelled) return;
+        const loading = pdfjs.getDocument({ data: bytes, ...pdfjsAssetOptions() });
+        task = loading;
+        const pdf = (await loading.promise) as unknown as Doc["pdf"];
+        if (cancelled) return;
+        const base = (await pdf.getPage(1)).getViewport({ scale: 1 });
+        if (cancelled) return;
+        loaded = { pdf, alive: true };
+        setRatio(base.width / base.height);
         setSides(pdf.numPages);
-        // Wait a frame so the canvases for the real page count exist.
-        await new Promise((r) => requestAnimationFrame(() => r(null)));
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        for (let n = 1; n <= pdf.numPages; n++) {
-          if (cancelled) return;
-          const canvas = canvases.current[n - 1];
-          // A missing canvas used to end the loop silently and leave the spinner covering the page (it looked white).
-          if (!canvas) throw new Error("preview canvas missing");
-          // One page that cannot be drawn (an image format this browser lacks) must not blank the others.
-          try {
-            const page = await pdf.getPage(n);
-            const base = page.getViewport({ scale: 1 });
-            if (n === 1) setRatio(base.width / base.height);
-            const viewport = page.getViewport({ scale: (RENDER_WIDTH_CSS_PX / base.width) * dpr });
-            canvas.width = Math.floor(viewport.width);
-            canvas.height = Math.floor(viewport.height);
-            const ctx = canvas.getContext("2d");
-            if (!ctx) throw new Error("no 2d context");
-            await page.render({ canvas, canvasContext: ctx, viewport }).promise;
-          } catch {
-            if (!cancelled) setSomeBlank(true);
-          }
-          if (!cancelled) setRendered(n);
-        }
+        setDoc(loaded);
       } catch {
         if (!cancelled) setFailed(true);
       }
     })();
     return () => {
       cancelled = true;
+      if (loaded) loaded.alive = false;
+      // Without this each preview kept its parsed copy of the booklet and its pdf.js worker until the tab died.
+      void task?.destroy().catch(() => undefined);
     };
-  }, [data.pdfUrl, data.pdfBase64]);
+  }, [pdfUrl, pdfBase64]);
+
+  const draw = useCallback<Draw>(
+    async (n, canvas, job) => {
+      if (!doc) return "cancelled";
+      // One page that cannot be drawn (an image format this browser lacks) must not blank the others.
+      try {
+        const page = await doc.pdf.getPage(n);
+        if (job.cancelled || !doc.alive) return "cancelled";
+        const base = page.getViewport({ scale: 1 });
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const viewport = page.getViewport({ scale: (RENDER_WIDTH_CSS_PX / base.width) * dpr });
+        canvas.width = Math.floor(viewport.width);
+        canvas.height = Math.floor(viewport.height);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("no 2d context");
+        const render = page.render({ canvas, canvasContext: ctx, viewport });
+        job.task = render;
+        try {
+          await render.promise;
+        } finally {
+          page.cleanup();
+        }
+        return job.cancelled ? "cancelled" : "drawn";
+      } catch {
+        return job.cancelled || !doc.alive ? "cancelled" : "blank";
+      }
+    },
+    [doc],
+  );
+  const onBlank = useCallback(() => setSomeBlank(true), []);
 
   function go(delta: number) {
     const el = scroller.current;
@@ -148,26 +254,7 @@ export function BookletPreview({ data }: { data: BookletPreviewData }) {
         className="mt-3 flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 focus-visible:outline-none focus-visible:shadow-[var(--ring)]"
       >
         {Array.from({ length: sides }, (_, i) => (
-          <figure key={i} className="w-[92%] max-w-[600px] shrink-0 snap-center sm:w-[560px]">
-            <div className="relative overflow-hidden rounded-md bg-white shadow-[var(--shadow-card)] ring-1 ring-black/10">
-              <canvas
-                ref={(el) => {
-                  canvases.current[i] = el;
-                }}
-                className="block h-auto w-full"
-                style={{ aspectRatio: String(ratio) }}
-              />
-              <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-1/2 border-l border-dashed border-black/40" />
-              {rendered <= i && !failed && (
-                <div className="absolute inset-0 flex items-center justify-center bg-white/70">
-                  <Spinner />
-                </div>
-              )}
-            </div>
-            <figcaption className="mt-1 text-xs text-[var(--color-muted)]">
-              Sheet {Math.floor(i / 2) + 1}, {i % 2 === 0 ? "front" : "back"}
-            </figcaption>
-          </figure>
+          <Side key={i} i={i} ratio={ratio} root={scroller} draw={draw} failed={failed} onBlank={onBlank} />
         ))}
       </div>
       {failed && <p className="mt-2 text-sm text-[var(--color-danger)]">The preview could not be drawn in this browser. Printing is not affected.</p>}
