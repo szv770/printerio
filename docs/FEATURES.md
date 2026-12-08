@@ -140,6 +140,7 @@ a hosted option that needs no server in the building. Pricing and billing do not
 | Update the print server from the website, with live progress | Built, testing |
 | See on the print server page whether the website rebuild after an update finished or failed (interim, while the site runs on the office PC) | Built, testing |
 | Print agent and gateway run as Windows services that restart themselves | Proven |
+| Printer status on the member home page: a calm pill (green "Printer ready", amber with the printer's own words or "Ledger (11x17) is empty", grey "Printer status not known right now" when no report for ~7 min); tap for details. Paper-tray levels and toner/staples read by the print agent over SNMP (standard Printer MIB); toner and the tray list only for admins; admins name each tray (Admin > Printers > Edit printer) | Built, testing. Not yet seen on the real printer: needs migration 0060 and an agent that sends trays (not tried against the Kyocera) |
 | Weekly cleanup of old files | Proven |
 | Whole-setup security review | Planned |
 

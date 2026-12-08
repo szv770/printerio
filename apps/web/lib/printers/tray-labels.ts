@@ -6,7 +6,7 @@
 export const TRAY_LABEL_MAX = 40;
 const TRAY_KEY = /^[1-9][0-9]?$/;
 const MAX_TRAYS = 16;
-const CONTROL = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g;
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g;
 
 /** Trimmed, control and direction characters removed, spaces collapsed, at most 40 characters. "" = no name. */
 export function sanitizeTrayLabel(input: unknown): string {

@@ -4,7 +4,7 @@ import { mergeTrayLabels, sanitizeTrayLabel, suggestTrayLabel, TRAY_LABEL_MAX } 
 describe("sanitizeTrayLabel", () => {
   it("trims, strips control and direction characters, collapses spaces and caps the length", () => {
     expect(sanitizeTrayLabel("  Ledger\u0007 (11x17)\n ")).toBe("Ledger (11x17)");
-    expect(sanitizeTrayLabel("a‮b")).toBe("ab");
+    expect(sanitizeTrayLabel("a\u202eb")).toBe("ab");
     expect(sanitizeTrayLabel("x".repeat(100))).toHaveLength(TRAY_LABEL_MAX);
     expect(sanitizeTrayLabel(42)).toBe("");
     expect(sanitizeTrayLabel("   ")).toBe("");

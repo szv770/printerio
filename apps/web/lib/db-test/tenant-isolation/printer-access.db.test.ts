@@ -40,3 +40,25 @@ describe("restricted printer visibility (0058)", () => {
     expect(o.ok).toBe(false);
   });
 });
+
+// Migration 0060: tray levels (written by the agent with the service role) and admin tray names. Members read them with the
+// printer; only the school's admins may change them; the shape checks hold.
+describe("printer supplies and tray names (0060)", () => {
+  it("a member reads them but cannot change them; the school's admin can name a tray", async () => {
+    await fx.admin(`update printers set supplies = '{"trays":[{"key":"2","printerName":"Cassette 2","level":"empty","percent":0,"mediaName":null}],"supplies":[]}', supplies_at = now() where id = $1`, [IDS.A.printer]);
+    const read = await fx.run(actor("a_member"), `select supplies, tray_labels from printers where id = $1`, [IDS.A.printer]);
+    expect(read.ok && read.rows.length).toBe(1);
+    const memberWrite = await fx.run(actor("a_member"), `update printers set tray_labels = '{"2":"Mine"}', supplies = null where id = $1`, [IDS.A.printer]);
+    expect(memberWrite.ok ? memberWrite.affected : 0).toBe(0);
+    const otherAdmin = await fx.run(actor("b_admin"), `update printers set tray_labels = '{"2":"Theirs"}' where id = $1`, [IDS.A.printer]);
+    expect(otherAdmin.ok ? otherAdmin.affected : 0).toBe(0);
+    const adminWrite = await fx.run(actor("a_admin"), `update printers set tray_labels = '{"2":"Ledger (11x17)"}' where id = $1`, [IDS.A.printer]);
+    expect(adminWrite.ok && adminWrite.affected).toBe(1);
+  });
+
+  it("the shape checks refuse a non-object tray_labels and a supplies value without arrays", async () => {
+    await expect(fx.admin(`update printers set tray_labels = '[]' where id = $1`, [IDS.A.printer])).rejects.toThrow();
+    await expect(fx.admin(`update printers set supplies = '{"trays":"x"}' where id = $1`, [IDS.A.printer])).rejects.toThrow();
+    await expect(fx.admin(`update printers set supplies = '"text"' where id = $1`, [IDS.A.printer])).rejects.toThrow();
+  });
+});
