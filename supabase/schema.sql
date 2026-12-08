@@ -3627,3 +3627,27 @@ alter table agents add column web_update_status jsonb
 comment on column agents.web_update_status is
   'INTERIM (delete with the Cloudflare move): the website rebuild status this Agent last read from its own PC, '
   '{state: building|done|failed, message, at}. Self-reported by the Agent, display only. Null until reported.';
+
+-- 0058: Office files converted to PDF by the school's own print agent (never by the website, which runs as SYSTEM). Service role only.
+create table file_conversions (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references organizations (id) on delete cascade,
+  requested_by uuid not null references profiles (id) on delete cascade,
+  ext text not null check (ext in ('docx', 'doc', 'xlsx', 'xls', 'pptx', 'ppt', 'odt', 'ods', 'odp', 'rtf')),
+  source_path text not null check (char_length(source_path) between 1 and 300),
+  source_bytes bigint not null check (source_bytes > 0),
+  status text not null default 'queued' check (status in ('queued', 'claimed', 'done', 'failed')),
+  claimed_by uuid references agents (id) on delete set null,
+  lease_until timestamptz,
+  result_path text check (result_path is null or char_length(result_path) <= 300),
+  error_code text check (error_code is null or error_code in ('not_installed', 'timeout', 'failed', 'not_office', 'expired', 'too_large')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index file_conversions_claim_idx on file_conversions (organization_id, status, created_at);
+create index file_conversions_requested_by_idx on file_conversions (requested_by, created_at);
+create trigger file_conversions_set_updated_at before update on file_conversions for each row execute function private.set_updated_at();
+alter table file_conversions enable row level security; -- no policy on purpose: service role only
+revoke all on public.file_conversions from authenticated;
+revoke all on public.file_conversions from anon;
+grant select, insert, update, delete on public.file_conversions to service_role;

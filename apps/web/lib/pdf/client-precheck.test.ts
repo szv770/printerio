@@ -38,13 +38,18 @@ describe("precheckSelectedFile", () => {
     expect(precheckSelectedFile(pdf({ size: 50 * MB }), 50 * MB)).toEqual({ ok: true });
   });
 
-  it("rejects an obviously non-PDF MIME type", () => {
-    const result = precheckSelectedFile(
-      pdf({ name: "report.docx", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }),
-      DEFAULT_MAX_UPLOAD_BYTES,
-    );
+  it("accepts the convertible kinds (pictures, text, Office) and rejects anything else", () => {
+    for (const [name, type] of [
+      ["report.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+      ["IMG_0001.HEIC", ""],
+      ["photo.jpg", "image/jpeg"],
+      ["notes.txt", "text/plain"],
+    ]) {
+      expect(precheckSelectedFile(pdf({ name, type }), DEFAULT_MAX_UPLOAD_BYTES)).toEqual({ ok: true });
+    }
+    const result = precheckSelectedFile(pdf({ name: "clip.mov", type: "video/quicktime" }), DEFAULT_MAX_UPLOAD_BYTES);
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.reason).toMatch(/only pdf/i);
+    if (!result.ok) expect(result.reason).toMatch(/Printio prints PDFs, pictures/);
   });
 
   it("accepts a .pdf whose MIME type the browser reported as empty (common on ChromeOS/Android)", () => {
@@ -58,7 +63,7 @@ describe("precheckSelectedFile", () => {
   });
 
   it("checks size before type, so an oversized file is never mislabelled as the wrong format", () => {
-    const result = precheckSelectedFile(pdf({ name: "huge.docx", type: "text/plain", size: 80 * MB }), 50 * MB);
+    const result = precheckSelectedFile(pdf({ name: "huge.mov", type: "video/quicktime", size: 80 * MB }), 50 * MB);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.reason).toMatch(/limit here is/i);
   });

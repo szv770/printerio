@@ -196,6 +196,19 @@ export const EXPECTED: Record<string, TableAccess> = {
             values ('https://drive.google.com/file/d/BBBBBBBBBBBBBBBBBBBBBBBB/view', '1', 's', 't', 1)`,
     }),
   },
+  file_conversions: {
+    why: "Office files a member asked to have converted to PDF by their school's print agent (0058). Service role only: the website's server actions read a row for the member who asked, and the agent claims and completes through agent-authenticated endpoints. Nobody signed in touches the table directly.",
+    school: ORG,
+    noAccess: true,
+    select: NOTHING,
+    insert: "none",
+    update: "none",
+    delete: "none",
+    makeInsert: ({ T }) => ({
+      sql: `insert into file_conversions (organization_id, requested_by, ext, source_path, source_bytes) values ($1, $2, 'docx', 'gateway-intake/x/y.docx', 10)`,
+      params: [T.org, T.users.member],
+    }),
+  },
   library_fetchers: {
     why: "The print servers the OWNER allowed to fill the shared library cache (0055). No access at all for anyone signed in: not even a school admin can read it, because a row here lets that server write what every school reads. A separate table (not a flag on agents) because school admins can update their own agents rows. Service role only; the owner registers a server by hand.",
     school: "(select a.organization_id from agents a where a.id = t.agent_id)",

@@ -31,7 +31,7 @@ describe("handleShare", () => {
     const rows: unknown[] = [];
     const put = async (e: unknown) => void rows.push(e);
     expect((await handleShare(post([pdf("a.pdf", LIMIT + 1)]), make(put))).headers.get("Location")).toBe("/print?share=toolarge");
-    expect((await handleShare(post([new File(["x"], "a.png", { type: "image/png" })]), make(put))).headers.get("Location")).toBe("/print?share=notpdf");
+    expect((await handleShare(post([new File(["x"], "a.mov", { type: "video/quicktime" })]), make(put))).headers.get("Location")).toBe("/print?share=notpdf");
     expect((await handleShare(post([pdf("a.pdf", 0)]), make(put))).headers.get("Location")).toBe("/print?share=empty");
     expect((await handleShare(post([pdf("a.pdf"), pdf("b.pdf")]), make(put))).headers.get("Location")).toBe("/print?share=many");
     expect((await handleShare(post([]), make(put))).headers.get("Location")).toBe("/print?share=nofile");

@@ -444,6 +444,76 @@ export type Database = {
           },
         ]
       }
+      file_conversions: {
+        Row: {
+          id: string
+          organization_id: string
+          requested_by: string
+          ext: string
+          source_path: string
+          source_bytes: number
+          status: string
+          claimed_by: string | null
+          lease_until: string | null
+          result_path: string | null
+          error_code: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          requested_by: string
+          ext: string
+          source_path: string
+          source_bytes: number
+          status?: string
+          claimed_by?: string | null
+          lease_until?: string | null
+          result_path?: string | null
+          error_code?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          organization_id?: string
+          requested_by?: string
+          ext?: string
+          source_path?: string
+          source_bytes?: number
+          status?: string
+          claimed_by?: string | null
+          lease_until?: string | null
+          result_path?: string | null
+          error_code?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "file_conversions_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "file_conversions_requested_by_fkey"
+            columns: ["requested_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "file_conversions_claimed_by_fkey"
+            columns: ["claimed_by"]
+            isOneToOne: false
+            referencedRelation: "agents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       setup_confirmations: {
         Row: {
           confirmed_at: string

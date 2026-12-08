@@ -15,6 +15,8 @@
  * is knowable the instant the file is chosen, so it should be shown then.
  */
 
+import { fileKind, UNSUPPORTED_FILE_MESSAGE } from "@/lib/convert/file-kind";
+
 /** Mirrors organization_settings.max_upload_size_bytes' own default (50 MiB). */
 export const DEFAULT_MAX_UPLOAD_BYTES = 52428800;
 
@@ -68,22 +70,20 @@ export function precheckSelectedFile(
   maxUploadBytes: number,
 ): ClientPrecheckResult {
   if (file.size === 0) {
-    return { ok: false, reason: "That file is empty. Choose a different PDF." };
+    return { ok: false, reason: "That file is empty. Choose a different file." };
   }
   if (file.size > maxUploadBytes) {
     const maxMb = (maxUploadBytes / (1024 * 1024)).toFixed(0);
     return {
       ok: false,
-      reason: `That file is ${formatFileSize(file.size)} - the limit here is ${maxMb} MB. Choose a smaller PDF, or ask your administrator to raise the limit.`,
+      reason: `That file is ${formatFileSize(file.size)} - the limit here is ${maxMb} MB. Choose a smaller file, or ask your administrator to raise the limit.`,
     };
   }
   // The `accept` attribute only filters the picker's default view - a user can
   // still choose "All files", drag one in, or come from a Files app that
-  // reports no MIME type at all, so an empty `type` is not treated as wrong.
-  const looksPdf = file.type === "application/pdf" || file.type === "" || /\.pdf$/i.test(file.name);
-  if (!looksPdf) {
-    return { ok: false, reason: "Only PDF files can be printed. Save or export your document as a PDF first." };
-  }
+  // reports no MIME type at all. PDFs, pictures, text and Office files are
+  // printable (non-PDFs are converted first, lib/convert/); anything else is not.
+  if (!fileKind(file)) return { ok: false, reason: UNSUPPORTED_FILE_MESSAGE };
   return { ok: true };
 }
 
