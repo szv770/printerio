@@ -20,7 +20,7 @@ const bodySchema = z.object({
     jobName: z.string().max(1000).optional(),
     userAgent: z.string().max(1000).optional(),
     ippVersion: z.string().max(20).optional(),
-    attributes: z.record(z.unknown()),
+    attributes: z.record(z.string(), z.unknown()),
   }),
 });
 

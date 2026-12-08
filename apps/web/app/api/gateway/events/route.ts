@@ -8,7 +8,7 @@ const bodySchema = z.object({
   deviceId: z.string().uuid(),
   type: z.enum(DEVICE_EVENT_TYPES),
   userAgent: z.string().max(1000).optional(),
-  detail: z.record(z.unknown()).optional(),
+  detail: z.record(z.string(), z.unknown()).optional(),
 });
 
 /** Keeps a device's `detail` blob small: the gateway's own bookkeeping, never a place for documents. */
