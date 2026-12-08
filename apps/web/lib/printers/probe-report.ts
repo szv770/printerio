@@ -1,4 +1,5 @@
-import { classifyPrinterStatus, sanitizePrinterDisplay } from "@printio/shared";
+import { classifyPrinterStatus, narrowSuppliesSnapshot, sanitizePrinterDisplay, type SuppliesSnapshot } from "@printio/shared";
+import type { Json } from "@/lib/database.types";
 
 /**
  * What a print agent reports about its direct-port printers (the printer's own status answer), narrowed and turned into
@@ -13,6 +14,8 @@ export interface ProbeReport {
   online?: boolean;
   code?: number;
   display?: string;
+  /** Optional (newer agents): paper trays and supplies read over SNMP. Absent when the agent sent nothing usable. */
+  supplies?: SuppliesSnapshot;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -33,6 +36,8 @@ export function narrowProbeReports(input: unknown, ownPrinterIds: ReadonlySet<st
     if (typeof r.code === "number" && Number.isInteger(r.code) && r.code >= 0 && r.code <= 99999) report.code = r.code;
     const display = typeof r.display === "string" ? sanitizePrinterDisplay(r.display) : undefined;
     if (display !== undefined) report.display = display;
+    const supplies = narrowSuppliesSnapshot(r.supplies);
+    if (supplies) report.supplies = supplies;
     out.push(report);
     if (out.length >= MAX_REPORTS) break;
   }
@@ -44,15 +49,20 @@ export interface PrinterStatusUpdate {
   status_detail?: string | null;
   status_code?: number | null;
   last_status_at: string;
+  /** Only when the report carries a snapshot: an absent one leaves the stored trays/supplies as they were. */
+  supplies?: Json;
+  supplies_at?: string;
 }
 
 /** The columns to write for one report. A printer that connects but stays silent proves nothing, so only the check time is noted. */
 export function printerUpdateFromReport(r: ProbeReport, nowIso: string): PrinterStatusUpdate {
+  // A SuppliesSnapshot is plain JSON (strings, numbers, null, arrays); the cast only satisfies the generated Json type.
+  const supplies = r.supplies ? { supplies: r.supplies as unknown as Json, supplies_at: nowIso } : {};
   const { level } = classifyPrinterStatus(r);
-  if (level === "unknown") return { last_status_at: nowIso };
-  if (!r.reachable) return { status: "offline", status_detail: "Printio cannot reach the printer", status_code: null, last_status_at: nowIso };
+  if (level === "unknown") return { last_status_at: nowIso, ...supplies };
+  if (!r.reachable) return { status: "offline", status_detail: "Printio cannot reach the printer", status_code: null, last_status_at: nowIso, ...supplies };
   const status = level === "offline" ? "offline" : level === "attention" || level === "error" ? "error" : "online";
-  return { status, status_detail: r.display ?? null, status_code: r.code ?? null, last_status_at: nowIso };
+  return { status, status_detail: r.display ?? null, status_code: r.code ?? null, last_status_at: nowIso, ...supplies };
 }
 
 export interface RawPrinterTarget {

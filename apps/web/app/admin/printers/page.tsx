@@ -12,7 +12,7 @@ export default async function PrintersPage() {
   const [{ data: printers }, { data: profiles }, { data: agents }, { data: settings }] = await Promise.all([
     supabase
       .from("printers")
-      .select("id, name, vendor, model, location, status, status_detail, status_code, last_status_at")
+      .select("id, name, vendor, model, location, status, status_detail, status_code, last_status_at, supplies, tray_labels")
       .eq("organization_id", orgId)
       .order("created_at", { ascending: true })
       .limit(200),

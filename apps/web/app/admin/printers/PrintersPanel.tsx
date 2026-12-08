@@ -40,6 +40,7 @@ import {
   updatePrinterProfileAction,
   type PrinterActionState,
 } from "./actions";
+import { TrayNamesForm } from "./TrayNamesForm";
 
 // A "use server" file may only export async functions, so this trivial seed
 // value for useActionState lives here instead of alongside the action.
@@ -47,7 +48,7 @@ const initialPrinterActionState: PrinterActionState = {};
 
 type Printer = Pick<
   Tables<"printers">,
-  "id" | "name" | "vendor" | "model" | "location" | "status" | "status_detail" | "status_code" | "last_status_at"
+  "id" | "name" | "vendor" | "model" | "location" | "status" | "status_detail" | "status_code" | "last_status_at" | "supplies" | "tray_labels"
 >;
 type PrinterProfile = Omit<Tables<"printer_profiles">, "created_at" | "pricing">;
 interface AgentInfo {
@@ -268,6 +269,7 @@ function PrinterCard({
         </div>
 
         {editingPrinter && <EditPrinterForm printer={printer} />}
+        {editingPrinter && <TrayNamesForm printerId={printer.id} supplies={printer.supplies} trayLabels={printer.tray_labels} />}
 
         <h3 className="mb-2 text-sm font-semibold">Print queues</h3>
         <ul className="flex flex-col gap-2 text-sm">

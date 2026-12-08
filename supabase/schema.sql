@@ -162,9 +162,9 @@ create table printers (
   -- 0047: the printer's own last status message and PJL code, as reported by the print agent (display only).
   status_detail text check (status_detail is null or char_length(status_detail) <= 200),
   status_code integer check (status_code is null or status_code between 0 and 99999),
-  -- Model-specific SNMP OID overrides (never hardcoded across models - see
-  -- docs/architecture.md sec 9 / known-limitations.md). Null/empty = SNMP telemetry
-  -- disabled for this printer; printing is unaffected either way.
+  -- Reserved for model-specific SNMP overrides (see docs/architecture.md sec 9). Since 0060 the print agent
+  -- reads the standard Printer MIB trays/supplies with community "public" regardless of this value;
+  -- printing is unaffected either way.
   snmp_config jsonb not null default '{}',
   created_at timestamptz not null default now()
 );
@@ -3725,3 +3725,21 @@ alter table file_conversions enable row level security; -- no policy on purpose:
 revoke all on public.file_conversions from authenticated;
 revoke all on public.file_conversions from anon;
 grant select, insert, update, delete on public.file_conversions to service_role;
+
+-- 0060: paper trays and supplies (toner, staples) read by the print agent over SNMP, and admin tray names. Full text in the
+-- migration. No new table: members already read printers (0058 policy); only org admins update them (0006 policy).
+alter table public.printers
+  add column if not exists supplies jsonb,
+  add column if not exists supplies_at timestamptz,
+  add column if not exists tray_labels jsonb not null default '{}';
+alter table public.printers add constraint printers_supplies_shape_check
+  check (supplies is null or (jsonb_typeof(supplies) = 'object'
+    and jsonb_typeof(coalesce(supplies -> 'trays', '[]')) = 'array'
+    and jsonb_typeof(coalesce(supplies -> 'supplies', '[]')) = 'array'
+    and pg_column_size(supplies) < 16384));
+alter table public.printers add constraint printers_tray_labels_shape_check
+  check (jsonb_typeof(tray_labels) = 'object' and pg_column_size(tray_labels) < 16384);
+comment on column public.printers.supplies is 'Latest paper-tray and supply (toner, staples) snapshot read by the print agent over SNMP (standard Printer MIB). Null = never reported. Display only.';
+comment on column public.printers.supplies_at is 'When printers.supplies was last reported by the print agent.';
+comment on column public.printers.tray_labels is 'Admin names for paper trays, keyed by the tray''s Printer MIB row index ("1".."99"). Display only.';
+comment on column public.printers.snmp_config is 'Reserved for model-specific SNMP overrides. The print agent already reads the standard Printer MIB trays and supplies with community "public" regardless of this value; printing is unaffected either way.';

@@ -99,7 +99,7 @@ export function InvitesPreview() {
 }
 
 const PRINTERS = [
-  { id: "p1", name: "Main office Kyocera", vendor: "Kyocera", model: "TASKalfa MZ8500i", location: "Front office", status: "online", last_status_at: ago(2) },
+  { id: "p1", name: "Main office Kyocera", vendor: "Kyocera", model: "TASKalfa MZ8500i", location: "Front office", status: "online", last_status_at: ago(2), supplies: { trays: [{ key: "1", printerName: "Cassette 1", level: "ok", percent: 70, mediaName: "Letter" }, { key: "2", printerName: "Cassette 2", level: "empty", percent: 0, mediaName: "Ledger" }, { key: "5", printerName: "MP Tray", level: "unknown", percent: null, mediaName: null }], supplies: [] }, tray_labels: { "1": "Booklet paper (Letter, long edge)" } },
   { id: "p2", name: "Library printer", vendor: "HP", model: "LaserJet M455", location: "Library", status: "error", last_status_at: ago(35) },
   { id: "p3", name: "Teachers room", vendor: "Brother", model: "HL-L8360", location: "Second floor", status: "offline", last_status_at: null },
 ] as unknown as Tables<"printers">[];

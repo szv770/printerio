@@ -8,7 +8,7 @@ const logger = createLogger({ level: "error" });
 const PRINTER = "11111111-1111-4111-8111-111111111111";
 const TARGET = { printerId: PRINTER, host: "192.168.100.168", port: 9100 };
 
-function setup(opts: { responses?: Array<Record<string, unknown>>; sending?: boolean; probe?: ReturnType<typeof vi.fn>; check?: ReturnType<typeof vi.fn>; probeIntervalMs?: number; realGuard?: boolean } = {}) {
+function setup(opts: { responses?: Array<Record<string, unknown>>; sending?: boolean; probe?: ReturnType<typeof vi.fn>; check?: ReturnType<typeof vi.fn>; probeIntervalMs?: number; realGuard?: boolean; readSupplies?: ReturnType<typeof vi.fn> } = {}) {
   const bodies: Array<Record<string, unknown>> = [];
   const responses = [...(opts.responses ?? [{ ok: true, serverTime: "t", rawPrinters: [TARGET] }])];
   const fetchImpl = vi.fn(async (_u: unknown, init?: RequestInit) => {
@@ -21,6 +21,7 @@ function setup(opts: { responses?: Array<Record<string, unknown>>; sending?: boo
   const check = opts.check ?? vi.fn(async (t: { host: string; port: number }) => ({ ok: true as const, host: t.host, port: t.port }));
   const monitor = createHealthMonitor(client, { discoverQueues: vi.fn(async () => []), restartSpooler: vi.fn(async () => {}) }, logger, {
     probe,
+    readSupplies: (opts.readSupplies ?? vi.fn(async () => null)) as never,
     checkTarget: check,
     ...(opts.realGuard ? {} : { isSending: () => opts.sending === true }),
     probeIntervalMs: opts.probeIntervalMs ?? 0,
@@ -103,5 +104,43 @@ describe("heartbeat: the status probe stays off the printer while a job is being
     release();
     await monitor.sendHeartbeat();
     expect(probe).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("heartbeat: paper trays and supplies (SNMP)", () => {
+  const SNAP = { trays: [{ key: "1", printerName: "Cassette 1", level: "empty", percent: 0, mediaName: "Letter" }], supplies: [{ key: "1", name: "Black Toner", level: "low", percent: 10 }] };
+
+  it("attaches what the reader returns, read from the same allowed host", async () => {
+    const readSupplies = vi.fn(async () => SNAP);
+    const { monitor, bodies } = setup({ readSupplies });
+    await monitor.sendHeartbeat();
+    await monitor.sendHeartbeat();
+    expect(readSupplies).toHaveBeenCalledWith("192.168.100.168");
+    expect(bodies[1]!.rawPrinters).toEqual([{ printerId: PRINTER, reachable: true, answered: true, online: true, code: 10001, display: "Ready", supplies: SNAP }]);
+  });
+
+  it("omits supplies when the reader returns null or throws, and the status is still reported", async () => {
+    for (const readSupplies of [vi.fn(async () => null), vi.fn(async () => { throw new Error("udp"); })]) {
+      const { monitor, bodies } = setup({ readSupplies });
+      await monitor.sendHeartbeat();
+      expect(await monitor.sendHeartbeat()).toBe(true);
+      expect(bodies[1]!.rawPrinters).toEqual([{ printerId: PRINTER, reachable: true, answered: true, online: true, code: 10001, display: "Ready" }]);
+    }
+  });
+
+  it("does not attach supplies for a printer that did not answer on its port", async () => {
+    const probe = vi.fn(async () => ({ reachable: false, answered: false }));
+    const { monitor, bodies } = setup({ probe, readSupplies: vi.fn(async () => SNAP) });
+    await monitor.sendHeartbeat();
+    await monitor.sendHeartbeat();
+    expect(bodies[1]!.rawPrinters).toEqual([{ printerId: PRINTER, reachable: false, answered: false }]);
+  });
+
+  it("never asks a refused address over SNMP either", async () => {
+    const readSupplies = vi.fn(async () => SNAP);
+    const { monitor } = setup({ readSupplies, check: vi.fn(async () => ({ ok: false as const, reason: "no" })) });
+    await monitor.sendHeartbeat();
+    await monitor.sendHeartbeat();
+    expect(readSupplies).not.toHaveBeenCalled();
   });
 });

@@ -1528,6 +1528,9 @@ export type Database = {
           status: string
           status_detail: string | null
           status_code: number | null
+          supplies: Json | null
+          supplies_at: string | null
+          tray_labels: Json
           vendor: string | null
         }
         Insert: {
@@ -1544,6 +1547,9 @@ export type Database = {
           status?: string
           status_detail?: string | null
           status_code?: number | null
+          supplies?: Json | null
+          supplies_at?: string | null
+          tray_labels?: Json
           vendor?: string | null
         }
         Update: {
@@ -1560,6 +1566,9 @@ export type Database = {
           status?: string
           status_detail?: string | null
           status_code?: number | null
+          supplies?: Json | null
+          supplies_at?: string | null
+          tray_labels?: Json
           vendor?: string | null
         }
         Relationships: [

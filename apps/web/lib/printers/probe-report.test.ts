@@ -51,6 +51,30 @@ describe("printerUpdateFromReport (what is written about the printer)", () => {
   });
 });
 
+describe("supplies in a probe report (trays and toner over SNMP; display only)", () => {
+  const SNAP = {
+    trays: [{ key: "1", printerName: "Cassette 1", level: "low", percent: 10, mediaName: "Letter" }],
+    supplies: [{ key: "1", name: "Black Toner", level: "ok", percent: 80 }],
+  };
+  it("keeps a well-formed snapshot and drops a malformed one (the rest of the report still counts)", () => {
+    expect(narrowProbeReports([{ printerId: ID, reachable: true, answered: true, supplies: SNAP }], own)[0]?.supplies).toEqual(SNAP);
+    const bad = narrowProbeReports([{ printerId: ID, reachable: true, answered: true, supplies: { trays: "lots" } }], own);
+    expect(bad).toHaveLength(1);
+    expect(bad[0]).not.toHaveProperty("supplies");
+  });
+  it("writes supplies and their time only when a snapshot came; an absent one leaves the stored values alone", () => {
+    const withSnap = narrowProbeReports([{ printerId: ID, reachable: true, answered: true, online: true, code: 10001, supplies: SNAP }], own)[0]!;
+    expect(printerUpdateFromReport(withSnap, NOW)).toMatchObject({ status: "online", supplies: SNAP, supplies_at: NOW });
+    const without = printerUpdateFromReport({ printerId: ID, reachable: true, answered: true, online: true }, NOW);
+    expect(without).not.toHaveProperty("supplies");
+    expect(without).not.toHaveProperty("supplies_at");
+  });
+  it("a silent printer still gets its snapshot stored (SNMP answered even if the status port did not)", () => {
+    const silent = narrowProbeReports([{ printerId: ID, reachable: true, answered: false, supplies: SNAP }], own)[0]!;
+    expect(printerUpdateFromReport(silent, NOW)).toEqual({ last_status_at: NOW, supplies: SNAP, supplies_at: NOW });
+  });
+});
+
 describe("rawPrinterTargets (which printers an agent should ask about)", () => {
   it("lists the agent's direct-port printers once each, and skips profiles without an address", () => {
     const rows = [
