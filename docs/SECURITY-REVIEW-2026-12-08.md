@@ -5,7 +5,7 @@ restricted printers + More options). No critical findings: no cross-organization
 job-creating route, the converted PDF is re-validated, the website never parses Office files, PJL values are whitelisted.
 
 ## Fix before merge (in this order)
-1. **M4 Next.js 16.4.2 -> >= 16.4.5** (GHSA-pc58-hwjq-p385: cross-client response disclosure in *self-hosted* Next - applies to the PC).
+1. **DONE 2026-12-08 (Next 16.4.6, zod 4.6.7 everywhere incl. gateway, source-map-js override; `pnpm audit --prod` clean).** **M4 Next.js 16.4.2 -> >= 16.4.5** (GHSA-pc58-hwjq-p385: cross-client response disclosure in *self-hosted* Next - applies to the PC).
    Same audit: zod >= 4.6.6 (GHSA-mrhx-c7xc-m3w5, high), source-map-js >= 1.2.2. Run `pnpm audit --prod` after.
 2. **H1 LibreOffice is never updated and runs as printio-svc, which can read the agent's credentials.** Agent refuses to convert
    below a version floor (>= 24.8.4 / 25.2.x; CVE-2024-12425/12426, CVE-2025-1080); install-extras.ps1 upgrades instead of skipping,

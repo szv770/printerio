@@ -42,6 +42,8 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   sent close together both print in order and both say "Printer confirmed N of N pages"). A printer's next job no longer waits for the
   previous job's page-counter confirmation (PLAN "Speed, measured and fixed"). Part 2 (13% of jobs hang 15+ s fetching the
   download link) needs a week of `downloadUrlMs` data first.
+- **Security update (branch `claude/pensive-mccarthy-0g9v76`, PR pending):** Next 16.4.2 -> 16.4.6 (fixes cross-client response
+  disclosure etc. in self-hosted Next, i.e. the PC), zod 3 -> 4.6.7 (memory exhaustion), source-map-js >= 1.2.2. Live after "Update server".
 - **Build order (owner-confirmed, PLAN rounds 4-9):** (1) speed fix (above);
   (2) batch 2 above; (3) printer status on home; (4) duplicate guard + big-job check; (5) uploads to the PC (resumable, clear errors);
   (6) design polish with mockups (PLAN "Design direction" + "Front-end answers").
