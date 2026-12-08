@@ -285,6 +285,8 @@ describe("POST /api/gateway/jobs/finalize", () => {
     expect(q.filters).toEqual(
       expect.arrayContaining([
         ["eq", "printers.organization_id", ORG_ID],
+        // Never a restricted printer from the print dialog.
+        ["eq", "printers.restricted", false],
         ["eq", "agents.status", "active"],
         ["eq", "output_mode", "raw"],
         ["order", "is_default", { ascending: false }],

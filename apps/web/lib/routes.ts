@@ -22,6 +22,9 @@ export const routes = {
   print: "/print",
   jobs: "/jobs",
   job: (jobId: string) => `/jobs/${jobId}`,
+  /** Who may use a restricted printer (0058): org admins and that printer's managers. */
+  printerAccess: (printerId: string) => `/printers/${printerId}/access`,
+  adminPrinterBilling: "/admin/reports/printer-billing",
   /** The print page filled in from an earlier job (its file and every choice). */
   printAgain: (jobId: string) => `/print?again=${encodeURIComponent(jobId)}`,
   /** Opens a job's stored PDF (sender and same-organization admins/approvers): which = the original, or "sent" (what went to the printer). */

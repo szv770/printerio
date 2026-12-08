@@ -3,13 +3,14 @@ import { authenticateAgentRequest } from "@/lib/agent-auth";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { PRINT_JOBS_BUCKET } from "@/lib/storage";
 import { rawTargetFromProfile } from "@/lib/printers/raw-target";
-import { CARDSTOCK_MIN_AGENT_VERSION, compareAgentVersions, expectedRawPages, FINISHING_MIN_AGENT_VERSION, type ResolvedPrintRequest } from "@printio/shared";
+import { readJobAdvancedOptions } from "@/lib/jobs/job-options";
+import { ADVANCED_OPTIONS_MIN_AGENT_VERSION, CARDSTOCK_MIN_AGENT_VERSION, compareAgentVersions, expectedRawPages, FINISHING_MIN_AGENT_VERSION, type ResolvedPrintRequest } from "@printio/shared";
 
 const SIGNED_URL_TTL_SECONDS = 300;
 
 const JOB_COLUMNS =
   "id, organization_id, created_by, status, lease_owner_agent_id, lease_expires_at, printer_profile_id, derived_file_path, original_file_path, original_file_name, finishing, source_pdf_pages, booklet_padding_added, booklet_binding_side, staple_position, copies, color_mode, duplex, paper_size";
-const PROFILE_COLUMNS = "id, windows_queue_name, output_mode, raw_host, raw_port, raw_staple_position, booklet_binding_side";
+const PROFILE_COLUMNS = "id, windows_queue_name, output_mode, raw_host, raw_port, raw_staple_position, booklet_binding_side, declared_capabilities";
 
 /**
  * See docs/agent-api.md. Requires an active lease held by this agent.
@@ -55,6 +56,19 @@ export async function GET(request: Request, { params }: { params: Promise<{ jobI
     const state = compareAgentVersions(agent.reported?.version, CARDSTOCK_MIN_AGENT_VERSION);
     if (state === "unknown" || state === "outdated") {
       return apiError(409, "agent_outdated", "This job asks for cardstock, which this print server's software is too old to do. Update the Printio agent, then try again.");
+    }
+  }
+
+  // Labels / transparency, a chosen tray, or a colour printer's colour lines: an older Agent would ignore them and print
+  // on the wrong paper, from the wrong tray or in the wrong colour. Refuse rather than print something else.
+  const advanced = readJobAdvancedOptions(job.finishing);
+  const colorPrinter = (profile.declared_capabilities as { color?: boolean } | null)?.color === true;
+  const needsAdvanced =
+    advanced.mediaType === "labels" || advanced.mediaType === "transparency" || !!advanced.inputTray || !!advanced.outputTray || colorPrinter;
+  if (needsAdvanced && profile.output_mode === "raw") {
+    const state = compareAgentVersions(agent.reported?.version, ADVANCED_OPTIONS_MIN_AGENT_VERSION);
+    if (state === "unknown" || state === "outdated") {
+      return apiError(409, "agent_outdated", "This job needs a paper type, tray or colour setting that this print server's software is too old to send. Update the Printio agent, then try again.");
     }
   }
 
@@ -116,7 +130,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ jobI
     duplexEdge: (job.finishing as { duplexEdge?: string } | null)?.duplexEdge === "short" ? "short" : null,
     // An 11x17 booklet is stored with paper_size "tabloid": tell the printer to use 11x17 sheets (otherwise it shrinks onto letter).
     paper: job.paper_size === "tabloid" ? "ledger" : null,
-    mediaType: (job.finishing as { paperType?: string } | null)?.paperType === "cardstock" ? "cardstock" : null,
+    mediaType: advanced.mediaType,
+    inputTray: advanced.inputTray,
+    outputTray: advanced.outputTray,
+    // Only a printer that declares colour gets colour lines (both colour and B&W jobs); every other printer gets none.
+    colorOutput: colorPrinter ? (job.color_mode === "color" ? "color" : "mono") : null,
+
   });
 
   const printRequest: ResolvedPrintRequest = {

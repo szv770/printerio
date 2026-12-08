@@ -48,6 +48,11 @@ const FUNCTIONS: Record<string, { secdef: boolean; exposed: "service_role" | "pr
   },
   "public.prune_rate_limit_buckets(p_older_than interval)": { secdef: true, exposed: "service_role", why: "Cleanup job (0037)." },
   "private.user_org_ids()": { secdef: true, exposed: "private-schema", why: "RLS helper: the caller's active schools." },
+  "private.printer_org(target_printer uuid)": { secdef: true, exposed: "private-schema", why: "RLS helper (0058): a printer's school, for printer_access checks." },
+  "private.has_printer_access(target_printer uuid)": { secdef: true, exposed: "private-schema", why: "RLS helper (0058): is the CALLER listed for this printer." },
+  "private.is_printer_manager(target_printer uuid)": { secdef: true, exposed: "private-schema", why: "RLS helper (0058): is the CALLER a manager of this printer." },
+  "private.is_active_member(target_org uuid, target_user uuid)": {
+    secdef: true, exposed: "private-schema", takesIdFromArguments: "target_org, target_user", why: "RLS helper (0058): is that user an active member of that school (used in a with check; reveals only a yes/no)." },
   "private.is_org_admin(target_org uuid)": { secdef: true, exposed: "private-schema", why: "RLS helper (checks the CALLER, via auth.uid())." },
   "private.is_org_approver(target_org uuid)": { secdef: true, exposed: "private-schema", why: "RLS helper (checks the CALLER)." },
   "private.org_admin_org_ids()": { secdef: true, exposed: "private-schema", why: "RLS helper." },

@@ -134,4 +134,35 @@ describe("download-url: hole punch and two staples (left) reach the Agent", () =
     const plain = await (await get("?keepClaimed=1")).json();
     expect(plain.printRequest.raw.mediaType).toBeUndefined();
   });
+
+  it("labels + bypass + an output tray reach the Agent; an Agent older than 0.2.3 is refused (409)", async () => {
+    job.finishing = { staple: false, booklet: false, punch: false, mediaType: "labels", inputTray: "bypass", outputTray: "left", scaling: "actual" };
+    agentVersion = "0.2.3";
+    const j = await (await get("?keepClaimed=1")).json();
+    expect(j.printRequest.raw).toMatchObject({ mediaType: "labels", inputTray: "bypass", outputTray: "left" });
+    expect(j.printRequest.raw.colorOutput).toBeUndefined();
+    job.status = "claimed";
+    agentVersion = "0.2.2";
+    expect((await get("?keepClaimed=1")).status).toBe(409);
+  });
+
+  it("a colour printer always gets colour lines (colour or mono); the main printer never does", async () => {
+    agentVersion = "0.2.3";
+    profile.declared_capabilities = { color: true };
+    try {
+      job.color_mode = "color";
+      expect((await (await get("?keepClaimed=1")).json()).printRequest.raw.colorOutput).toBe("color");
+      job.status = "claimed";
+      job.color_mode = "bw";
+      expect((await (await get("?keepClaimed=1")).json()).printRequest.raw.colorOutput).toBe("mono");
+      job.status = "claimed";
+      agentVersion = "0.2.2";
+      expect((await get("?keepClaimed=1")).status).toBe(409);
+    } finally {
+      delete profile.declared_capabilities;
+    }
+    job.status = "claimed";
+    job.color_mode = "color";
+    expect((await (await get("?keepClaimed=1")).json()).printRequest.raw.colorOutput).toBeUndefined();
+  });
 });

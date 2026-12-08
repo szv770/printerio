@@ -365,8 +365,23 @@ export const EXPECTED: Record<string, TableAccess> = {
       params: [T.printer, T.agent],
     }),
   },
+  printer_access: {
+    why: "0058: who may use a RESTRICTED printer (role member) and who manages that list (role manager). A member sees only their own rows; admins see and manage all of their school's. A printer's managers may add/remove plain members of that printer (tested in printer-access.db.test.ts; the fixture has no managers).",
+    school: ORG,
+    owner: "t.user_id",
+    select: { admin: "all", approver: "own", member: "own" },
+    insert: "admin",
+    update: "admin",
+    delete: "admin",
+    // Aimed at T's school: list T's member on T's printer (replacing the seeded row so the key cannot clash).
+    makeInsert: ({ T }) => ({
+      sql: `insert into printer_access (printer_id, organization_id, user_id) values ($1, $2, $3)`,
+      params: [T.printer, T.org, T.users.member],
+      pre: [{ sql: `delete from printer_access where printer_id = $1 and user_id = $2`, params: [T.printer, T.users.member] }],
+    }),
+  },
   printers: {
-    why: "Printers. Members read their school's; admins manage.",
+    why: "Printers. Members read their school's (a RESTRICTED one only when listed in printer_access, 0058); admins manage.",
     school: ORG,
     select: ALL,
     insert: "admin",

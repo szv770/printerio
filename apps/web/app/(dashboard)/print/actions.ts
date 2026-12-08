@@ -86,11 +86,20 @@ export async function submitPrintJobAction(_prev: SubmitJobState, formData: Form
     pictureCopyConsent: formData.get("pictureCopy") === "agreed",
   };
   // "Remember my last print choices": only writes when the member switched it on (and never errors the submit).
-  const afterCreated = () =>
-    writeLastChoices(
+  const afterCreated = async () => {
+    // A restricted printer (paid per page) is never remembered. A failed lookup counts as restricted (forget it).
+    let restrictedPrinter = true;
+    try {
+      const { data } = await supabase.from("printer_profiles").select("printers!inner(restricted)").eq("id", jobOptions.printerProfileId).maybeSingle();
+      if (data) restrictedPrinter = (data.printers as { restricted?: boolean }).restricted === true;
+    } catch {
+      /* keep restricted = true */
+    }
+    return writeLastChoices(
       supabase,
       session.userId,
       lastChoicesFromSubmit({
+        restrictedPrinter,
         printerProfileId: jobOptions.printerProfileId,
         sides: parsedChoices.choices.sides,
         staple: parsedChoices.choices.staple,
@@ -103,6 +112,7 @@ export async function submitPrintJobAction(_prev: SubmitJobState, formData: Form
         bookletSheet: jobOptions.bookletSheet ?? "letter",
       }),
     );
+  };
   return runPipeline(supabase, session as SessionWithMembership, pdf.bytes, pdf.fileName, jobOptions, afterCreated);
 }
 

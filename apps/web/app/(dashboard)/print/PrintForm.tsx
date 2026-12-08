@@ -6,13 +6,12 @@ import { AlertTriangle, BookOpen, FileText, FileUp, ListOrdered, Minus, Palette,
 import { parsePageRange } from "@printio/shared";
 import { bookletBlankPagesNote } from "@/lib/booklet-note";
 import { PagePicker } from "@/components/print/PagePicker";
-import { Button, Card, Collapsible, FieldError, FieldLabel, FormError, Input, Segmented, Spinner, StatusDot, Switch } from "@/components/ui";
+import { Button, Card, Collapsible, FieldError, FieldLabel, FormError, Input, Segmented, Select, Spinner, StatusDot, Switch } from "@/components/ui";
 import { hasType3Fonts, PICTURE_COPY_MAX_PAGES, TYPE3_CHOICE_TITLE, TYPE3_HELD_MESSAGE, TYPE3_PICTURE_COPY_HINT } from "@/lib/pdf/type3-fonts";
 import { formatFileSize, precheckPdfHeader, precheckSelectedFile, shouldPreviewInBrowser } from "@/lib/pdf/client-precheck";
 import { renderPdfPageToCanvas } from "@/lib/pdf/render-page";
 import { MAX_COPIES, buildSummary } from "@/lib/print-choices";
 import {
-  CARDSTOCK_WARNING,
   CLEAN_CHOICES,
   applyTap,
   fitToPrinter,
@@ -25,9 +24,14 @@ import {
   type SizeValue,
   type StapleValue,
   type PaperValue,
+  type InputTrayValue,
+  type OutputTrayValue,
+  type ScalingValue,
+  specialPaperWarning,
 } from "@/lib/print-choice-rules";
 import type { PrintAgainFormChoices } from "@/lib/jobs/print-again";
 import { CLEAN_START, resolveStartChoices, type RememberedChoices } from "@/lib/print-start-choices";
+import { chargeEstimateCents, formatDollars } from "@/lib/printers/access";
 import { liveSummaryLine, summarizeAdvanced, summarizeColor, summarizeFinishing, summarizePages } from "@/lib/print-form-summary";
 import dynamic from "next/dynamic";
 import { submitPrintJobAction, type SubmitJobState } from "./actions";
@@ -59,6 +63,10 @@ interface PrinterOption {
   /** What the printer itself reports (see lib/printers/status-label.ts); absent in older callers. */
   printerStatus?: string;
   printerDetail?: string | null;
+  /** Only some members may use it, and its pages are paid by someone else (the Shluchim office printer). Needs one extra tap. */
+  restricted?: boolean;
+  /** Per-side prices in cents and who pays, from printer_profiles.pricing. Null = no pricing: no amount is shown. */
+  pricing?: { bwPerSideCents?: number; colorPerSideCents?: number; chargedTo?: string } | null;
 }
 
 /** Ready, Offline, or the printer's own words when it needs someone (paper out, a jam). */
@@ -158,6 +166,8 @@ export function PrintForm({
   /** Presentation only: whether the "Some pages" box is showing. The text in pageRange is still what is submitted. */
   const [pagesMode, setPagesMode] = useState<"all" | "range">("all");
   const [colorMode, setColorMode] = useState<"bw" | "color">("bw");
+  /** The restricted printer this member has confirmed using (one extra tap before Print). Cleared by switching printers. */
+  const [paidConfirmedFor, setPaidConfirmedFor] = useState<string | null>(null);
   /** Booklets only: "fill" crops the document's own blank margins so the content fills the page; "keep" scales the whole page. */
   const [bookletFit, setBookletFit] = useState<"fill" | "keep">("fill");
   /** Set when the page was opened from the booklet builder: the booklet preview then builds itself once the file is in. */
@@ -199,6 +209,9 @@ export function PrintForm({
             booklet: c.booklet === "profile" ? "left" : c.booklet,
             size: c.size,
             paper: c.paper,
+            inputTray: c.inputTray,
+            outputTray: c.outputTray,
+            scaling: c.scaling,
           },
           { raw: startRaw },
         ),
@@ -536,7 +549,22 @@ export function PrintForm({
     setColorMode(CLEAN_START.colorMode);
   }
 
-  const showColor = !isRaw;
+  // Colour is offered only by a printer that declares it (the Shluchim office printer); every other printer is B&W.
+  const showColor = caps.color;
+  const effColor: "bw" | "color" = caps.color ? colorMode : "bw";
+  // A restricted printer is paid by someone else: show who pays and roughly how much, and ask for one extra tap.
+  const restricted = !!profile?.restricted;
+  const chargeCents = restricted ? chargeEstimateCents({ printedSides: summary?.printedSides ?? null, colorMode: effColor, pricing: profile?.pricing ?? null }) : null;
+  const chargedTo = profile?.pricing?.chargedTo?.trim() || null;
+  const needsPaidConfirm = restricted && paidConfirmedFor !== profile?.id;
+  const moreSummary = [
+    eff.paper !== "plain" ? (eff.paper === "transparency" ? "Transparencies" : eff.paper === "labels" ? "Labels" : "Cardstock") : null,
+    eff.inputTray && eff.inputTray !== "auto" ? INPUT_TRAY_LABELS[eff.inputTray] : null,
+    eff.outputTray && eff.outputTray !== "auto" ? OUTPUT_TRAY_LABELS[eff.outputTray] : null,
+    eff.scaling === "actual" ? "Actual size" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const showPunch = !isRaw && caps.punch;
   // A raw printer shows hole punch next to the staple choices; a Windows queue keeps it under Advanced.
   const showPunchFinishing = isRaw && caps.punch;
@@ -552,6 +580,7 @@ export function PrintForm({
     size: eff.size,
     paper: isRaw ? eff.paper : "plain",
   });
+  const paperNote = isRaw ? specialPaperWarning(eff.paper) : null;
   const barError = needsBookletConfirm ? null : (clientError ?? serverError);
 
   return (
@@ -745,10 +774,15 @@ export function PrintForm({
             printerProfiles.map((p) => (
               <label
                 key={p.id}
+                data-restricted={p.restricted ? "true" : undefined}
                 className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border-2 p-3 text-sm transition-colors has-[:focus-visible]:shadow-[var(--ring)] ${
                   profile?.id === p.id
-                    ? "border-[var(--color-primary)] bg-[var(--color-primary-soft)]/60"
-                    : "border-[var(--color-border)] hover:border-[var(--color-border-strong)]"
+                    ? p.restricted
+                      ? "border-violet-600 bg-violet-50 dark:bg-violet-950/40"
+                      : "border-[var(--color-primary)] bg-[var(--color-primary-soft)]/60"
+                    : p.restricted
+                      ? "border-violet-300 hover:border-violet-500"
+                      : "border-[var(--color-border)] hover:border-[var(--color-border-strong)]"
                 }`}
               >
                 <input
@@ -760,12 +794,26 @@ export function PrintForm({
                   className="h-5 w-5 shrink-0 accent-[var(--color-primary)]"
                 />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="font-medium">{p.label}</span>
+                  <span className="flex flex-wrap items-center gap-1.5 font-medium">
+                    {p.label}
+                    {p.declaredCapabilities.color && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-rose-500 via-amber-400 to-sky-500 px-2 py-0.5 text-[11px] font-semibold text-white">
+                        <Palette className="h-3 w-3" aria-hidden="true" />
+                        Colour
+                      </span>
+                    )}
+                  </span>
                   {p.description && <span className="text-xs text-[var(--color-muted)]">{p.description}</span>}
                 </span>
                 <StatusDot tone={statusFor(p).tone}>{statusFor(p).label}</StatusDot>
               </label>
             ))}
+          {printerProfiles.length > 1 && restricted && (
+            <p role="status" data-testid="paid-printer-note" className="rounded-xl bg-violet-100 px-3 py-2 text-sm font-medium text-violet-900 dark:bg-violet-950/60 dark:text-violet-100">
+              {chargedTo ? `Charged to ${chargedTo}` : "Paid per page"}
+              {chargeCents !== null ? ` - about ${formatDollars(chargeCents)} for this job.` : "."}
+            </p>
+          )}
         </fieldset>
 
         <div>
@@ -845,30 +893,16 @@ export function PrintForm({
             onChange={(v) => tap({ kind: "size", value: v })}
             options={[
               { value: "letter", label: "Letter" },
-              { value: "tabloid", label: "Tabloid (11x17)" },
+              { value: "tabloid", label: "Big paper (11x17)" },
             ]}
           />
         )}
 
-        {isRaw && (
-          <div>
-            <Segmented<PaperValue>
-              name="paperType"
-              label="Paper type"
-              value={eff.paper}
-              onChange={(v) => tap({ kind: "paper", value: v })}
-              options={[
-                { value: "plain", label: "Plain" },
-                { value: "cardstock", label: "Cardstock" },
-              ]}
-            />
-            {eff.paper === "cardstock" && (
-              <p role="status" className="mt-2 flex items-start gap-1.5 rounded-xl bg-[var(--color-warning-soft)] px-3 py-2 text-sm text-[var(--color-warning-ink)]">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{CARDSTOCK_WARNING}</span>
-              </p>
-            )}
-          </div>
+        {paperNote && (
+          <p role="status" className="flex items-start gap-1.5 rounded-xl bg-[var(--color-warning-soft)] px-3 py-2 text-sm text-[var(--color-warning-ink)]">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{paperNote}</span>
+          </p>
         )}
 
         {caps.booklet && caps.duplex && (
@@ -1070,7 +1104,7 @@ export function PrintForm({
             id="print-paper"
             title="Color"
             icon={<Palette className="h-4 w-4" aria-hidden="true" />}
-            summary={summarizeColor({ colorMode: caps.color ? colorMode : "bw" })}
+            summary={summarizeColor({ colorMode: effColor })}
           >
             <div className="flex flex-col gap-5">
               <Segmented<"bw" | "color">
@@ -1087,14 +1121,64 @@ export function PrintForm({
           </Collapsible>
         )}
 
-        {(showPunch || remembered !== undefined) && (
         <Collapsible
           id="print-advanced"
-          title="Advanced"
+          title="More options"
           icon={<SlidersHorizontal className="h-4 w-4" aria-hidden="true" />}
-          summary={summarizeAdvanced({ punchAvailable: showPunch, punch: effPunch })}
+          summary={moreSummary || (showPunch ? summarizeAdvanced({ punchAvailable: showPunch, punch: effPunch }) : "Paper type, trays, size on the page")}
         >
-          <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-5">
+            {isRaw && (
+              <div>
+                <Button type="button" variant="secondary" size="sm" onClick={() => tap({ kind: "labelsPreset" })}>
+                  Labels (side tray, actual size, one side)
+                </Button>
+              </div>
+            )}
+            {isRaw && (
+              <Segmented<PaperValue>
+                name="paperType"
+                label="Paper type"
+                value={eff.paper}
+                onChange={(v) => tap({ kind: "paper", value: v })}
+                options={[
+                  { value: "plain", label: "Plain" },
+                  { value: "labels", label: "Labels" },
+                  { value: "cardstock", label: "Cardstock / thick" },
+                  { value: "transparency", label: "Transparency" },
+                ]}
+              />
+            )}
+            {isRaw && (
+              <ChoiceSelect<InputTrayValue>
+                id="inputTray"
+                name="inputTray"
+                label="Paper tray"
+                value={eff.inputTray ?? "auto"}
+                onChange={(v) => tap({ kind: "inputTray", value: v })}
+                options={INPUT_TRAY_LABELS}
+              />
+            )}
+            {isRaw && (
+              <ChoiceSelect<OutputTrayValue>
+                id="outputTray"
+                name="outputTray"
+                label="Where the pages come out"
+                value={eff.outputTray ?? "auto"}
+                onChange={(v) => tap({ kind: "outputTray", value: v })}
+                options={OUTPUT_TRAY_LABELS}
+              />
+            )}
+            <Segmented<ScalingValue>
+              name="scaling"
+              label="Size on the page"
+              value={eff.scaling ?? "fit"}
+              onChange={(v) => tap({ kind: "scaling", value: v })}
+              options={[
+                { value: "fit", label: "Fit to page" },
+                { value: "actual", label: "Actual size" },
+              ]}
+            />
             {showPunch && (
               <Switch name="punch" label="Hole punch" description="Punches holes along the left edge." checked={effPunch} onChange={(e) => tap({ kind: "punch", value: e.target.checked })} />
             )}
@@ -1108,7 +1192,6 @@ export function PrintForm({
             )}
           </div>
         </Collapsible>
-        )}
       </div>
 
       {/* 4. The action bar. On a phone it floats just above the tab bar (--sticky-bottom, set by the member shell);
@@ -1147,7 +1230,19 @@ export function PrintForm({
         )}
         {needsBookletConfirm ? (
           <p className="mt-2 text-sm font-medium">Answer the question at the top of the page to continue.</p>
+        ) : needsPaidConfirm ? (
+          <Button
+            type="button"
+            size="lg"
+            variant="secondary"
+            data-testid="paid-printer-confirm"
+            onClick={() => setPaidConfirmedFor(profile?.id ?? null)}
+            className="mt-3 min-h-14 w-full border-2 border-violet-600 text-lg font-semibold text-violet-900 dark:text-violet-100"
+          >
+            {`Yes, use the ${profile?.label ?? "paid printer"}${chargedTo ? ` (charged to ${chargedTo})` : ""}`}
+          </Button>
         ) : (
+
           <Button
             type="submit"
             size="lg"
@@ -1167,6 +1262,53 @@ export function PrintForm({
         )}
       </div>
     </form>
+  );
+}
+
+/** Plain words for the trays ("More options"). Nothing is sent for Automatic. Tray choices are UNPROVEN on the printer. */
+const INPUT_TRAY_LABELS: Record<InputTrayValue, string> = {
+  auto: "Automatic",
+  bypass: "Bypass tray (side tray)",
+  tray1: "Tray 1",
+  tray2: "Tray 2",
+  tray3: "Tray 3",
+  tray4: "Tray 4",
+};
+const OUTPUT_TRAY_LABELS: Record<OutputTrayValue, string> = {
+  auto: "Automatic",
+  finisher: "Main tray (finisher)",
+  "finisher-sub": "Top tray (finisher)",
+  separator: "Inner tray",
+  left: "Left side tray (face up)",
+};
+
+/** A plain dropdown for the "More options" trays. The select carries the form value itself. */
+function ChoiceSelect<T extends string>({
+  id,
+  name,
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  id: string;
+  name: string;
+  label: string;
+  value: T;
+  onChange: (v: T) => void;
+  options: Record<T, string>;
+}) {
+  return (
+    <div>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <Select id={id} name={name} value={value} onChange={(e) => onChange(e.target.value as T)}>
+        {(Object.keys(options) as T[]).map((k) => (
+          <option key={k} value={k}>
+            {options[k]}
+          </option>
+        ))}
+      </Select>
+    </div>
   );
 }
 

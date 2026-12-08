@@ -199,30 +199,37 @@ const TABLE: Row[] = [
   { name: "tabloid keeps the flip edge, staple and punch", from: { sides: "two", staple: "top-right" }, tap: { kind: "size", value: "tabloid" }, to: { sides: "two", staple: "top-right", size: "tabloid" }, note: null },
   {
     name: "tabloid switches cardstock to plain",
-    from: { paper: "cardstock" },
+    from: { paper: "cardstock", inputTray: "bypass" },
     tap: { kind: "size", value: "tabloid" },
     to: { size: "tabloid" },
     note: "Plain paper because cardstock is only loaded in Letter size.",
   },
 
   // --- paper type ---
-  { name: "cardstock from clean", from: {}, tap: { kind: "paper", value: "cardstock" }, to: { paper: "cardstock" }, note: null },
-  { name: "plain from cardstock", from: { paper: "cardstock" }, tap: { kind: "paper", value: "plain" }, to: {}, note: null },
+  // Special paper (cardstock, labels, transparencies) comes from the side tray: single-sided, no staple / punch / booklet.
+  { name: "cardstock from clean", from: {}, tap: { kind: "paper", value: "cardstock" }, to: { paper: "cardstock", inputTray: "bypass" }, note: null },
+  { name: "plain from cardstock", from: { paper: "cardstock", inputTray: "bypass" }, tap: { kind: "paper", value: "plain" }, to: {}, note: null },
   {
     name: "cardstock turns a booklet off",
     from: { booklet: "left", sides: "two" },
     tap: { kind: "paper", value: "cardstock" },
-    to: { sides: "two", paper: "cardstock" },
-    note: "Booklet turned off because cardstock comes from the bypass tray and can't be folded into a booklet.",
+    to: { paper: "cardstock", inputTray: "bypass" },
+    note: "Booklet turned off because cardstock comes from the side tray and can't be folded into a booklet. Single-sided because cardstock can only be printed on one side.",
   },
   {
     name: "cardstock switches tabloid to Letter",
     from: { size: "tabloid" },
     tap: { kind: "paper", value: "cardstock" },
-    to: { paper: "cardstock" },
+    to: { paper: "cardstock", inputTray: "bypass" },
     note: "Letter size because cardstock is only loaded in Letter.",
   },
-  { name: "cardstock keeps double-sided, staple and punch (not known to conflict)", from: { sides: "two", punch: true }, tap: { kind: "paper", value: "cardstock" }, to: { sides: "two", punch: true, paper: "cardstock" }, note: null },
+  {
+    name: "cardstock goes single-sided with no staple or punch",
+    from: { sides: "two", punch: true },
+    tap: { kind: "paper", value: "cardstock" },
+    to: { paper: "cardstock", inputTray: "bypass" },
+    note: "Single-sided because cardstock can only be printed on one side. Staple and hole punch turned off for cardstock.",
+  },
 ];
 
 describe("the rules table: one tap from a state gives a new state and a plain note", () => {
@@ -284,7 +291,7 @@ describe("every tap from every state (raw printer)", () => {
         if (tap.kind === "paper") expect(r.state.paper, where).toBe(tap.value);
         // Never silent about a switch: a note appears exactly when a setting other than the tapped one changed.
         // (Implied by the tap itself: an edge tap means double-sided; single-sided resets the flip edge.)
-        const implied = new Set<keyof ChoiceState>([tap.kind]);
+        const implied = new Set<string>([tap.kind]);
         if (tap.kind === "edge") implied.add("sides");
         if (tap.kind === "sides" && tap.value === "one") implied.add("edge");
         const others = (Object.keys(from) as (keyof ChoiceState)[]).filter((k) => !implied.has(k) && from[k] !== r.state[k]);
@@ -365,7 +372,8 @@ describe("settleState: a starting mix (Print again, builder handoff, remembered)
 describe("fitToPrinter: what the selected printer does not offer drops out", () => {
   const all = { raw: true, duplex: true, staple: true, booklet: true, punch: true, tabloid: true };
   it("keeps everything on a printer that offers it all", () => {
-    const s = st({ sides: "two", edge: "short", paper: "cardstock", size: "letter" });
+    const s = st({ sides: "two", edge: "short", size: "letter", outputTray: "left", scaling: "actual" });
+
     expect(fitToPrinter(s, all)).toEqual(s);
   });
   it("a single-sided-only printer: no double-sided, no booklet", () => {
@@ -388,5 +396,92 @@ describe("small helpers", () => {
   });
   it("the cardstock warning says what to do and what happens otherwise", () => {
     expect(CARDSTOCK_WARNING).toBe("Uses the bypass tray: load cardstock there first, or the printer will wait and hold up other jobs.");
+  });
+});
+
+describe("More options: special paper, trays, scaling and the Labels preset (raw printer)", () => {
+  it("the Labels preset: side tray + labels + actual size + single-sided, no staple / punch / booklet", () => {
+    for (const from of [st({ sides: "two", staple: "top-left" }), st({ booklet: "left", sides: "two" }), st({ punch: true, outputTray: "left" }), st({ size: "tabloid" })]) {
+      const r = applyTap(from, { kind: "labelsPreset" }, RAW);
+      expect(r.state).toMatchObject({ paper: "labels", inputTray: "bypass", scaling: "actual", sides: "one", staple: "none", punch: false, booklet: "none", size: "letter" });
+      expect(findConflict(r.state, RAW)).toBeNull();
+      expect(r.note).not.toBeNull();
+    }
+  });
+
+  it("labels / cardstock / transparency force single-sided and no finishing; asking for double-sided or a staple goes back to plain paper", () => {
+    for (const paper of ["labels", "cardstock", "transparency"] as const) {
+      const on = applyTap(st({ sides: "two", staple: "dual-left", punch: false }), { kind: "paper", value: paper }, RAW).state;
+      expect(on).toMatchObject({ paper, sides: "one", staple: "none", punch: false, inputTray: "bypass" });
+      const two = applyTap(on, { kind: "sides", value: "two" }, RAW);
+      expect(two.state).toMatchObject({ paper: "plain", sides: "two", inputTray: "auto" });
+      expect(two.note).toMatch(/Plain paper/);
+      expect(applyTap(on, { kind: "staple", value: "top-left" }, RAW).state.paper).toBe("plain");
+      expect(applyTap(on, { kind: "punch", value: true }, RAW).state.paper).toBe("plain");
+    }
+  });
+
+  it("every settled state with trays and scaling stays consistent after every tap, and the server holds none of them", () => {
+    const profile = {
+      capabilities: { duplex: true, staple: true, booklet: true, punch: true },
+      bookletBindingSide: "left" as const,
+      stapleDefault: "top-left" as const,
+      declaredPaperSizes: ["letter", "11x17"],
+    };
+    const papers = ["plain", "labels", "cardstock", "transparency"] as const;
+    const ins = ["auto", "bypass", "tray1", "tray4"] as const;
+    const outs = ["auto", "finisher", "left"] as const;
+    const taps: ChoiceTap[] = [
+      { kind: "sides", value: "two" },
+      { kind: "booklet", value: "left" },
+      { kind: "staple", value: "top-left" },
+      { kind: "punch", value: true },
+      { kind: "size", value: "tabloid" },
+      { kind: "labelsPreset" },
+      ...papers.map((value) => ({ kind: "paper", value }) as ChoiceTap),
+      ...ins.map((value) => ({ kind: "inputTray", value }) as ChoiceTap),
+      ...outs.map((value) => ({ kind: "outputTray", value }) as ChoiceTap),
+      { kind: "scaling", value: "actual" },
+    ];
+    let count = 0;
+    for (const sides of ["one", "two"] as const)
+      for (const staple of ["none", "top-left"] as const)
+        for (const booklet of ["none", "left"] as const)
+          for (const size of ["letter", "tabloid"] as const)
+            for (const paper of papers)
+              for (const inputTray of ins)
+                for (const outputTray of outs) {
+                  const from = st({ sides, staple, booklet, size, paper, inputTray, outputTray });
+                  if (findConflict(from, RAW) !== null) continue;
+                  for (const tap of taps) {
+                    const r = applyTap(from, tap, RAW);
+                    const where = `${JSON.stringify(from)} + ${JSON.stringify(tap)}`;
+                    expect(findConflict(r.state, RAW), where).toBeNull();
+                    const s = r.state;
+                    const choices: PrintChoices = {
+                      sides: s.sides,
+                      staple: s.staple,
+                      booklet: s.booklet,
+                      copies: 1,
+                      pageRange: "",
+                      ...(s.punch ? { punch: true } : {}),
+                      ...(s.paper !== "plain" ? { paper: s.paper } : {}),
+                      ...(s.inputTray && s.inputTray !== "auto" ? { inputTray: s.inputTray } : {}),
+                      ...(s.outputTray && s.outputTray !== "auto" ? { outputTray: s.outputTray } : {}),
+                    };
+                    expect(mapRawChoices(choices, profile).heldReason, where).toBeNull();
+                    count++;
+                  }
+                }
+    expect(count).toBeGreaterThan(100);
+  });
+
+  it("a settled start never keeps special paper with double-sided, and a Windows queue drops paper type and trays", () => {
+    expect(settleState(st({ paper: "labels", sides: "two", staple: "top-left" }), RAW)).toMatchObject({ paper: "labels", sides: "one", staple: "none", inputTray: "bypass" });
+    expect(fitToPrinter(st({ paper: "labels", inputTray: "bypass", outputTray: "left" }), { raw: false, duplex: true, staple: true, booklet: true, punch: true, tabloid: true })).toMatchObject({
+      paper: "plain",
+      inputTray: "auto",
+      outputTray: "auto",
+    });
   });
 });

@@ -47,8 +47,15 @@ const initialPrinterActionState: PrinterActionState = {};
 type Printer = Pick<
   Tables<"printers">,
   "id" | "name" | "vendor" | "model" | "location" | "status" | "status_detail" | "status_code" | "last_status_at"
->;
-type PrinterProfile = Omit<Tables<"printer_profiles">, "created_at" | "pricing">;
+> & { restricted?: boolean };
+type PrinterProfile = Omit<Tables<"printer_profiles">, "created_at" | "pricing"> & { pricing?: unknown };
+
+/** printer_profiles.pricing as the form's three text fields (dollars per printed side, and who pays). */
+function pricingDefaults(raw: unknown): { pricingBw: string; pricingColor: string; chargedTo: string } {
+  const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const dollars = (c: unknown) => (typeof c === "number" && Number.isFinite(c) ? String(c / 100) : "");
+  return { pricingBw: dollars(v.bwPerSideCents), pricingColor: dollars(v.colorPerSideCents), chargedTo: typeof v.chargedTo === "string" ? v.chargedTo : "" };
+}
 interface AgentInfo {
   id: string;
   name: string;
@@ -481,6 +488,14 @@ function EditPrinterForm({ printer }: { printer: Printer }) {
         <FieldLabel htmlFor={`printerLocation-${printer.id}`}>Location</FieldLabel>
         <Input id={`printerLocation-${printer.id}`} name="location" defaultValue={printer.location ?? ""} />
       </div>
+      <div className="sm:col-span-2">
+        <label className="flex items-center gap-2">
+          <input type="checkbox" name="restricted" defaultChecked={!!printer.restricted} /> Only chosen people (everyone else never sees this printer)
+        </label>
+        <a href={routes.printerAccess(printer.id)} className="mt-1 inline-block text-xs font-medium text-[var(--color-primary)] hover:underline">
+          Choose who can use it, and who manages that list
+        </a>
+      </div>
       <p className="text-xs text-[var(--color-muted)] sm:col-span-2">
         Status comes from the print server, so it cannot be set here.
       </p>
@@ -523,6 +538,9 @@ function ProfileFields({
     capabilities: Record<CapabilityKey, boolean>;
     bookletBindingSide: "left" | "right";
     isDefault: boolean;
+    pricingBw: string;
+    pricingColor: string;
+    chargedTo: string;
   };
 }) {
   const [iconKey, setIconKey] = useState<PrinterProfileIconKey | "">(defaults.iconKey);
@@ -746,6 +764,25 @@ function ProfileFields({
       <label className="flex items-center gap-1 sm:col-span-2">
         <input type="checkbox" name="isDefault" defaultChecked={defaults.isDefault} /> Pick this one first when someone prints
       </label>
+
+      <div>
+        <FieldLabel htmlFor={`${idPrefix}PricingBw`} hint="dollars per printed side, e.g. 0.02; empty = no price">
+          Price, black and white
+        </FieldLabel>
+        <Input id={`${idPrefix}PricingBw`} name="pricingBw" inputMode="decimal" placeholder="0.02" defaultValue={defaults.pricingBw} />
+      </div>
+      <div>
+        <FieldLabel htmlFor={`${idPrefix}PricingColor`} hint="dollars per printed side">
+          Price, colour
+        </FieldLabel>
+        <Input id={`${idPrefix}PricingColor`} name="pricingColor" inputMode="decimal" placeholder="0.10" defaultValue={defaults.pricingColor} />
+      </div>
+      <div className="sm:col-span-2">
+        <FieldLabel htmlFor={`${idPrefix}ChargedTo`} hint='shown on the print page, e.g. "the Shluchim office"'>
+          Who pays for these pages
+        </FieldLabel>
+        <Input id={`${idPrefix}ChargedTo`} name="chargedTo" maxLength={80} defaultValue={defaults.chargedTo} />
+      </div>
     </>
   );
 }
@@ -791,6 +828,9 @@ function NewProfileForm({
           capabilities: { duplex: false, color: false, staple: false, booklet: false, punch: false },
           bookletBindingSide: defaultBookletBindingSide,
           isDefault: false,
+          pricingBw: "",
+          pricingColor: "",
+          chargedTo: "",
         }}
       />
 
@@ -860,7 +900,9 @@ function EditProfileForm({
           capabilities: readCapabilities(profile.declared_capabilities),
           bookletBindingSide: profile.booklet_binding_side === "right" ? "right" : "left",
           isDefault: profile.is_default,
+          ...pricingDefaults(profile.pricing),
         }}
+
       />
 
       <div className="flex flex-wrap gap-2 sm:col-span-2">
