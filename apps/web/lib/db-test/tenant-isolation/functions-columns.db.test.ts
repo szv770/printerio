@@ -50,6 +50,8 @@ const FUNCTIONS: Record<string, { secdef: boolean; exposed: "service_role" | "pr
   "private.user_org_ids()": { secdef: true, exposed: "private-schema", why: "RLS helper: the caller's active schools." },
   "private.is_org_admin(target_org uuid)": { secdef: true, exposed: "private-schema", why: "RLS helper (checks the CALLER, via auth.uid())." },
   "private.is_org_approver(target_org uuid)": { secdef: true, exposed: "private-schema", why: "RLS helper (checks the CALLER)." },
+  "private.is_printer_manager(target_printer uuid)": { secdef: true, exposed: "private-schema", why: "RLS helper (0058): is the CALLER a manager of this printer." },
+  "private.is_on_printer_list(target_printer uuid)": { secdef: true, exposed: "private-schema", why: "RLS helper (0058): is the CALLER on this printer's allowed list." },
   "private.org_admin_org_ids()": { secdef: true, exposed: "private-schema", why: "RLS helper." },
   "private.is_super_admin()": { secdef: true, exposed: "private-schema", why: "RLS helper." },
   "private.handle_new_auth_user()": { secdef: true, exposed: "private-schema", why: "Trigger: creates the profile row for a new login." },

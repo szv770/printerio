@@ -2,7 +2,8 @@
 
 import { printerStatusLabel } from "@/lib/printers/status-label";
 import { useActionState, useEffect, useRef, useState, startTransition } from "react";
-import { AlertTriangle, BookOpen, FileText, FileUp, ListOrdered, Minus, Palette, Paperclip, Plus, Printer, SlidersHorizontal } from "lucide-react";
+import { AlertTriangle, BookOpen, FileText, FileUp, ListOrdered, Lock, Minus, Palette, Paperclip, Plus, Printer, SlidersHorizontal } from "lucide-react";
+import { PRINTER_NOT_ALLOWED_MESSAGE } from "@/lib/printers/access";
 import { parsePageRange } from "@printio/shared";
 import { bookletBlankPagesNote } from "@/lib/booklet-note";
 import { PagePicker } from "@/components/print/PagePicker";
@@ -96,7 +97,10 @@ export function PrintForm({
   blockType3Fonts = true,
   again,
   remembered,
+  seeOnlyPrinters = [],
 }: {
+  /** Restricted printers this member may see but not use (greyed out, with who to ask). Never selectable. */
+  seeOnlyPrinters?: { id: string; label: string }[];
   /** "Print again": the earlier job's choices. Applied once after mount, over the remembered ones; every control stays changeable. */
   again?: PrintAgainFormChoices;
   /** Only present when the member switched on "Remember my last print choices" (validated on the server, never with a booklet). Without it every visit starts clean. */
@@ -766,6 +770,19 @@ export function PrintForm({
                 <StatusDot tone={statusFor(p).tone}>{statusFor(p).label}</StatusDot>
               </label>
             ))}
+          {seeOnlyPrinters.map((p) => (
+            <div
+              key={p.id}
+              aria-disabled="true"
+              className="flex min-h-14 items-center gap-3 rounded-xl border-2 border-dashed border-[var(--color-border)] p-3 text-sm text-[var(--color-muted)]"
+            >
+              <Lock className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="font-medium">{p.label}</span>
+                <span className="text-xs">{PRINTER_NOT_ALLOWED_MESSAGE}</span>
+              </span>
+            </div>
+          ))}
         </fieldset>
 
         <div>

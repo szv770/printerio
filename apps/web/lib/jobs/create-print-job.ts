@@ -18,6 +18,7 @@ import { approverSkipsApproval, didBypassChangeOutcome, isAdminExemptFromRestric
 import { adjustMonthlyUsage, usageAmountsForJob, type UsageAmounts } from "@/lib/quota";
 import { jobFilePath, PRINT_JOBS_BUCKET } from "@/lib/storage";
 import { logger } from "@/lib/logger";
+import { printerAccess, PRINTER_NOT_ALLOWED_MESSAGE } from "@/lib/printers/access";
 
 /** A held job waits for its sender (or an admin) for this long before it is cancelled with a note. */
 const HELD_EXPIRY_HOURS = 7 * 24;
@@ -175,7 +176,7 @@ export async function createPrintJob(
   // versa - so they overlap instead of costing two sequential round trips
   // while the user waits with their file already uploaded.
   const [{ data: printerProfile, error: profileError }, { data: settings }, { data: memberRow }] = await Promise.all([
-    supabase.from("printer_profiles").select("*, printers!inner(id, organization_id)").eq("id", printerProfileId).single(),
+    supabase.from("printer_profiles").select("*, printers!inner(id, organization_id, access_mode, visible_to_all)").eq("id", printerProfileId).single(),
     supabase.from("organization_settings").select("*").eq("organization_id", organizationId).single(),
     // The sender's user code (and the name/email its fallback is built from) for the page-1 stamp. A failed or
     // empty read is not an error: the code is then generated and saved (ensureMemberUserCode) instead of failing the job.
@@ -188,6 +189,19 @@ export async function createPrintJob(
   ]);
   if (profileError || !printerProfile || printerProfile.printers.organization_id !== organizationId) {
     return fail("Selected printer is not available.", "printer_unavailable");
+  }
+  // A restricted printer (migration 0058): only org admins and the people on its list may print to it. RLS already hides
+  // a restricted printer that others may not even see; one they may see (greyed out) is refused here, for website and
+  // print-dialog jobs alike.
+  if (printerProfile.printers.access_mode === "restricted" && session.membership.role !== "org_admin") {
+    const { data: listed } = await supabase
+      .from("printer_members")
+      .select("user_id")
+      .eq("printer_id", printerProfile.printers.id)
+      .eq("user_id", session.userId)
+      .maybeSingle();
+    const access = printerAccess({ accessMode: "restricted", visibleToAll: printerProfile.printers.visible_to_all, isOrgAdmin: false, onList: !!listed });
+    if (access !== "print") return fail(PRINTER_NOT_ALLOWED_MESSAGE, "printer_unavailable");
   }
 
   // What the member's plain choices mean for THIS printer. A printer that prints on the raw port gets its

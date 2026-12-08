@@ -906,3 +906,29 @@ describe("createPrintJob: PDFs with Type 3 fonts are printed as a picture copy (
     expect(Buffer.from(uploads().derived ?? new Uint8Array()).toString("latin1")).not.toContain("DeviceGray");
   });
 });
+
+describe("createPrintJob: restricted printer (migration 0058)", () => {
+  const restricted = (visible: boolean) => profileRow({ printers: { id: "printer-1", organization_id: ORG, access_mode: "restricted", visible_to_all: visible } });
+  const withList = (listed: boolean) => {
+    respond = (c) => (c.table === "printer_members" ? ok(listed ? { user_id: USER } : null) : defaults({ profile: restricted(true) })(c));
+    fake = fakeSupabase((c) => respond(c));
+  };
+
+  it("someone not on the list is refused with a plain reason, nothing stored", async () => {
+    withList(false);
+    const res = await run();
+    expect(res).toMatchObject({ ok: false, code: "printer_unavailable" });
+    expect(fake.calls.some((c) => c.op === "upload")).toBe(false);
+  });
+
+  it("someone on the list prints", async () => {
+    withList(true);
+    expect((await run()).ok).toBe(true);
+  });
+
+  it("an org admin prints without being on the list", async () => {
+    withList(false);
+    const admin: JobSession = { userId: USER, membership: { organization_id: ORG, role: "org_admin", department: null } };
+    expect((await createPrintJob(fake.client as never, admin, pdf3, "report.pdf", baseOpts())).ok).toBe(true);
+  });
+});

@@ -44,6 +44,7 @@ export const routes = {
   adminPolicies: "/admin/policies",
   adminPrinters: "/admin/printers",
   adminPrintersSetup: "/admin/printers/setup",
+  printerAccess: (printerId: string) => `/printers/${printerId}/access`,
   adminAgents: "/admin/agents",
   adminAgentDetail: (agentId: string) => `/admin/agents/${agentId}`,
   adminAudit: "/admin/audit",
