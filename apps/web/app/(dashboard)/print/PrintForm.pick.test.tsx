@@ -98,7 +98,7 @@ function pick(input: HTMLElement, files: File[]) {
 
 function renderForm() {
   render(<PrintForm printerProfiles={[raw]} maxUploadBytes={50 * 1024 * 1024} />);
-  return screen.getByLabelText("Choose a PDF to print");
+  return screen.getByLabelText("Choose a file to print");
 }
 
 let scanned: Uint8Array;
@@ -152,7 +152,7 @@ describe("PrintForm: a second file-input change while the first file is still be
     });
     // The superseded read must not write its page count back over the newer (empty) pick.
     expect(screen.queryByText(/54 pages/)).toBeNull();
-    expect(screen.getByText("Choose a PDF to get started.")).toBeTruthy();
+    expect(screen.getByText("Choose a file to get started.")).toBeTruthy();
   });
 
   // The 2026-11-29 report, exactly: a newer change landing while pdf-lib parses the first file used to leave
@@ -170,7 +170,7 @@ describe("PrintForm: a second file-input change while the first file is still be
       await new Promise((r) => setTimeout(r, 200));
     });
     expect(screen.queryByText(/54 pages/)).toBeNull();
-    expect(screen.getByText("Choose a PDF to get started.")).toBeTruthy();
+    expect(screen.getByText("Choose a file to get started.")).toBeTruthy();
   });
 
   it("a re-pick of the same file during the parse ends with the toggle and the grid", async () => {
