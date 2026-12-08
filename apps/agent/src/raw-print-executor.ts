@@ -276,58 +276,187 @@ function pollOnce(host: string, port: number, readMs: number): Promise<string> {
   });
 }
 
+/** One sent job that is waiting for the printer's verdict. */
+interface WatchEntry {
+  listen: RawListen;
+  fb: UstatusFeedback;
+  /** The page counter value this job's pages start from (null = unknown, the counter is not used for this job). */
+  baseline: number | null;
+  counterPages: number;
+  deadline: number;
+  nextCheckAt: number;
+  checks: number;
+  lastAttention: string | undefined;
+  resolve: (v: PrinterVerdict) => void;
+}
+
+/**
+ * Asks ONE printer how its sent jobs went (see pollPrinterVerdict for the protocol). Several jobs to the same printer can be
+ * waiting at once: each status reply is read by a single connection and shown to every waiting job, because the printer
+ * hands its queued messages to whichever connection opens first (two watchers would steal each other's JOB END).
+ * The printer prints jobs in the order they were sent, so a job sent while others are still printing starts counting where
+ * they end (chainedBaseline): its pages are only confirmed once the counter has passed the earlier jobs' pages AND its own.
+ * Never rejects, never sends anything but the status question.
+ */
+export class PrinterWatch {
+  private entries: WatchEntry[] = [];
+  private running = false;
+  private turn: Promise<unknown> = Promise.resolve();
+
+  /** Runs `fn` after every earlier `exclusive` call for this printer has finished: one counter read + send at a time. */
+  exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.turn.then(fn, fn);
+    this.turn = run.catch(() => undefined);
+    return run;
+  }
+
+  constructor(
+    private readonly host: string,
+    private readonly port: number,
+  ) {}
+
+  /** Jobs still waiting for a verdict. */
+  get waiting(): number {
+    return this.entries.length;
+  }
+
+  /**
+   * Where the next job's pages start on the page counter when jobs are still waiting: the last waiting job's start plus its
+   * pages. `undefined` = nothing is waiting (read the counter instead); `null` = unknown (the last job had no counter start).
+   */
+  chainedBaseline(): number | null | undefined {
+    const last = this.entries[this.entries.length - 1];
+    if (!last) return undefined;
+    return last.baseline === null ? null : last.baseline + last.listen.expectedPages;
+  }
+
+  /** Text read on another connection to this printer (the counter read before a send): every waiting job sees it too. */
+  feed(text: string): void {
+    if (!text) return;
+    for (const e of this.entries) e.fb.push(text);
+  }
+
+  add(jobName: string, listen: RawListen): Promise<PrinterVerdict> {
+    return new Promise<PrinterVerdict>((resolve) => {
+      const now = Date.now();
+      const e: WatchEntry = {
+        listen,
+        fb: new UstatusFeedback(listen.expectedPages, jobName),
+        baseline: typeof listen.baselineCount === "number" ? listen.baselineCount : null,
+        counterPages: 0,
+        deadline: now + Math.max(1, listen.capMs ?? listenCapMs(listen.expectedPages)),
+        nextCheckAt: 0,
+        checks: 0,
+        lastAttention: undefined,
+        resolve,
+      };
+      e.nextCheckAt = now + this.nextWait(e);
+      this.entries.push(e);
+      if (!this.running) {
+        this.running = true;
+        void this.loop();
+      }
+    });
+  }
+
+  private nextWait(e: WatchEntry): number {
+    return e.listen.pollIntervalMs ?? feedbackPollDelayMs(e.checks++, e.listen.expectedPages);
+  }
+
+  private base(e: WatchEntry) {
+    return { pages: Math.max(e.fb.pages, e.counterPages), expected: e.fb.expectedPages };
+  }
+
+  private settle(e: WatchEntry, v: PrinterVerdict): void {
+    this.entries = this.entries.filter((x) => x !== e);
+    e.resolve(v);
+  }
+
+  /** The cap was reached. Only the OLDEST waiting job may report the printer's problem as its own: a later job has not started yet. */
+  private expire(e: WatchEntry): void {
+    const oldest = this.entries[0] === e;
+    if (oldest && e.fb.attention) {
+      const a = e.fb.attention;
+      this.settle(e, { outcome: "attention", ...this.base(e), ...(a.code !== undefined ? { code: a.code } : {}), text: a.text });
+    } else {
+      this.settle(e, { outcome: "unconfirmed", reason: "cap", ...this.base(e) });
+    }
+  }
+
+  private judge(e: WatchEntry, counter: number | null): void {
+    if (counter !== null && e.baseline !== null && counter >= e.baseline) {
+      e.counterPages = counter - e.baseline;
+      // The counter is the dependable signal (the job-end message is only pushed to a connection that happens to be open).
+      // Someone else printing at the same time can inflate it, so this says "the printer's counter rose", nothing more.
+      if (e.counterPages >= e.listen.expectedPages) return this.settle(e, { outcome: "confirmed", ...this.base(e) });
+    }
+    if (e.fb.attention?.text !== e.lastAttention) {
+      e.lastAttention = e.fb.attention?.text;
+      try {
+        e.listen.onUpdate?.({ ...this.base(e), attention: e.fb.attention });
+      } catch {
+        /* a progress callback must never disturb the job */
+      }
+    }
+    if (e.fb.complete) return this.settle(e, { outcome: "confirmed", ...this.base(e) });
+    if (e.fb.finishedShort) {
+      this.settle(e, { outcome: "attention", ...this.base(e), text: `The printer finished the job but reported only ${e.fb.pages} of ${e.fb.expectedPages} pages` });
+    }
+  }
+
+  private async loop(): Promise<void> {
+    // The agent's own status probe must stay off port 9100 while jobs wait: it would swallow their JOB END messages.
+    const release = holdSending();
+    try {
+      while (this.entries.length) {
+        const wakeAt = Math.min(...this.entries.map((e) => Math.min(e.nextCheckAt, e.deadline)));
+        const wait = wakeAt - Date.now();
+        if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+        const now = Date.now();
+        for (const e of [...this.entries]) if (now >= e.deadline) this.expire(e);
+        const due = this.entries.filter((e) => now >= e.nextCheckAt);
+        if (!due.length) continue;
+        const readMs = Math.max(...due.map((e) => e.listen.readMs ?? RAW_FEEDBACK_READ_MS));
+        const latest = Math.max(...this.entries.map((e) => e.deadline));
+        const text = await pollOnce(this.host, this.port, Math.max(1, Math.min(readMs, latest - Date.now() + 200)));
+        const counter = parsePageCount(text);
+        for (const e of [...this.entries]) {
+          if (text) e.fb.push(text);
+          this.judge(e, counter);
+        }
+        const after = Date.now();
+        for (const e of this.entries) if (due.includes(e)) e.nextCheckAt = after + this.nextWait(e);
+      }
+    } catch {
+      for (const e of [...this.entries]) this.settle(e, { outcome: "unconfirmed", reason: "error", ...this.base(e) });
+    } finally {
+      this.running = false;
+      release();
+    }
+  }
+}
+
+/** One watcher per printer (host:port), shared by every job sent to it and kept for the agent's life (a handful of printers). */
+const watches = new Map<string, PrinterWatch>();
+function watchFor(host: string, port: number): PrinterWatch {
+  const key = `${host}:${port}`;
+  let w = watches.get(key);
+  if (!w) {
+    w = new PrinterWatch(host, port);
+    watches.set(key, w);
+  }
+  return w;
+}
+
 /**
  * After the job was sent (data, then FIN, exactly like the normal path), asks the printer how it went. The Kyocera reports
  * only to a connection that opens AFTER the job ends: every `pollIntervalMs` a fresh short connection asks INFO STATUS and
  * the reply (queued USTATUS messages such as JOB END, plus the status itself) is fed to the parser, which keeps unfinished
  * messages between polls. Only the JOB END carrying OUR unique name counts; messages for other names are leftovers.
- * Never rejects, never sends anything but the status question.
+ * Never rejects, never sends anything but the status question. (A lone job; executeRawPrint shares one PrinterWatch per printer.)
  */
-export async function pollPrinterVerdict(host: string, port: number, jobName: string, listen: RawListen): Promise<PrinterVerdict> {
-  let checks = 0;
-  const nextWait = () => listen.pollIntervalMs ?? feedbackPollDelayMs(checks++, listen.expectedPages);
-  const readMs = listen.readMs ?? RAW_FEEDBACK_READ_MS;
-  const capMs = Math.max(1, listen.capMs ?? listenCapMs(listen.expectedPages));
-  const fb = new UstatusFeedback(listen.expectedPages, jobName);
-  const baseline = typeof listen.baselineCount === "number" ? listen.baselineCount : null;
-  let counterPages = 0; // how far the printer's page counter has risen since before the job (never negative)
-  const base = () => ({ pages: Math.max(fb.pages, counterPages), expected: fb.expectedPages });
-  const deadline = Date.now() + capMs;
-  let lastAttention: string | undefined;
-  try {
-    for (;;) {
-      const wait = Math.min(nextWait(), deadline - Date.now());
-      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-      if (Date.now() >= deadline) break;
-      const text = await pollOnce(host, port, Math.max(1, Math.min(readMs, deadline - Date.now() + 200)));
-      if (text) fb.push(text);
-      const counter = baseline === null ? null : parsePageCount(text);
-      if (counter !== null && baseline !== null && counter >= baseline) {
-        counterPages = counter - baseline;
-        // The counter is the dependable signal (the job-end message is only pushed to a connection that happens to be open).
-        // Someone else printing at the same time can inflate it, so this says "the printer's counter rose", nothing more.
-        if (counterPages >= listen.expectedPages) return { outcome: "confirmed", ...base() };
-      }
-      if (fb.attention?.text !== lastAttention) {
-        lastAttention = fb.attention?.text;
-        try {
-          listen.onUpdate?.({ ...base(), attention: fb.attention });
-        } catch {
-          /* a progress callback must never disturb the job */
-        }
-      }
-      if (fb.complete) return { outcome: "confirmed", ...base() };
-      if (fb.finishedShort) {
-        return { outcome: "attention", ...base(), text: `The printer finished the job but reported only ${fb.pages} of ${fb.expectedPages} pages` };
-      }
-    }
-  } catch {
-    return { outcome: "unconfirmed", reason: "error", ...base() };
-  }
-  if (fb.attention) {
-    return { outcome: "attention", ...base(), ...(fb.attention.code !== undefined ? { code: fb.attention.code } : {}), text: fb.attention.text };
-  }
-  return { outcome: "unconfirmed", reason: "cap", ...base() };
+export function pollPrinterVerdict(host: string, port: number, jobName: string, listen: RawListen): Promise<PrinterVerdict> {
+  return new PrinterWatch(host, port).add(jobName, listen);
 }
 
 export interface RawPrintRequest {
@@ -383,17 +512,31 @@ export async function executeRawPrint(args: {
   if (!job.ok) return { ok: false, reason: job.reason, failure: { kind: "invalid_job" } };
   try {
     if (feedback) {
-      // One short read of the page counter BEFORE the job, so the same counter read afterwards shows how many pages came out.
-      const baselineCount = feedback.countBaseline
-        ? parsePageCount(await pollOnce(raw.host, raw.port, feedback.readMs ?? RAW_FEEDBACK_READ_MS))
-        : (feedback.baselineCount ?? null);
-      await sendRawBytes(raw.host, raw.port, job.bytes, timeouts);
-      // The agent's own status probe must stay off port 9100 until the verdict: it would swallow our JOB END message.
-      const release = holdSending();
-      const printerOutcome = pollPrinterVerdict(raw.host, raw.port, sanitizePjlText(jobName), { ...feedback, baselineCount })
-        .catch((): PrinterVerdict => ({ outcome: "unconfirmed", reason: "error", pages: 0, expected: feedback.expectedPages }))
-        .finally(release);
-      return { ok: true, bytesSent: job.bytes.length, printerOutcome };
+      const watch = watchFor(raw.host, raw.port);
+      return await watch.exclusive(async (): Promise<RawPrintResult> => {
+        // Where this job's pages start on the printer's page counter. Jobs still printing: right after theirs (the printer
+        // prints in order). Otherwise one short read of the counter BEFORE the job, so the same read afterwards shows how
+        // many pages came out (whatever else that read brings back is shown to the waiting jobs, never thrown away).
+        const chained = watch.chainedBaseline();
+        let baselineCount: number | null;
+        if (chained !== undefined) baselineCount = chained;
+        else if (feedback.countBaseline) {
+          const text = await pollOnce(raw.host, raw.port, feedback.readMs ?? RAW_FEEDBACK_READ_MS);
+          watch.feed(text);
+          baselineCount = parsePageCount(text);
+        } else baselineCount = feedback.baselineCount ?? null;
+        // Held from before the send so the status probe cannot slip in between the send and the watch starting.
+        const release = holdSending();
+        try {
+          await sendRawBytes(raw.host, raw.port, job.bytes, timeouts);
+          const printerOutcome = watch
+            .add(sanitizePjlText(jobName), { ...feedback, baselineCount })
+            .catch((): PrinterVerdict => ({ outcome: "unconfirmed", reason: "error", pages: 0, expected: feedback.expectedPages }));
+          return { ok: true, bytesSent: job.bytes.length, printerOutcome };
+        } finally {
+          release(); // the watch holds its own while jobs wait
+        }
+      });
     }
     await sendRawBytes(raw.host, raw.port, job.bytes, timeouts);
     return { ok: true, bytesSent: job.bytes.length };

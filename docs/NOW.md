@@ -38,8 +38,10 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   2. **More options**, redone per the owner's decisions: all MEDIATYPE values in plain words, each "New - untested"; NO input-tray
      choice yet (no MEDIASOURCE variable; capture a driver job with a tray chosen first); no new output trays; Labels preset
      (Letter, single-sided, no staple/punch/stamp). File map: commit 8ebe8cf's NOW.md.
-- **Build order (owner-confirmed, PLAN rounds 4-9):** (1) speed fix: a job can wait up to 40 s behind the previous job's
-  page-counter confirmation; per-printer queues, do not block claiming on confirmation (evidence in PLAN "Grilling round 6");
+- **Speed fix part 1 (branch `claude/pensive-mccarthy-0g9v76`, PR pending):** a printer's next job no longer waits for the
+  previous job's page-counter confirmation (PLAN "Speed, measured and fixed"). Part 2 (13% of jobs hang 15+ s fetching the
+  download link) needs a week of `downloadUrlMs` data first.
+- **Build order (owner-confirmed, PLAN rounds 4-9):** (1) speed fix (above);
   (2) batch 2 above; (3) printer status on home; (4) duplicate guard + big-job check; (5) uploads to the PC (resumable, clear errors);
   (6) design polish with mockups (PLAN "Design direction" + "Front-end answers").
 - **Migration 0055 (library cache) is NOT applied** in Supabase. Check what uses it before applying. 0054 and 0058 ARE applied.

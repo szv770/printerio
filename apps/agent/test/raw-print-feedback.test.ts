@@ -339,3 +339,85 @@ describe("printer feedback: the page counter (INFO PAGECOUNT works on any short 
     expect(v).toMatchObject({ outcome: "unconfirmed" });
   });
 });
+
+describe("printer feedback: several jobs to the same printer at once (sent without waiting for the previous verdict)", () => {
+  const pc = (n: number) => `@PJL INFO PAGECOUNT\r\n${n}\r\n\f`;
+  /** Job connections carry "@PJL JOB NAME"; every other connection is a status check answered by reply(poll, jobNames). */
+  async function printer(reply: (poll: number, names: string[]) => string) {
+    const names: string[] = [];
+    let polls = 0;
+    const server = net.createServer((sock) => {
+      sockets.push(sock);
+      let isJob = false;
+      sock.on("data", (d) => {
+        const t = d.toString("latin1");
+        const m = /@PJL JOB NAME="([^"]*)"/.exec(t);
+        if (m) {
+          isJob = true;
+          names.push(m[1]!);
+          return;
+        }
+        if (!isJob && t.includes("INFO STATUS")) {
+          const out = reply(polls++, names);
+          if (out) sock.write(out, "latin1");
+        }
+      });
+      sock.on("end", () => sock.end());
+      sock.on("error", () => {});
+    });
+    servers.push(server);
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    return { port: (server.address() as net.AddressInfo).port, names, polls: () => polls };
+  }
+  const send = async (port: number, feedback: Feedback) => {
+    const r = await executeRawPrint({ raw: raw(port), request: req, pdf, feedback });
+    if (!r.ok || !r.printerOutcome) throw new Error("send failed");
+    return r.printerOutcome;
+  };
+
+  it("the second job starts counting where the first ends: the first job's pages never confirm it", async () => {
+    let counter = 100;
+    const p = await printer(() => pc(counter));
+    const v1 = send(p.port, { expectedPages: 5, countBaseline: true, capMs: 600, ...fast });
+    await sleep(5);
+    const v2 = send(p.port, { expectedPages: 5, countBaseline: true, capMs: 600, ...fast });
+    await sleep(100);
+    counter = 105; // only job 1 has come out
+    expect(await v1).toEqual({ outcome: "confirmed", pages: 5, expected: 5 });
+    await sleep(100);
+    const settled = await Promise.race([v2.then(() => "settled"), sleep(10).then(() => "waiting")]);
+    expect(settled).toBe("waiting");
+    counter = 110;
+    expect(await v2).toEqual({ outcome: "confirmed", pages: 5, expected: 5 });
+    expect(p.polls()).toBeGreaterThan(0);
+  });
+
+  it("only ONE status check reads the printer for both jobs, and each job's JOB END reaches it (none is swallowed by the other)", async () => {
+    const p = await printer((i, names) => (i < 2 ? "" : names.map((n) => END(n, 2)).join("")));
+    const v1 = send(p.port, { expectedPages: 2, ...fast });
+    const v2 = send(p.port, { expectedPages: 2, ...fast });
+    expect(await v1).toEqual({ outcome: "confirmed", pages: 2, expected: 2 });
+    expect(await v2).toEqual({ outcome: "confirmed", pages: 2, expected: 2 });
+    expect(p.names).toHaveLength(2);
+    expect(p.names[0]).not.toBe(p.names[1]);
+  });
+
+  it("a printer problem at the cap is reported by the oldest job only; the job behind it is 'sent, not confirmed' (it may still print)", async () => {
+    const p = await printer(() => device(41101, "Add paper in Cassette 1."));
+    const v1 = send(p.port, { expectedPages: 2, capMs: 300, ...fast });
+    const v2 = send(p.port, { expectedPages: 2, capMs: 150, ...fast }); // its cap comes first, while job 1 is still waiting
+    expect(await v1).toMatchObject({ outcome: "attention", text: "Add paper in Cassette 1." });
+    expect(await v2).toMatchObject({ outcome: "unconfirmed", reason: "cap" });
+  });
+
+  it("the status probe stays off the printer until the LAST waiting job has its verdict", async () => {
+    const p = await printer(() => "");
+    const v1 = send(p.port, { expectedPages: 1, capMs: 100, ...fast });
+    const v2 = send(p.port, { expectedPages: 1, capMs: 300, ...fast });
+    await v1;
+    expect(isSending()).toBe(true);
+    await v2;
+    await sleep(5);
+    expect(isSending()).toBe(false);
+  });
+});
