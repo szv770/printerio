@@ -47,6 +47,9 @@ Last updated: 2026-12-08 (session on branch `claude/pensive-mccarthy-0g9v76`).
   allowlist (`docs/hardening/firewall-printio-svc.ps1 -AddPrinter 192.168.100.169`), and move the `Printio Web` task off SYSTEM onto
   a limited account (open security follow-up; the biggest remaining risk). Office conversion runs in the agent (printio-svc), never
   in the SYSTEM website process; soffice gets a firewall block.
+- **Owner change for batch 2 (do with the security fixes):** org admins can always print on restricted printers and manage
+  their lists (PLAN round 4); today the code requires admins to be listed.
+- Build order after batch 2 (owner): printer status on home -> duplicate guard + big-job check -> uploads to the PC.
 - Next after batch 2: uploads to the PC in resumable chunks with specific errors (PLAN, owner decision).
 - Plan for the owner's 2026-12-08 asks: `docs/PLAN-2026-12-08.md`.
 
