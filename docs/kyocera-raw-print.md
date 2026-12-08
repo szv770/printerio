@@ -337,7 +337,7 @@ Columns read (standard Printer MIB, RFC 3805; rows are `.<hrDeviceIndex>.<row>`,
 | Table | Column | OID |
 |---|---|---|
 | prtInputTable | maxCapacity, currentLevel, mediaName, name, description | `1.3.6.1.2.1.43.8.2.1` `.9` `.10` `.12` `.13` `.18` |
-| prtMarkerSuppliesTable | description, maxCapacity, level | `1.3.6.1.2.1.43.11.1.1` `.6` `.8` `.9` |
+| prtMarkerSuppliesTable | class, description, maxCapacity, level | `1.3.6.1.2.1.43.11.1.1` `.4` `.6` `.8` `.9` |
 
 Level -3 means "some remaining" (shown as ok, no percent); -2/-1 unknown; at or below 15 % is low. Tray name = the printer's
 name, else its description, else `Tray <row>`. **The SNMP tray names and row numbers may not match the owner's tray table above**

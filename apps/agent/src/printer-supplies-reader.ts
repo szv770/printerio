@@ -19,10 +19,12 @@ const COL = {
   inputMedia: `${INPUT}.12`,
   inputName: `${INPUT}.13`,
   inputDescription: `${INPUT}.18`,
+  supplyClass: `${SUPPLY}.4`,
   supplyDescription: `${SUPPLY}.6`,
   supplyMax: `${SUPPLY}.8`,
   supplyLevel: `${SUPPLY}.9`,
 } as const;
+const RECEPTACLE = 4;
 /** Rows read per column at most (narrowSuppliesSnapshot keeps 16). */
 const MAX_ROWS_PER_COLUMN = 32;
 
@@ -79,7 +81,9 @@ export async function readPrinterSupplies(host: string, opts: ReadSuppliesOption
       ...levelFromCounts(num(cols.inputLevel.get(key)), num(cols.inputMax.get(key))),
       mediaName: text(cols.inputMedia.get(key)),
     }));
-    const supplyKeys = keysOf(cols.supplyDescription, cols.supplyLevel, cols.supplyMax);
+    // prtMarkerSuppliesClass 4 = receptacleThatIsFilled (waste toner box...): its level is free space, so "low" would
+    // mean "nearly full". Those rows are left out so a low level always means "running out".
+    const supplyKeys = keysOf(cols.supplyDescription, cols.supplyLevel, cols.supplyMax).filter((key) => num(cols.supplyClass.get(key)) !== RECEPTACLE);
     const supplies: SupplyReport[] = supplyKeys.map((key) => ({
       key,
       name: text(cols.supplyDescription.get(key)) ?? `Supply ${key}`,

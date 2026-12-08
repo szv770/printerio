@@ -6,7 +6,6 @@
 export const TRAY_LABEL_MAX = 40;
 const TRAY_KEY = /^[1-9][0-9]?$/;
 const MAX_TRAYS = 16;
-// eslint-disable-next-line no-control-regex -- stripping control characters is the point
 const CONTROL = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g;
 
 /** Trimmed, control and direction characters removed, spaces collapsed, at most 40 characters. "" = no name. */

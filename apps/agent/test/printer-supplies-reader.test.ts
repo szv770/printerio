@@ -24,6 +24,9 @@ const KYOCERA: SnmpVarbind[] = [
   { oid: `${IN}.18.1.1`, value: str("Cassette 1 (550 sheets)") },
   { oid: `${IN}.18.1.3`, value: str("MP Tray") },
   { oid: `${IN}.19.1.1`, value: int(1) }, // a column we do not read
+  { oid: `${SUP}.4.1.1`, value: int(3) }, // supplyThatIsConsumed
+  { oid: `${SUP}.4.1.2`, value: int(3) },
+  { oid: `${SUP}.4.1.3`, value: int(4) }, // receptacleThatIsFilled: dropped
   { oid: `${SUP}.6.1.1`, value: str("Black Toner\0") },
   { oid: `${SUP}.6.1.2`, value: str("Staple") },
   { oid: `${SUP}.6.1.3`, value: str("Waste Toner Box") },
@@ -55,7 +58,6 @@ describe("readPrinterSupplies", () => {
       supplies: [
         { key: "1", name: "Black Toner", level: "low", percent: 10 },
         { key: "2", name: "Staple", level: "ok", percent: null },
-        { key: "3", name: "Waste Toner Box", level: "ok", percent: 90 },
       ],
     });
     expect(agent.requests.every((r) => r.community === "public")).toBe(true);
@@ -88,5 +90,15 @@ describe("readPrinterSupplies", () => {
     const walk = vi.fn(async () => (++n === 3 ? null : []));
     expect(await readPrinterSupplies("10.0.0.5", { walk })).toBeNull();
     expect(walk).toHaveBeenCalledTimes(3);
+  });
+
+  it("leaves out a receptacle (waste toner box) even when it reports a low level", async () => {
+    agent = await fakeSnmpAgent([
+      { oid: `${SUP}.4.1.1`, value: int(4) },
+      { oid: `${SUP}.6.1.1`, value: str("Waste Toner Box") },
+      { oid: `${SUP}.8.1.1`, value: int(100) },
+      { oid: `${SUP}.9.1.1`, value: int(5) },
+    ]);
+    expect(await readPrinterSupplies("127.0.0.1", { port: agent.port, timeoutMs: 500 })).toBeNull();
   });
 });
