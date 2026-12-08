@@ -260,6 +260,7 @@ const COLUMN_SECRETS: Record<string, { readable: boolean; why: string; gap?: { s
   "organization_invitations.code": { readable: true, why: "The join code an admin hands out. The table is admin-only (RLS), so members cannot read it." },
   "organization_members.user_code": { readable: true, why: "Short member code printed on job stamps (not a secret)." },
   "printers.status_code": { readable: true, why: "Printer status code from SNMP (not a secret)." },
+  "file_conversions.error_code": { readable: false, why: "Why an Office-file conversion failed (not_installed, timeout, ...): not a secret, but the table is service-role only (0058), so nobody signed in reads it." },
 };
 
 describe("secret-looking columns", () => {

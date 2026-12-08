@@ -40,3 +40,36 @@ export async function readPrinterLists(
 
 /** The line a member sees on a printer they can see but not use. */
 export const PRINTER_NOT_ALLOWED_MESSAGE = "You are not on this printer's list. Ask a printer manager to add you.";
+
+/**
+ * May this member still print to this printer profile? Approving a held job re-asks this (security review L2): the member
+ * may have been taken off a restricted printer's list after they sent it. Fails closed: a read error means no.
+ */
+export async function memberMayStillPrint(
+  db: SupabaseClient<Database>,
+  organizationId: string,
+  userId: string,
+  printerProfileId: string | null,
+): Promise<boolean> {
+  if (!printerProfileId) return true; // no printer chosen yet: nothing to re-check
+  const { data: profile, error } = await db
+    .from("printer_profiles")
+    .select("printers!inner(id, organization_id, access_mode, visible_to_all)")
+    .eq("id", printerProfileId)
+    .maybeSingle();
+  if (error || !profile || profile.printers.organization_id !== organizationId) return false;
+  if (profile.printers.access_mode !== "restricted") return true;
+  const [{ data: member, error: memberError }, { data: listed, error: listError }] = await Promise.all([
+    db.from("organization_members").select("role").eq("organization_id", organizationId).eq("user_id", userId).maybeSingle(),
+    db.from("printer_members").select("user_id").eq("printer_id", profile.printers.id).eq("user_id", userId).maybeSingle(),
+  ]);
+  if (memberError || listError) return false;
+  return (
+    printerAccess({
+      accessMode: "restricted",
+      visibleToAll: profile.printers.visible_to_all,
+      isOrgAdmin: member?.role === "org_admin",
+      onList: !!listed,
+    }) === "print"
+  );
+}

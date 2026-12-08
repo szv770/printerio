@@ -40,6 +40,8 @@ export interface AgentConfig {
   printerFeedback: boolean;
   /** PRINTIO_LIBRARY_WORKER: ONLY the exact values 1 or true switch on the optional library worker (library-worker.ts: fetches Mafteiach pages for the website's shared cache). OFF by default; meant for the owner's own server only; any other value (or none) means off, and a typo never stops the agent starting. */
   libraryWorker: boolean;
+  /** PRINTIO_CONVERT_WORKER: the convert worker (convert-worker.ts: Word, Excel and PowerPoint files to PDF for this school). ON unless exactly 0 or false; a typo never stops the agent starting. Optional so older test configs stay valid (absent = on). */
+  convertWorker?: boolean;
   /** PRINTIO_RAW_ALLOWED_HOSTS: if set, raw print jobs are only ever sent to these hosts (lower-case, comma separated in the env). Always on top of the private-LAN-only rule. */
   rawAllowedHosts?: string[];
   /** PRINTIO_DOWNLOAD_ALLOWED_HOSTS: if set, job documents are only downloaded from these hosts (or their subdomains), e.g. supabase.co. */
@@ -113,6 +115,12 @@ function parseBool(name: string, raw: string | undefined, fallback: boolean): bo
 export function parseLibraryWorkerFlag(raw: string | undefined): boolean {
   const v = (raw ?? "").trim().toLowerCase();
   return v === "1" || v === "true";
+}
+
+/** Lenient (never throws): the convert worker is ON unless PRINTIO_CONVERT_WORKER is exactly 0 or false (any case, spaces ignored). */
+export function parseConvertWorkerFlag(raw: string | undefined): boolean {
+  const v = (raw ?? "").trim().toLowerCase();
+  return !(v === "0" || v === "false");
 }
 
 export interface LoadConfigOptions {
@@ -223,6 +231,7 @@ export function loadConfig(options: LoadConfigOptions = {}): AgentConfig {
     rawOnly: parseBool("PRINTIO_RAW_ONLY", env.PRINTIO_RAW_ONLY, false),
     printerFeedback: parseBool("PRINTIO_PRINTER_FEEDBACK", env.PRINTIO_PRINTER_FEEDBACK, true),
     libraryWorker: parseLibraryWorkerFlag(env.PRINTIO_LIBRARY_WORKER),
+    convertWorker: parseConvertWorkerFlag(env.PRINTIO_CONVERT_WORKER),
     rawAllowedHosts: parseRawAllowedHosts(env.PRINTIO_RAW_ALLOWED_HOSTS),
     downloadAllowedHosts: parseAllowedDownloadHosts(env.PRINTIO_DOWNLOAD_ALLOWED_HOSTS),
   };

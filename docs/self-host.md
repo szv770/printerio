@@ -21,6 +21,27 @@ at it and restarts their services (backups: `.env.bak`). Logs: `tools\self-host\
 
 The IPP gateway stays on `szvtech.org` (devices already use it); moving it means everyone re-adds the printer.
 
+## Extra programs (one script, run once over Remote Desktop)
+Some features need a program on the PC. They all go into `tools\self-host\install-extras.ps1` (one `# --- section ---` each),
+run once in an admin PowerShell in the repo folder, and safe to run again:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\self-host\install-extras.ps1 -WhatIf   # preview, changes nothing
+powershell -ExecutionPolicy Bypass -File .\tools\self-host\install-extras.ps1
+```
+Today: LibreOffice, so the Print page takes Word, Excel and PowerPoint files. The website never opens them (`Printio Web` runs
+as SYSTEM). The print agent (`printio-svc`) puts each file in `C:\ProgramData\Printio\convert\job-*` and starts the scheduled
+task `\Printio\Convert`, which runs `C:\ProgramData\Printio\bin\convert-one.ps1` as a separate local account
+`printio-convert` (random password, not an admin, cannot read the agent's secret or the website's `.env`). That script caps
+LibreOffice's memory (Windows Job Object, 1.5 GB), stops it after 60 s and deletes its profile. The script also: upgrades an
+old LibreOffice (the agent refuses anything older than 24.8.5 / 25.2.1), adds a weekly `winget upgrade` task (Sundays 03:17),
+sets "never update links" and "never recalculate on load" as machine policies, blocks `soffice` in Windows Firewall and
+turns off the WebClient service (no WebDAV fetches). Also needs migration `0059_file_conversions.sql` applied and the updated
+agent (the "Update server" button). Before the migration or without LibreOffice the form says the converter is not installed
+yet; with an old agent it says after about a minute that the print server did not pick the file up. It also blocks Windows file sharing (SMB/NetBIOS, TCP 445/139 and UDP
+137/138) in and out for the whole PC (owner's OK, 2026-12-08: the PC only runs Printio), so a file link in a document cannot make
+Windows connect out. Skipped on a domain-joined PC. Undo: `Remove-NetFirewallRule -Group "Printio file sharing"`.
+Pictures and text files need nothing on the PC (the browser converts them).
+
 ## Weekly database copy
 Separate one-time setup (needs the PostgreSQL tools and the Supabase database password): `docs/backup-restore.md`.
 It adds the task `Printio weekly backup` (Sundays 02:30) and a restore drill. Not yet run on the PC.

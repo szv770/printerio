@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { SHARE_TARGET_PATH } from "./share";
+import { PRINTABLE_ACCEPT } from "@/lib/convert/file-kind";
 
 /** Colours are the design tokens in app/globals.css (--color-bg, --color-primary). */
 export const PWA_BACKGROUND = "#f5f3ef";
@@ -18,7 +19,7 @@ export function buildManifest() {
     id: "/",
     name: "Printio",
     short_name: "Printio",
-    description: "Print from your phone: pick or share a PDF, choose the options, press Print.",
+    description: "Print from your phone: pick or share a PDF, photo or document, choose the options, press Print.",
     start_url: "/home",
     scope: "/",
     display: "standalone",
@@ -39,7 +40,7 @@ export function buildManifest() {
       action: SHARE_TARGET_PATH,
       method: "POST",
       enctype: "multipart/form-data",
-      params: { files: [{ name: "file", accept: ["application/pdf", ".pdf"] }] },
+      params: { files: [{ name: "file", accept: PRINTABLE_ACCEPT }] },
     } as unknown as MetadataRoute.Manifest["share_target"], // Next types `files` as DOM File[]; the manifest spec wants {name, accept}[]
   };
   return manifest;

@@ -1,5 +1,6 @@
 "use server";
 
+import { memberMayStillPrint } from "@/lib/printers/access";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
@@ -110,6 +111,9 @@ export async function approveJobAction(_prev: ApprovalActionState, formData: For
   try {
     const { job } = await loadPendingJob(jobId, session.membership.organization_id);
     const service = createServiceRoleClient();
+    if (!(await memberMayStillPrint(service, session.membership.organization_id, job.created_by, job.printer_profile_id))) {
+      return { error: "The sender is no longer allowed to use this printer. Reject the job instead." };
+    }
 
     await decide(jobId, session.membership.organization_id, {
       status: "approved",

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildManifest } from "./manifest";
+import { PRINTABLE_ACCEPT } from "@/lib/convert/file-kind";
 
 const m = buildManifest();
 
@@ -28,12 +29,12 @@ describe("web app manifest", () => {
     }
     expect(m.icons?.every((i) => i.purpose !== ("any maskable" as string))).toBe(true);
   });
-  it("accepts a shared PDF with a multipart POST to /share-target", () => {
+  it("accepts a shared PDF, picture or document with a multipart POST to /share-target", () => {
     expect(m.share_target).toEqual({
       action: "/share-target",
       method: "POST",
       enctype: "multipart/form-data",
-      params: { files: [{ name: "file", accept: ["application/pdf", ".pdf"] }] },
+      params: { files: [{ name: "file", accept: PRINTABLE_ACCEPT }] },
     });
   });
   it("offers print and my jobs as shortcuts", () => {

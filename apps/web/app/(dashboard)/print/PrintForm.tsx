@@ -11,6 +11,9 @@ import { Button, Card, Collapsible, FieldError, FieldLabel, FormError, Input, Se
 import { hasType3Fonts, PICTURE_COPY_MAX_PAGES, TYPE3_CHOICE_TITLE, TYPE3_HELD_MESSAGE, TYPE3_PICTURE_COPY_HINT } from "@/lib/pdf/type3-fonts";
 import { formatFileSize, precheckPdfHeader, precheckSelectedFile, shouldPreviewInBrowser } from "@/lib/pdf/client-precheck";
 import { renderPdfPageToCanvas } from "@/lib/pdf/render-page";
+import { fileKind, PRINTABLE_ACCEPT, type FileKind } from "@/lib/convert/file-kind";
+import { DEFAULT_PICTURE_OPTIONS, type PictureFit, type PictureOptions } from "@/lib/convert/image-layout";
+import { convertingLabel, drawablePicture, officeFileToPdf, pictureFileToPdf, textFileToPdf, type ConvertResult } from "@/lib/convert/client";
 import { MAX_COPIES, buildSummary } from "@/lib/print-choices";
 import {
   CARDSTOCK_WARNING,
@@ -34,6 +37,7 @@ import dynamic from "next/dynamic";
 import { submitPrintJobAction, type SubmitJobState } from "./actions";
 import { previewBookletAction, type BookletPreviewState } from "./preview-action";
 import { createUploadSlotAction } from "./stage-upload-action";
+import { conversionStatusAction, createConvertUploadSlotAction, startConversionAction } from "./convert-actions";
 import { DIRECT_UPLOAD_THRESHOLD_BYTES, browserUpload, stageLargeFile } from "@/lib/pdf/direct-upload";
 import type { BookletPreviewData } from "./BookletPreview";
 
@@ -41,6 +45,8 @@ import type { BookletPreviewData } from "./BookletPreview";
 const BookletPreview = dynamic(() => import("./BookletPreview").then((m) => m.BookletPreview), { ssr: false });
 import { createFileSnapshotCache, wrapSubmitAction } from "@/lib/print-submit";
 
+/** The file picker accepts every printable kind; non-PDFs are made into a PDF in the browser or on the print server first. */
+const FILE_ACCEPT = PRINTABLE_ACCEPT.join(",");
 // A "use server" file may only export async functions, so this trivial seed
 // value for useActionState lives here instead of alongside the action.
 const initialSubmitJobState: SubmitJobState = {};
@@ -74,8 +80,9 @@ const LEGACY_STORAGE_KEY = "printio.print-choices.v1";
 const STAGED_REUSE_MS = 20 * 60 * 1000;
 const stagedNow = () => Date.now();
 /** The path of an earlier direct upload of this very file, while it is fresh enough that the weekly cleanup cannot have taken it. */
-function reusableStagedPath(entry: { file: File; path: string; at: number } | null, file: File): string | null {
-  return entry && entry.file === file && stagedNow() - entry.at < STAGED_REUSE_MS ? entry.path : null;
+function reusableStagedPath(entry: { file: File | null; path: string; at: number } | null, file: File): string | null {
+  // file null: the PDF of a converted Office file, already in Storage; it belongs to whatever the form holds until the next pick.
+  return entry && (entry.file === null || entry.file === file) && stagedNow() - entry.at < STAGED_REUSE_MS ? entry.path : null;
 }
 
 function clampCopies(n: number): number {
@@ -139,13 +146,22 @@ export function PrintForm({
    *  re-sends it however long the member waits (the browser's handle on the disk file can go stale; lib/print-submit.ts). */
   const fileSnapshots = useRef(createFileSnapshotCache());
   /** A large file already uploaded straight to storage (see prepareLargeFile); reused by the answer to the blank-pages question and by Preview. */
-  const staged = useRef<{ file: File; path: string; at: number } | null>(null);
+  const staged = useRef<{ file: File | null; path: string; at: number } | null>(null);
   /** True while a large file is on its way to storage (before the print action itself runs). */
   const [uploading, setUploading] = useState(false);
   /** Bumped whenever a different file is picked, so the booklet prompt below cannot outlive the file it asked about. */
   const [fileVersion, setFileVersion] = useState(0);
   /** Bumped by every file-input change; an older, still-running onFileChange sees the mismatch and stops writing. */
   const fileRun = useRef(0);
+  /**
+   * A picked picture, text or Office file: it is converted to a PDF (lib/convert/) and the PDF replaces it in the file input,
+   * so everything below (preview, page count, Type 3 check, upload, print) sees an ordinary PDF. The original is kept here only
+   * to convert again when the picture options change (`picture` = what the browser can draw, e.g. the server's JPEG of a HEIC).
+   */
+  const original = useRef<{ file: File; kind: Exclude<FileKind, "pdf">; picture?: Blob } | null>(null);
+  const [sourceKind, setSourceKind] = useState<FileKind | null>(null);
+  const [converting, setConverting] = useState<string | null>(null);
+  const [pictureOptions, setPictureOptions] = useState<PictureOptions>(DEFAULT_PICTURE_OPTIONS);
   /** What the form looked like when the server last asked the padding question (null = not asked / cleared). */
   const [askedSignature, setAskedSignature] = useState<string | null>(null);
   /** The server response whose booklet prompt the member cancelled - that response's prompt stays hidden. */
@@ -280,6 +296,10 @@ export function PrintForm({
     setEstimatedPages(null);
     setThumbnailReady(false);
     setPreviewSkipped(false);
+    setPickedBytes(null);
+    setConverting(null);
+    original.current = null;
+    setSourceKind(null);
     setFileError(reason);
   }
 
@@ -291,7 +311,33 @@ export function PrintForm({
     // this, the older run kept writing after the newer one had reset everything, which left the page count set
     // but no bytes - the plain "Pages to print" box instead of the tap grid (2026-11-29, Android Chrome).
     const run = ++fileRun.current;
-    const superseded = () => run !== fileRun.current;
+    resetForNewPdf();
+    original.current = null;
+    setSourceKind(null);
+    setConverting(null);
+    setFileName(file?.name ?? null);
+    setFileSizeLabel(file ? formatFileSize(file.size) : null);
+    if (!file) return;
+
+    // Advisory only - lib/pdf/preflight.ts re-runs all of this server-side on the real bytes and stays the only
+    // source of truth. The point is that an empty/oversized/unprintable file is knowable the instant it's picked.
+    const metaCheck = precheckSelectedFile(file, maxUploadBytes);
+    if (!metaCheck.ok) {
+      rejectSelectedFile(input, metaCheck.reason);
+      return;
+    }
+    const kind = fileKind(file) ?? "pdf";
+    setSourceKind(kind);
+    if (kind !== "pdf") {
+      original.current = { file, kind };
+      await convertOriginal(input, run, pictureOptions);
+      return;
+    }
+    await loadPdf(input, file, run);
+  }
+
+  /** Everything known about the previous PDF is dropped (a new pick, or a picture converted again with other options). */
+  function resetForNewPdf() {
     setFileVersion((v) => v + 1);
     fileSnapshots.current.clear();
     staged.current = null;
@@ -299,20 +345,77 @@ export function PrintForm({
     setPickedBytes(null);
     setFileError(null);
     setType3("none");
-    setFileName(file?.name ?? null);
-    setFileSizeLabel(file ? formatFileSize(file.size) : null);
     setThumbnailLoading(false);
     setThumbnailReady(false);
     setPreviewSkipped(false);
-    if (!file) return;
+  }
 
-    // Advisory only - lib/pdf/preflight.ts re-runs all of this server-side on the real bytes and stays the only
-    // source of truth. The point is that an empty/oversized/non-PDF file is knowable the instant it's picked.
-    const metaCheck = precheckSelectedFile(file, maxUploadBytes);
-    if (!metaCheck.ok) {
-      rejectSelectedFile(input, metaCheck.reason);
+  /** Converts the kept original to a PDF, puts the PDF in the file input in its place, then carries on as for a picked PDF. */
+  async function convertOriginal(input: HTMLInputElement, run: number, opts: PictureOptions) {
+    const source = original.current;
+    if (!source) return;
+    const superseded = () => run !== fileRun.current;
+    setConverting(convertingLabel(source.kind));
+    let result: ConvertResult;
+    if (source.kind === "image") {
+      if (!source.picture) {
+        const drawable = await drawablePicture(source.file);
+        if (superseded()) return;
+        if (!drawable.ok) {
+          setConverting(null);
+          rejectSelectedFile(input, drawable.reason);
+          return;
+        }
+        source.picture = drawable.picture;
+      }
+      result = await pictureFileToPdf(source.picture, source.file.name, opts);
+    } else if (source.kind === "text") {
+      result = await textFileToPdf(source.file);
+    } else {
+      result = await officeFileToPdf(
+        source.file,
+        { getSlot: createConvertUploadSlotAction, start: startConversionAction, status: conversionStatusAction },
+        () => !superseded(),
+      );
+    }
+    if (superseded()) return;
+    setConverting(null);
+    if (!result.ok) {
+      rejectSelectedFile(input, result.reason);
       return;
     }
+    try {
+      // Same swap the share and "print again" handoffs use; no change event fires, so this handler does not run again.
+      const transfer = new DataTransfer();
+      transfer.items.add(result.file);
+      input.files = transfer.files;
+    } catch {
+      rejectSelectedFile(input, "This browser could not prepare the file for printing. Save it as PDF and choose that instead.");
+      return;
+    }
+    const sizeCheck = precheckSelectedFile(result.file, maxUploadBytes);
+    if (!sizeCheck.ok) {
+      rejectSelectedFile(input, sizeCheck.reason);
+      return;
+    }
+    // An Office file's PDF is already in Storage (the print agent put it there): a large one is not uploaded again.
+    if (result.stagedPath) staged.current = { file: null, path: result.stagedPath, at: stagedNow() };
+    await loadPdf(input, result.file, run);
+  }
+
+  /** Picture options changed: the same picture is laid out again (no new pick, no server round trip). */
+  function changePictureOptions(next: PictureOptions) {
+    setPictureOptions(next);
+    const input = formRef.current?.querySelector<HTMLInputElement>('input[name="file"]');
+    if (!input || original.current?.kind !== "image") return;
+    const run = ++fileRun.current;
+    resetForNewPdf();
+    void convertOriginal(input, run, next);
+  }
+
+  /** The picked (or converted) PDF: page count, Type 3 check and thumbnail, all advisory. */
+  async function loadPdf(input: HTMLInputElement, file: File, run: number) {
+    const superseded = () => run !== fileRun.current;
 
     // Everything below reads the whole file into the tab and parses it twice (pdf-lib for the page count,
     // pdfjs-dist for the thumbnail). Over the threshold, skip all of it - the upload and the server's own
@@ -394,7 +497,7 @@ export function PrintForm({
   // The server can also ask (a file too large to check in the browser): then the same card shows for that file.
   const serverAsksPictureCopy = !!state.needsPictureCopy && submittedFileVersion === fileVersion;
   const type3Ask = type3 === "ask" || (serverAsksPictureCopy && type3 !== "agreed");
-  const canSubmit = hasPrinters && !rangeError && copiesValid && !fileError && !type3Ask;
+  const canSubmit = hasPrinters && !rangeError && copiesValid && !fileError && !type3Ask && !converting;
 
   /** "Choose another file" on the Type 3 card: clears the pick and opens the file picker again. */
   function chooseAnotherFile() {
@@ -412,6 +515,9 @@ export function PrintForm({
     setThumbnailLoading(false);
     setThumbnailReady(false);
     setPreviewSkipped(false);
+    original.current = null;
+    setSourceKind(null);
+    setConverting(null);
     if (input) {
       input.value = "";
       input.click();
@@ -435,6 +541,8 @@ export function PrintForm({
           ? "No printer is connected yet."
           : fileError
             ? fileError
+            : converting
+              ? "Wait until the file is ready, then press Print."
             : type3Ask
               ? TYPE3_CHOICE_TITLE
             : !copiesValid
@@ -489,7 +597,11 @@ export function PrintForm({
     const data = new FormData(form);
     const picked = data.get("file");
     if (!(picked instanceof File) || picked.size === 0) {
-      setPreview({ status: "error", error: "Choose a PDF first." });
+      setPreview({ status: "error", error: "Choose a file first." });
+      return;
+    }
+    if (converting) {
+      setPreview({ status: "error", error: "Wait until the file is ready, then preview." });
       return;
     }
     const signature = previewSignature;
@@ -631,10 +743,10 @@ export function PrintForm({
             id="file"
             type="file"
             name="file"
-            accept="application/pdf"
+            accept={FILE_ACCEPT}
             required
             onChange={onFileChange}
-            aria-label="Choose a PDF to print"
+            aria-label="Choose a file to print"
             aria-describedby={fileError ? "file-error" : undefined}
             aria-invalid={!!fileError || undefined}
             className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
@@ -646,7 +758,7 @@ export function PrintForm({
             data-tour="print-preview"
             hidden={!fileName}
           >
-            {thumbnailLoading && <Spinner />}
+            {(thumbnailLoading || !!converting) && <Spinner />}
             <canvas ref={canvasRef} className="max-h-full max-w-full" hidden={!thumbnailReady} />
             {!thumbnailLoading && !thumbnailReady && fileName && (
               <FileText className="h-6 w-6 text-[var(--color-faint)]" aria-hidden="true" />
@@ -655,10 +767,16 @@ export function PrintForm({
           {fileName ? (
             <div className="min-w-0 flex-1">
               <p className="truncate text-base font-semibold leading-6">{fileName}</p>
+              {!fileError && converting && (
+                <p role="status" className="text-sm text-[var(--color-muted)]">
+                  {converting}
+                </p>
+              )}
               {!fileError && estimatedPages !== null && (
                 <p className="text-sm text-[var(--color-muted)]">
                   {estimatedPages} {estimatedPages === 1 ? "page" : "pages"}
                   {fileSizeLabel ? ` · ${fileSizeLabel}` : ""}
+                  {sourceKind && sourceKind !== "pdf" ? " · made into a PDF" : ""}
                 </p>
               )}
               {!fileError && previewSkipped && (
@@ -675,8 +793,10 @@ export function PrintForm({
                 <FileUp className="h-7 w-7" aria-hidden="true" />
               </span>
               <div>
-                <p className="text-lg font-semibold leading-6">{fileError ? "Choose another PDF" : "Choose a PDF"}</p>
-                <p className="mt-0.5 text-sm text-[var(--color-muted)]">Tap here, or drop a file. Up to {formatFileSize(maxUploadBytes)}.</p>
+                <p className="text-lg font-semibold leading-6">{fileError ? "Choose another file" : "Choose a file"}</p>
+                <p className="mt-0.5 text-sm text-[var(--color-muted)]">
+                  PDF, photo, text, Word, Excel or PowerPoint. Tap here, or drop a file. Up to {formatFileSize(maxUploadBytes)}.
+                </p>
               </div>
             </>
           )}
@@ -716,6 +836,27 @@ export function PrintForm({
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{fileError}</span>
           </p>
+        )}
+        {sourceKind === "image" && !fileError && (
+          <div className="mt-3 flex flex-col gap-2 rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4" data-testid="picture-options">
+            <Segmented<PictureFit>
+              label="Picture"
+              value={pictureOptions.fit}
+              onChange={(v) => changePictureOptions({ ...pictureOptions, fit: v })}
+              options={[
+                { value: "fit", label: "Fit to page" },
+                { value: "fill", label: "Fill page (trims edges)" },
+                { value: "actual", label: "Actual size" },
+              ]}
+            />
+            <Switch
+              label="Margins"
+              description="A white border around the picture. The page turns sideways by itself for a wide picture."
+              checked={pictureOptions.margins}
+              onChange={(e) => changePictureOptions({ ...pictureOptions, margins: e.currentTarget.checked })}
+              disabled={!!converting}
+            />
+          </div>
         )}
       </div>
 
@@ -960,7 +1101,7 @@ export function PrintForm({
                     <BookOpen className="h-4 w-4" aria-hidden="true" />
                     Preview booklet
                   </Button>
-                  {!fileName && <p className="mt-1 text-xs text-[var(--color-muted)]">Choose a PDF to preview the booklet.</p>}
+                  {!fileName && <p className="mt-1 text-xs text-[var(--color-muted)]">Choose a file to preview the booklet.</p>}
                   {preview.status === "error" && preview.error && <FormError message={preview.error} />}
                   {preview.status === "ready" && preview.data && preview.signature === previewSignature && <BookletPreview data={preview.data} />}
                   {preview.status === "ready" && preview.signature !== previewSignature && (
@@ -1135,7 +1276,7 @@ export function PrintForm({
           {fileName || estimatedPages ? (
             <p className="min-w-0 text-sm font-medium leading-5 text-[var(--color-text)]">{liveLine}</p>
           ) : (
-            <p className="text-sm text-[var(--color-muted)]">Choose a PDF to get started.</p>
+            <p className="text-sm text-[var(--color-muted)]">Choose a file to get started.</p>
           )}
           {summary && (
             <p className="shrink-0 text-sm tabular-nums text-[var(--color-muted)]">

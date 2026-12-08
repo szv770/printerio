@@ -32,9 +32,9 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
 - **Rebuilding account A's batch 2 on top of #147** (branch `claude/pensive-mccarthy-0g9v76`). Its old commits built a second,
   different printer access (`printer_access` table, `restricted` column) - DROPPED, #147's version wins. Still to carry over from
   those commits (67cec92 file types, d7243d3 More options, 5940a74 security review):
-  1. **More file types** (pictures, text, Word, Excel, PowerPoint -> PDF; Office via LibreOffice in the agent under a separate account,
-     never the SYSTEM website). Migration 0059_file_conversions (NOT applied). Fix `docs/SECURITY-REVIEW-2026-12-08.md` findings first.
-     Installs go in `tools/self-host/install-extras.ps1`, run ONCE by the owner over Remote Desktop after the update.
+  1. **More file types: PR #153 (security review fixed, incl. the PC-wide file-sharing block the owner OK'd).** Owner steps, in
+     order: apply migration 0059 in Supabase -> "Update server" -> run `tools/self-host/install-extras.ps1` once over Remote
+     Desktop. Untested on Windows: the convert task, the Job Object cap, a real conversion. Then try a .docx, a .xlsx, an iPhone photo.
   2. **More options**, redone per the owner's decisions: all MEDIATYPE values in plain words, each "New - untested"; NO input-tray
      choice yet (no MEDIASOURCE variable; capture a driver job with a tray chosen first); no new output trays; Labels preset
      (Letter, single-sided, no staple/punch/stamp). File map: commit 8ebe8cf's NOW.md.
@@ -42,8 +42,7 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   sent close together both print in order and both say "Printer confirmed N of N pages"). A printer's next job no longer waits for the
   previous job's page-counter confirmation (PLAN "Speed, measured and fixed"). Part 2 (13% of jobs hang 15+ s fetching the
   download link) needs a week of `downloadUrlMs` data first.
-- **Security update (branch `claude/pensive-mccarthy-0g9v76`, PR pending):** Next 16.4.2 -> 16.4.6 (fixes cross-client response
-  disclosure etc. in self-hosted Next, i.e. the PC), zod 3 -> 4.6.7 (memory exhaustion), source-map-js >= 1.2.2. Live after "Update server".
+- **Security update: merged (#152), live** (Next 16.4.6, zod 4, source-map-js override).
 - **Build order (owner-confirmed, PLAN rounds 4-9):** (1) speed fix (above);
   (2) batch 2 above; (3) printer status on home; (4) duplicate guard + big-job check; (5) uploads to the PC (resumable, clear errors);
   (6) design polish with mockups (PLAN "Design direction" + "Front-end answers").
