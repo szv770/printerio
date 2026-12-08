@@ -34,11 +34,11 @@ Last updated: 2026-12-08 (session on branch `claude/pensive-mccarthy-0g9v76`).
   in one line. Limit 30 -> 200 pages, time budget 10 s + 0.5 s/page capped at 40 s (the gateway waits 60 s for finalize), 45 MB
   cap; held only if the copy fails. Unit tests pass; **not tried on the PC or printed yet**. After the PC update: one Chrome
   "Save as PDF" from the website (card shows, prints) and one from a phone (prints, job page line shows).
-- **Batch 1 = PR szv770/printerio#145** (Type 3 fix + choice + these docs) into the default branch. When merged and green: owner clicks
-  "Update server" on the website (no Remote Desktop needed).
+- **Batch 1 = PR szv770/printerio#145: MERGED 2026-12-08.** Owner to click "Update server", then test one Chrome "Save as PDF" from
+  the website and one from a phone.
 - **Batch 2 (building 2026-12-08, in separate worktrees of the session that wrote this; if that session is gone, rebuild from
   PLAN):** (a) more file types: pictures/text/Office, Office via LibreOffice + `tools/self-host/install-extras.ps1`; (b) name stamp on
-  the back of every sheet; (c) Shluchim colour printer (restricted, printer managers, switch on print page) + "More options" (paper
+  the back of every sheet - DONE, merged into `claude/pensive-mccarthy-0g9v76` (not printed yet); (c) Shluchim colour printer (restricted, printer managers, switch on print page) + "More options" (paper
   type, trays, output tray, actual size, Labels preset). Merge all three into one PR, then one "Update server" click, then ONE
   Remote Desktop run of `install-extras.ps1` for everything that needs installing.
 - Next after batch 2: uploads to the PC in resumable chunks with specific errors (PLAN, owner decision).
