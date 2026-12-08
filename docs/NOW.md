@@ -32,7 +32,7 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
 - **Rebuilding account A's batch 2 on top of #147** (branch `claude/pensive-mccarthy-0g9v76`). Its old commits built a second,
   different printer access (`printer_access` table, `restricted` column) - DROPPED, #147's version wins. Still to carry over from
   those commits (67cec92 file types, d7243d3 More options, 5940a74 security review):
-  1. **More file types: PR #153 (security review fixed except the 445/139 block, which waits on the owner).** Owner steps, in
+  1. **More file types: PR #153 (security review fixed, incl. the PC-wide file-sharing block the owner OK'd).** Owner steps, in
      order: apply migration 0059 in Supabase -> "Update server" -> run `tools/self-host/install-extras.ps1` once over Remote
      Desktop. Untested on Windows: the convert task, the Job Object cap, a real conversion. Then try a .docx, a .xlsx, an iPhone photo.
   2. **More options**, redone per the owner's decisions: all MEDIATYPE values in plain words, each "New - untested"; NO input-tray

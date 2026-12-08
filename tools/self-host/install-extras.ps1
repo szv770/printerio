@@ -12,6 +12,7 @@
       -ConvertAccount printio-convert   the low-rights account LibreOffice runs as (created here; its password is random and
                                   known only to Windows Task Scheduler)
       -SkipLibreOffice            leave the LibreOffice section out
+      -SkipFileShareBlock         leave the file-share block out
       -WhatIf                     only say what would be done
   Later the standard setup (apps/agent/scripts/setup-agent.ps1) can call this file with the same parameters.
 
@@ -25,12 +26,18 @@
                  agent only drops the file in C:\ProgramData\Printio\convert and starts that task. An old LibreOffice is
                  updated, and a weekly task keeps it updated. The WebClient service is turned off (a document link to a web
                  folder would otherwise be fetched by Windows itself).
+    fileshares   Blocks Windows file sharing (SMB / NetBIOS: TCP 445 and 139, UDP 137 and 138) in and out, every profile, for
+                 every program. The print server needs none of it (printers are reached on port 9100, the website through
+                 the Cloudflare tunnel), and a file link inside a document would otherwise make Windows itself connect out to
+                 any address and send this PC's sign-in hash. Block rules win over any allow rule. Skipped on a PC joined to
+                 a Windows domain (it needs SMB to the domain controller). Undo: Remove-NetFirewallRule -Group "Printio file sharing"
 #>
 [CmdletBinding()]
 param(
   [string]$AgentAccount = "printio-svc",
   [string]$ConvertAccount = "printio-convert",
   [switch]$SkipLibreOffice,
+  [switch]$SkipFileShareBlock,
   [switch]$WhatIf
 )
 
@@ -266,6 +273,34 @@ function Install-PrintioLibreOffice {
 
 if (-not $SkipLibreOffice) { Install-PrintioLibreOffice } else { $summary.Add("LibreOffice: skipped (-SkipLibreOffice)") }
 # --- end section: libreoffice -----------------------------------------------------------------------------------------------
+
+# --- section: fileshares ----------------------------------------------------------------------------------------------------
+function Install-PrintioFileShareBlock {
+  Say ""
+  Say "== Windows file sharing (SMB) =="
+  $group = "Printio file sharing"
+  if ((Get-CimInstance Win32_ComputerSystem).PartOfDomain) {
+    $summary.Add("File sharing: NOT blocked - this PC is in a Windows domain, which needs it (ask before blocking by hand)")
+    return
+  }
+  $ports = @(@{ Protocol = "TCP"; Ports = @("445", "139") }, @{ Protocol = "UDP"; Ports = @("137", "138") })
+  if ($WhatIf) {
+    Step "replace the Windows Firewall rules in group '$group': block TCP 445/139 and UDP 137/138, in and out, all profiles"
+  } else {
+    Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+    foreach ($p in $ports) {
+      New-NetFirewallRule -DisplayName "Printio: block file sharing $($p.Protocol) out" -Group $group -Direction Outbound `
+        -Protocol $p.Protocol -RemotePort $p.Ports -Action Block -Profile Any -Enabled True | Out-Null
+      New-NetFirewallRule -DisplayName "Printio: block file sharing $($p.Protocol) in" -Group $group -Direction Inbound `
+        -Protocol $p.Protocol -LocalPort $p.Ports -Action Block -Profile Any -Enabled True | Out-Null
+    }
+    Say "  Firewall: file sharing blocked in and out (TCP 445/139, UDP 137/138)."
+  }
+  $summary.Add("File sharing: blocked in and out (this PC cannot open or offer shared folders; undo: Remove-NetFirewallRule -Group '$group')")
+}
+
+if (-not $SkipFileShareBlock) { Install-PrintioFileShareBlock } else { $summary.Add("File sharing: block skipped (-SkipFileShareBlock)") }
+# --- end section: fileshares ------------------------------------------------------------------------------------------------
 
 Say ""
 Say "== Done =="

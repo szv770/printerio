@@ -37,8 +37,9 @@ old LibreOffice (the agent refuses anything older than 24.8.5 / 25.2.1), adds a 
 sets "never update links" and "never recalculate on load" as machine policies, blocks `soffice` in Windows Firewall and
 turns off the WebClient service (no WebDAV fetches). Also needs migration `0059_file_conversions.sql` applied and the updated
 agent (the "Update server" button). Before the migration or without LibreOffice the form says the converter is not installed
-yet; with an old agent it says after about a minute that the print server did not pick the file up. Not done on purpose: a
-machine-wide block of outgoing file-share ports (445/139), because it could break this PC's own shares - ask first.
+yet; with an old agent it says after about a minute that the print server did not pick the file up. It also blocks Windows file sharing (SMB/NetBIOS, TCP 445/139 and UDP
+137/138) in and out for the whole PC (owner's OK, 2026-12-08: the PC only runs Printio), so a file link in a document cannot make
+Windows connect out. Skipped on a domain-joined PC. Undo: `Remove-NetFirewallRule -Group "Printio file sharing"`.
 Pictures and text files need nothing on the PC (the browser converts them).
 
 ## Weekly database copy

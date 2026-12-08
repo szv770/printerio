@@ -13,7 +13,7 @@ job-creating route, the converted PDF is re-validated, the website never parses 
    the agent's .env / credential store.
 3. **DONE in code 2026-12-08, Job Object untested on Windows; Office cap 25 MB.** **M2 no memory cap / zip-bomb check:** Windows Job Object memory cap (1-2 GB) on soffice; read the ZIP central directory and refuse
    > ~200 MB uncompressed or > 100:1; pass `--infilter=` per extension; lower size limit for Office than PDF.
-4. **DONE except the 445/139 block (owner to decide: it may break the PC's own shares).** **M3 links and SMB:** set Writer/Calc link updating to "never" and Calc OOXML/ODF recalc to "never" in the soffice profile and as
+4. **DONE in code 2026-12-08 (445/139 + 137/138 blocked in and out by install-extras.ps1, owner OK'd; untested on Windows).** **M3 links and SMB:** set Writer/Calc link updating to "never" and Calc OOXML/ODF recalc to "never" in the soffice profile and as
    HKLM policies; machine-wide outbound block on TCP 445/139 (except printers), disable the WebClient service (a UNC path is fetched
    by the kernel, bypassing per-program and per-user rules). Regression docs: `tools/security-tests/libreoffice/` (tested on LO 24.2:
    no local file leaked with today's defaults).
