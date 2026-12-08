@@ -81,17 +81,23 @@ export async function GET(request: Request, { params }: { params: Promise<{ jobI
     });
   }
 
-  const finishing = job.finishing as { staple: boolean; booklet: boolean; punch: boolean };
+  const finishing = job.finishing as { staple: boolean; booklet: boolean; punch: boolean; stampBackPages?: number };
+  // Pages carrying only the name stamp that createPrintJob added to the derived file (lib/pdf/stamp.ts stampBacks).
+  // On a single-sided job they are the backs of its sheets, so the job is SENT double-sided (long edge).
+  const stampBackPages =
+    !finishing.booklet && job.derived_file_path && Number.isInteger(finishing.stampBackPages) && (finishing.stampBackPages as number) > 0
+      ? (finishing.stampBackPages as number)
+      : 0;
 
   // For a booklet job, `derived_file_path` is the fully-IMPOSED PDF
   // (apps/web/lib/pdf/imposition.ts) - N/2 landscape sheet-sides, not the N
   // padded portrait pages that went into imposition. For a non-booklet job,
-  // `derived_file_path` (when present) is still just the padded page count.
+  // `derived_file_path` (when present) is the padded page count plus any stamp-only backs.
   const paddedPageCount = job.source_pdf_pages + job.booklet_padding_added;
   const pageCount = job.derived_file_path
     ? finishing.booklet
       ? paddedPageCount / 2
-      : paddedPageCount
+      : paddedPageCount + stampBackPages
     : job.source_pdf_pages;
 
   // Raw (direct-to-printer) profiles carry no Windows queue; the Agent sends
@@ -127,11 +133,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ jobI
     pageCount,
     copies: job.copies,
     colorMode: job.color_mode as "bw" | "color",
-    duplex: job.duplex,
+    // A single-sided job with stamp-only backs goes out double-sided long edge (it has no duplexEdge, so long).
+    duplex: job.duplex || stampBackPages > 0,
     paperSize: job.paper_size,
     finishing,
-    // PAGE messages the printer should report (they count printed sides; printer feedback on a raw port); older Agents ignore it.
-    expectedPages: expectedRawPages({ sourcePages: job.source_pdf_pages, bookletPaddingAdded: job.booklet_padding_added, copies: job.copies, booklet: !!finishing.booklet }),
+    // PAGE messages the printer should report (they count printed sides, stamp-only backs included; printer feedback on a raw port); older Agents ignore it.
+    expectedPages: expectedRawPages({ sourcePages: job.source_pdf_pages, bookletPaddingAdded: job.booklet_padding_added, copies: job.copies, booklet: !!finishing.booklet, stampBackPages }),
     // Printio has already imposed and independently scaled a booklet job's
     // pages to the exact target sheet size - request the driver print it at
     // 100%, never fit/shrink (which would re-scale an already-correct page

@@ -15,7 +15,17 @@ vi.mock("@/lib/policy/build-facts", () => ({ evaluateJobPolicy: (...a: unknown[]
 let stampOverride: (() => Uint8Array) | null = null;
 vi.mock("@/lib/pdf/stamp", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/pdf/stamp")>();
-  return { ...real, stampFirstPage: (...a: Parameters<typeof real.stampFirstPage>) => (stampOverride ? Promise.resolve(stampOverride()) : real.stampFirstPage(...a)) };
+  return {
+    ...real,
+    stampFirstPage: (...a: Parameters<typeof real.stampFirstPage>) => (stampOverride ? Promise.resolve(stampOverride()) : real.stampFirstPage(...a)),
+    // The poisoned bytes still get their stamp-only backs when they are a PDF (so the text check sees the right page
+    // count); bytes that are not a PDF at all are handed back as they are.
+    stampBacks: async (...a: Parameters<typeof real.stampBacks>) => {
+      if (!stampOverride) return real.stampBacks(...a);
+      const poisoned = stampOverride();
+      return real.stampBacks(poisoned, a[1]).catch(() => ({ bytes: poisoned, pagesAdded: 0 }));
+    },
+  };
 });
 
 // The pipeline's own tests do not need pdfjs (content analysis has its own tests): no analysis = pages stay whole.
@@ -376,18 +386,66 @@ describe("createPrintJob: user code stamp", () => {
     return out;
   };
 
-  it("on (the default when the columns are absent): stamps page 1 of the derived file with the member's code, original untouched", async () => {
+  const stampedPages = (doc: PDFDocument) => doc.getPages().flatMap((_, i) => (readStamp(doc, i) ? [i + 1] : []));
+
+  it("on (the default when the columns are absent): single-sided 3 pages -> 6, the member's code on the back of each sheet, sent double-sided; original untouched", async () => {
     withStamp({});
-    const res = await run();
+    const res = await run(pdf3, baseOpts({ choices: { sides: "one", staple: "none", booklet: "none", copies: 2, pageRange: "" } }));
     expect(res.ok).toBe(true);
     const up = uploadsByName();
     expect(Buffer.from(up.original!).equals(Buffer.from(pdf3))).toBe(true);
     expect(insertedJob().derived_file_path).toEqual(expect.stringMatching(/derived\.pdf$/));
     const out = await PDFDocument.load(up.derived!);
+    expect(out.getPageCount()).toBe(6);
+    expect(stampedPages(out)).toEqual([2, 4, 6]);
+    expect(readStamp(out, 1)?.text).toBe("SV42");
+    // The row keeps the member's choice (single-sided); stampBackPages makes the Agent route send it duplex. Charged
+    // sides and sheets are the member's 3 pages x 2 copies: the stamp-only backs are not charged.
+    expect(insertedJob()).toMatchObject({
+      source_pdf_pages: 3,
+      duplex: false,
+      finishing: { staple: false, booklet: false, punch: false, stampBackPages: 3 },
+      estimated_printed_sides: 6,
+      estimated_physical_sheets: 6,
+    });
+  });
+
+  it("double-sided 3 pages -> 4, stamps on 2 and 4 (the last a stamp-only back)", async () => {
+    withStamp({});
+    expect((await run(pdf3, baseOpts({ choices: { sides: "two", staple: "none", booklet: "none", copies: 1, pageRange: "" } }))).ok).toBe(true);
+    const out = await PDFDocument.load(uploadsByName().derived!);
+    expect(out.getPageCount()).toBe(4);
+    expect(stampedPages(out)).toEqual([2, 4]);
+    expect(insertedJob()).toMatchObject({ duplex: true, finishing: { stampBackPages: 1 }, estimated_printed_sides: 3, estimated_physical_sheets: 2 });
+  });
+
+  it("paper that cannot go double-sided (cardstock, labels, ...): no stamp, still single-sided", async () => {
+    withStamp({});
+    respond = ((prev) => (c: FakeCall) => (c.table === "printer_profiles" ? ok(profileRow({ declared_capabilities: { duplex: true, staple: true, booklet: true, punch: true } })) : prev(c)))(respond);
+    const res = await run(pdf3, baseOpts({ choices: { sides: "one", staple: "none", booklet: "none", copies: 1, pageRange: "", paper: "cardstock" } as JobOptions["choices"] }));
+    expect(res).toMatchObject({ ok: true, status: "approved" });
+    expect(Object.keys(uploadsByName())).toEqual(["original"]);
+    expect(insertedJob()).toMatchObject({ duplex: false, derived_file_path: null, finishing: { paperType: "cardstock" } });
+    expect(insertedJob().finishing).not.toHaveProperty("stampBackPages");
+  });
+
+  it("a single-sided job whose finishing is not proven double-sided (two staples) keeps the old page-1 stamp and stays single-sided", async () => {
+    withStamp({});
+    respond = ((prev) => (c: FakeCall) => (c.table === "printer_profiles" ? ok(profileRow({ declared_capabilities: { duplex: true, staple: true, booklet: true, punch: true } })) : prev(c)))(respond);
+    const res = await run(pdf3, baseOpts({ choices: { sides: "one", staple: "dual-left", booklet: "none", copies: 1, pageRange: "" } as JobOptions["choices"] }));
+    expect(res).toMatchObject({ ok: true, status: "approved" });
+    const out = await PDFDocument.load(uploadsByName().derived!);
     expect(out.getPageCount()).toBe(3);
-    expect(readStamp(out, 0)?.text).toBe("SV42");
-    expect(readStamp(out, 1)).toBeNull();
-    expect(insertedJob().source_pdf_pages).toBe(3);
+    expect(stampedPages(out)).toEqual([1]);
+    expect(insertedJob()).toMatchObject({ duplex: false, finishing: { stapleStyle: "dual-left" } });
+    expect(insertedJob().finishing).not.toHaveProperty("stampBackPages");
+  });
+
+  it("a printer that cannot print double-sided keeps the old page-1 stamp", async () => {
+    withStamp({});
+    respond = ((prev) => (c: FakeCall) => (c.table === "printer_profiles" ? ok(profileRow({ declared_capabilities: { duplex: false, staple: true, booklet: true } })) : prev(c)))(respond);
+    expect((await run()).ok).toBe(true);
+    expect(stampedPages(await PDFDocument.load(uploadsByName().derived!))).toEqual([1]);
   });
 
   it("off: nothing is stamped and no derived file is made", async () => {
@@ -405,7 +463,7 @@ describe("createPrintJob: user code stamp", () => {
     };
     fake = fakeSupabase((c) => respond(c));
     expect((await run()).ok).toBe(true);
-    expect(readStamp(await PDFDocument.load(uploadsByName().derived!), 0)?.text).toBe("RCI");
+    expect(readStamp(await PDFDocument.load(uploadsByName().derived!), 1)?.text).toBe("RCI");
     const saved = fake.calls.filter((c) => c.table === "organization_members" && c.op === "update");
     expect(saved.map((c) => (c.values as { user_code: string }).user_code)).toEqual(["RCI"]);
   });
@@ -433,13 +491,13 @@ describe("createPrintJob: user code stamp", () => {
   it("no member row at all still stamps: nameless -> U + number, saved", async () => {
     withStamp({}, null);
     expect((await run()).ok).toBe(true);
-    expect(readStamp(await PDFDocument.load(uploadsByName().derived!), 0)?.text).toBe("U1");
+    expect(readStamp(await PDFDocument.load(uploadsByName().derived!), 1)?.text).toBe("U1");
   });
 
   it("'code and date' shows the code plus today's date", async () => {
     withStamp({ stamp_show: "code_date" });
     expect((await run()).ok).toBe(true);
-    expect(readStamp(await PDFDocument.load(uploadsByName().derived!), 0)?.text).toMatch(/^SV42 \d{4}-\d{2}-\d{2}$/);
+    expect(readStamp(await PDFDocument.load(uploadsByName().derived!), 1)?.text).toMatch(/^SV42 \d{4}-\d{2}-\d{2}$/);
   });
 
   it("a booklet is stamped AFTER imposition: page 1 of the imposed file, page count = sheet sides", async () => {
@@ -456,20 +514,19 @@ describe("createPrintJob: user code stamp", () => {
     expect(readStamp(out, 1)).toBeNull();
   });
 
-  it("with a page range, the first page of the chosen pages carries the stamp", async () => {
+  it("with a page range, the backs are added to the chosen pages only", async () => {
     withStamp({});
     const res = await run(pdf3, baseOpts({ choices: { sides: "one", staple: "none", booklet: "none", copies: 1, pageRange: "2-3" } }));
     expect(res.ok).toBe(true);
     const out = await PDFDocument.load(uploadsByName().derived!);
-    expect(out.getPageCount()).toBe(2);
-    expect(readStamp(out, 0)?.text).toBe("SV42");
-    expect(readStamp(out, 1)).toBeNull();
+    expect(out.getPageCount()).toBe(4);
+    expect(stampedPages(out)).toEqual([2, 4]);
   });
 
   it("an IPP job (same pipeline) is stamped too", async () => {
     withStamp({});
     expect((await run(pdf3, baseOpts({ source: "ipp", deviceId: "d1" }))).ok).toBe(true);
-    expect(readStamp(await PDFDocument.load(uploadsByName().derived!), 0)?.text).toBe("SV42");
+    expect(readStamp(await PDFDocument.load(uploadsByName().derived!), 1)?.text).toBe("SV42");
   });
 
   it("a held job prints nothing yet, so it is not stamped (it is stamped when released through the same pipeline)", async () => {
@@ -612,7 +669,7 @@ describe("createPrintJob: PDFs with embedded attachments are sanitized, not reje
     const res = await run(withAttachment);
     expect(res.ok).toBe(true);
     const out = await PDFDocument.load(uploads().derived!);
-    expect(readStamp(out, 0)?.text).toBe("SV42");
+    expect(readStamp(out, 1)?.text).toBe("SV42");
     expect(findActiveContent(out)).toEqual([]);
   });
 

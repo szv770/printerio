@@ -6,9 +6,9 @@ import { withSizeAliases } from "@/lib/paper-sizes";
 import { rasterizePdf } from "@/lib/pdf/type3-rasterize";
 import { bookletSheetChoice, padAndImposeBooklet, type BookletSheet } from "@/lib/pdf/booklet-build";
 import type { BookletFit } from "@/lib/pdf/imposition";
-import { containsPjlEscape, PJL_ESCAPE_MESSAGE, computePrintMath, computeCostCents, computeBookletPadding, type PolicyAction, type PricingConfig, type OrgRole } from "@printio/shared";
+import { containsPjlEscape, PJL_ESCAPE_MESSAGE, computePrintMath, isDuplexFinishingProven, computeCostCents, computeBookletPadding, type PolicyAction, type PricingConfig, type OrgRole } from "@printio/shared";
 import { createPageSubsetPdf } from "@/lib/pdf/page-subset";
-import { stampFirstPage } from "@/lib/pdf/stamp";
+import { stampBacks, stampFirstPage, stampPlacement } from "@/lib/pdf/stamp";
 import { checkTextFidelity, TEXT_CHANGED_MESSAGE } from "@/lib/pdf/text-fidelity";
 import { buildStampText, normalizeStampSettings } from "@/lib/jobs/user-code";
 import { ensureMemberUserCode } from "@/lib/jobs/ensure-user-code";
@@ -402,13 +402,30 @@ export async function createPrintJob(
   }
 
   // The user code stamp (docs/superpowers/specs/2026-10-20-printio-setup-design.md, Phase 3). Applied LAST, to the
-  // final file that will print (after page range, padding and booklet imposition), so it lands on page 1 of the
-  // first sheet side - the booklet's cover sheet included - and it is the same for website and IPP jobs. Copies
-  // are made by the printer from this one file, so every copy carries it. A held job prints nothing yet and is
-  // stamped when it is released (that re-runs this pipeline). The stored original is never stamped. If stamping
-  // fails the job still goes through unstamped: losing a print is worse than losing a label.
+  // final file that will print (after page range, padding and booklet imposition), and the same for website and IPP
+  // jobs. Where it goes (owner's decision 2026-12-08, stampPlacement): on the BACK of every sheet - a single-sided job
+  // gets a stamp-only page after each page and is SENT double-sided long edge (print_jobs.duplex keeps the member's
+  // choice; finishing.stampBackPages tells the Agent route to send duplex and count those pages); a double-sided job
+  // gets it on every even page (plus a stamp-only last page for an odd count). Booklets keep page 1 of the imposed
+  // file. Paper that cannot go double-sided gets no stamp; a single-sided job whose staple/punch is not proven
+  // double-sided (or a printer that cannot duplex) keeps the old page-1 stamp. Copies are made by the printer from
+  // this one file, so every copy carries it. Charged sides, sheets and quota are computed from the member's choice
+  // below, never from the stamp-only pages. A held job prints nothing yet and is stamped when it is released (that
+  // re-runs this pipeline). The stored original is never stamped. If stamping fails the job still goes through
+  // unstamped: losing a print is worse than losing a label.
   const stamp = normalizeStampSettings(settings as Record<string, unknown> | null);
-  if (stamp.enabled && !held) {
+  const printerCanDuplex = !!(printerProfile.declared_capabilities as { duplex?: boolean } | null)?.duplex;
+  const placement = stampPlacement({
+    duplex,
+    booklet,
+    mediaType: paperType,
+    canTurnDoubleSided:
+      printerCanDuplex &&
+      isDuplexFinishingProven({ staple: stapleStyle === "dual-left" ? "dual-left" : staple ? (staplePosition ?? "top-left") : null, punch }),
+  });
+  let stampBackPages = 0;
+  let stampBackSides: "single" | "double" | null = null;
+  if (stamp.enabled && !held && placement !== "none") {
     try {
       const profile = (memberRow as { user_code?: string | null; profiles?: { display_name?: string | null; email?: string | null } | null } | null) ?? null;
       // The member's PERSISTENT, org-unique code: the stored one, or (first stamp ever) a freshly generated one that is
@@ -421,10 +438,16 @@ export async function createPrintJob(
         email: profile?.profiles?.email ?? null,
         stored: profile?.user_code ?? null,
       });
-      derivedBytes = await stampFirstPage(derivedBytes ?? sourceBytes, {
-        text: buildStampText({ code, show: stamp.show, now: new Date() }),
-        strength: stamp.strength,
-      });
+      const text = buildStampText({ code, show: stamp.show, now: new Date() });
+      if (placement === "back" && !booklet) {
+        const sides = duplex ? "double" : "single";
+        const stamped = await stampBacks(derivedBytes ?? sourceBytes, { text, strength: stamp.strength, sides });
+        derivedBytes = stamped.bytes;
+        stampBackPages = stamped.pagesAdded;
+        stampBackSides = sides;
+      } else {
+        derivedBytes = await stampFirstPage(derivedBytes ?? sourceBytes, { text, strength: stamp.strength });
+      }
     } catch (err) {
       logger.error("user code stamp failed; printing without it", {
         organizationId,
@@ -440,12 +463,13 @@ export async function createPrintJob(
   // nothing is stored as derived, no quota is reserved, and releasing it re-runs this same check.
   // A picture copy has no text by design, so the check would always call it changed: it is skipped for those.
   if (!held && derivedBytes && !pictureCopy) {
-    const fidelity = await checkTextFidelity({ original: originalBytes, derived: derivedBytes, sourcePages: plan.subsetPages ?? null, booklet });
+    const fidelity = await checkTextFidelity({ original: originalBytes, derived: derivedBytes, sourcePages: plan.subsetPages ?? null, booklet, stampBacks: stampBackSides });
     if (fidelity.status === "changed") {
       logger.error("derived PDF text differs from the upload; job held", { organizationId, printerProfileId, page: fidelity.page, booklet, pageRange: pageRangeText });
       heldReason = TEXT_CHANGED_MESSAGE;
       held = true;
       derivedBytes = null;
+      stampBackPages = 0;
       effectivePageCount = booklet ? computeBookletPadding(sourcePages).paddedPages : sourcePages;
     } else if (fidelity.status === "skipped" && fidelity.reason !== "no non-Latin text") {
       logger.warn("text check skipped", { organizationId, reason: fidelity.reason });
@@ -654,6 +678,9 @@ export async function createPrintJob(
       ...(duplexEdge ? { duplexEdge } : {}),
       // Absent = plain, so a plain job's stored finishing is exactly what it was before this key existed.
       ...(paperType ? { paperType } : {}),
+      // Pages carrying only the name stamp that were added to the derived file (stampBacks). > 0 on a single-sided job
+      // means "send it double-sided long edge"; the Agent route also counts them as printed sides. Never charged.
+      ...(stampBackPages > 0 ? { stampBackPages } : {}),
     },
     // Per-job choices (migrations 0028 + 0030). staple_position is non-null exactly for a stapled raw job; a
     // booklet always records which edge it is bound on, so imposition, the Agent and a re-print agree.
