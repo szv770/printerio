@@ -1,6 +1,6 @@
 # Printio - notes for Claude
 
-Multi-tenant print management: Next.js cloud app (`apps/web`, Vercel + Supabase) + on-prem Windows
+Multi-tenant print management: Next.js cloud app (`apps/web`, self-hosted on the owner's PC + Supabase; Vercel is no longer used) + on-prem Windows
 Print Agent (`apps/agent`, polls the cloud, prints via SumatraPDF to Windows queues -> Kyocera TASKalfa
 MZ8500i) + shared logic (`packages/shared`: policy engine, job state machine, print math).
 Currently a single-org prototype on a full multi-tenant schema. Start at `README.md` and `docs/`.
@@ -38,7 +38,7 @@ how the owner likes to work, practical gotchas). Then `docs/HANDOFF.md` (older: 
 - PRs: the repo's default branch is `claude/upcoming-large-project-3d2j9p` (there is no `main`).
 - pdf-lib stamps the current time into every PDF it writes: tests that compare PDF bytes must freeze Date
   (see the "byte-identical" test in `apps/web/lib/pdf/imposition.test.ts`).
-- Vercel bot comments on PRs are noise. Docs/tools-only PRs do not affect the web build.
+- Vercel is no longer used (owner, 2026-12-08); its bot comments on PRs are noise. Docs/tools-only PRs do not affect the web build.
 - Never commit secrets, tunnel tokens, or the spike's `spike-data/` (gitignored).
 
 ## Keep the features doc true

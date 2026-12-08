@@ -42,16 +42,28 @@ Last updated: 2026-12-08 (session on branch `ccr-2f3f2519-9vjyut`; batch 1 PR #1
   Remote Desktop run of `install-extras.ps1` for everything that needs installing.
 - **Batch 2 item 1, name stamp on the back: merged** (PR #146), live after "Update server". Not printed yet: print one 2-page
   one-sided job and one 3-page double-sided job from the website; check each back corner.
-- **Batch 2 item 2, printer access: built** on branch `ccr-2f3f2519-9vjyut` (migration 0058, "Who can print" page per printer at
-  `/printers/<id>/access`, linked from Admin > Printers). Needs migration 0058 applied in Supabase before the update. Then: add the
-  Shluchim printer (Admin > Printers > set up, raw, 192.168.100.169, colour on), set it Restricted + "Everyone else can see it" for our
-  school, add the allowed people. Follow-ups: print dialog should only offer it to allowed members; request-and-approve; one-time links;
-  price per page + monthly usage report (owner still to give price and the list).
-  Next item: More options (PLAN round 5), then file types.
+- **Batch 2 item 2, printer access: merged** (PR #147); migration 0058 **applied** in Supabase 2026-12-08 (the one existing printer
+  stays open). After "Update server": add the Shluchim printer (Admin > Printers > set up, raw, 192.168.100.169, colour on), open
+  "Who can print", choose "Only the people on the list", switch on "Everyone else can see it", add the people. Follow-ups: print
+  dialog should only offer it to allowed members; request-and-approve; one-time links; price per page + monthly report.
+- **Batch 2 item 3, More options: NOT started; owner decided 2026-12-08:**
+  - Paper type: offer ALL MEDIATYPE values (docs/kyocera-raw-print.md line ~178) in plain words, each "New - untested", with the
+    warning that the printer waits (and holds every later job) until that paper is loaded. Under a collapsed "More options".
+  - No input-tray choice yet: no MEDIASOURCE variable found. Owner knows the driver can pick a tray: capture a driver job with a tray
+    chosen (like the earlier wire capture), find the setting, then add Tray 1-4 / Bypass.
+  - Output tray: only proven ones (main = OPTIONFACEDOWN, which is already sent), so no new choice; add more only after a test with the owner.
+  - Labels preset: paper LABELS + single-sided + no staple/punch + no stamp (Letter only, not a booklet).
+  - Files to change (today "cardstock" is the only type): packages/shared/src/pjl.ts (mediaType union + MEDIATYPE line),
+    types.ts (raw.mediaType + a new min agent version), apps/agent/src/raw-print-executor.ts:370 (passes ONLY cardstock today: an
+    old agent would print other types on plain paper, so bump the agent version and gate it in download-url like
+    CARDSTOCK_MIN_AGENT_VERSION), apps/web/lib/print-choices.ts, print-choice-rules.ts (paper rules: special media = single-sided,
+    Letter, no booklet/staple/punch), printers/raw-target.ts, jobs/create-print-job.ts (paperType; no stamp on special media),
+    jobs/print-again.ts, print-form-summary.ts, download-url route, PrintForm.tsx (~line 879).
+- **Migration 0055 (library cache, `server_jobs`, `library_pages`) is NOT applied** in Supabase (checked 2026-12-08). Check what uses it
+  before applying. 0054 (tenant isolation) IS applied.
 - Next after batch 2: uploads to the PC in resumable chunks with specific errors (PLAN, owner decision).
 - Plan for the owner's 2026-12-08 asks: `docs/PLAN-2026-12-08.md`.
 
 ## Waiting on the owner
 - Shluchim printer: allowed members and price per page. (Batch 2 details answered: PLAN "round 5".)
-- Migration 0054 (tenant isolation) was merged but not applied as of 2026-11-15 - check `docs/STATE-2026-11-01.md` section 6.
 - Weekly database backup script written 2026-11-29, not yet set up on the PC.
