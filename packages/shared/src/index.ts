@@ -12,6 +12,7 @@ export * from "./policy-engine";
 export * from "./pjl";
 export * from "./pjl-escape";
 export * from "./pjl-status";
+export * from "./printer-supplies";
 export * from "./print-math";
 export * from "./types";
 export * from "./waiting";
