@@ -275,7 +275,7 @@ async function seed(db: Db) {
     await q(`insert into server_jobs (kind, organization_id, requested_by, params, dedupe_key) values ('library_fetch',$1,$2,'{"kind":"likkutei","volume":1}',$3)`, [I.org, I.users.member, `seed-${s}`]);
     await q(`insert into library_fetchers (agent_id) values ($1)`, [I.agent]);
     // An Office file waiting for this school's print agent to convert it (service role only).
-    await q(`insert into file_conversions (organization_id, requested_by, ext, source_path, source_bytes) values ($1,$2,'docx','gateway-intake/seed/a.docx',10)`, [I.org, I.users.member]);
+    await q(`insert into file_conversions (organization_id, requested_by, ext, source_path, source_bytes) values ($1,$2,'docx',$3,10)`, [I.org, I.users.member, `gateway-intake/seed-${s}/a.docx`]);
   }
   // A signed-in user with no school, and a platform-level audit row (organization_id null: only a super_admin may read it).
   await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'nobody@nowhere.test', now())`, [NOMEMBER]);

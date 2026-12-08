@@ -206,7 +206,8 @@ export const EXPECTED: Record<string, TableAccess> = {
     delete: "none",
     makeInsert: ({ T }) => ({
       sql: `insert into file_conversions (organization_id, requested_by, ext, source_path, source_bytes) values ($1, $2, 'docx', 'gateway-intake/x/y.docx', 10)`,
-      params: [T.org, T.users.member],
+      // Not the member: the fixture already gave them a queued conversion, and a member may have only one (0059).
+      params: [T.org, T.users.admin],
     }),
   },
   library_fetchers: {
