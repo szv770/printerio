@@ -17,7 +17,7 @@ import { logger } from "@/lib/logger";
 import { PRINT_AGAIN_NOT_FOUND_MESSAGE, PRINT_AGAIN_PURGED_MESSAGE, resolvePrintAgain, type PrintAgainResult } from "@/lib/jobs/print-again";
 import { canUseLinks } from "@/lib/sources/access";
 import { readPrintPreferences } from "@/lib/print-preferences";
-import { pricingForForm } from "@/lib/printers/access";
+import { printerAccess, readPrinterLists } from "@/lib/printers/access";
 import { PrintForm } from "./PrintForm";
 
 // "Print from a link" fetches a file on the server (up to 30 s) and the upload then needs time too.
@@ -33,11 +33,11 @@ export default async function PrintPage({ searchParams }: { searchParams: Promis
   const supabase = await createClient();
   const againParam = (await searchParams).again;
   const againId = typeof againParam === "string" ? againParam.trim() : "";
-  const [{ data: profiles }, { data: settings }, preferences, { data: myAccess }] = await Promise.all([
+  const [{ data: profiles }, { data: settings }, preferences, lists] = await Promise.all([
     supabase
       .from("printer_profiles")
       .select(
-        "id, label, key, description, declared_paper_sizes, declared_capabilities, output_mode, is_default, pricing, printers!inner(id, name, organization_id, status, status_detail, restricted)",
+        "id, label, key, description, declared_paper_sizes, declared_capabilities, output_mode, is_default, printers!inner(id, name, organization_id, status, status_detail, access_mode, visible_to_all)",
       )
       .eq("printers.organization_id", session.membership.organization_id)
       .order("is_default", { ascending: false }),
@@ -52,18 +52,26 @@ export default async function PrintPage({ searchParams }: { searchParams: Promis
       .maybeSingle(),
     // The member's own "Remember my last print choices" setting. Never throws: a missing table or any error means off.
     readPrintPreferences(supabase, session.userId),
-    // Which restricted printers this member is listed on (0058). RLS lets an org admin SEE every printer, but an admin
-    // prints to a restricted one only when listed, like everyone else. A missing table (migration not applied) = none.
-    supabase.from("printer_access").select("printer_id, role").eq("user_id", session.userId),
+    // The restricted printers this member is on the list of (migration 0058). Never throws: an error means "none".
+    readPrinterLists(supabase, session.userId),
   ]);
-  const listed = new Set((myAccess ?? []).map((a) => a.printer_id));
-  const managedIds = new Set((myAccess ?? []).filter((a) => a.role === "manager").map((a) => a.printer_id));
-  const managed = (profiles ?? []).filter((p, i, all) => managedIds.has(p.printers.id) && all.findIndex((q) => q.printers.id === p.printers.id) === i);
 
-  const usable = (profiles ?? [])
-    .filter((p) => !p.printers.restricted || listed.has(p.printers.id))
-    // The main (default) printer always comes first; a restricted (paid) printer never does.
-    .sort((a, b) => Number(!!a.printers.restricted) - Number(!!b.printers.restricted) || Number(b.is_default) - Number(a.is_default));
+  // Who may print where: a restricted printer is offered only to admins and its list; one marked "others can see it" is
+  // shown to everyone else greyed out. The server (createPrintJob) enforces the same rule.
+  const isOrgAdmin = session.membership.role === "org_admin";
+  const accessOf = (p: { printers: { id: string; access_mode: string; visible_to_all: boolean } }) =>
+    printerAccess({ accessMode: p.printers.access_mode, visibleToAll: p.printers.visible_to_all, isOrgAdmin, onList: lists.onList.has(p.printers.id) });
+  const usable = (profiles ?? []).filter((p) => accessOf(p) === "print");
+  const seeOnlyPrinters = (profiles ?? []).filter((p) => accessOf(p) === "see").map((p) => ({ id: p.id, label: p.printers.name }));
+  // Printers this member manages the list of (a printer manager is not an admin): a link to "Who can print".
+  const managed = [...new Map((profiles ?? []).filter((p) => lists.manages.has(p.printers.id)).map((p) => [p.printers.id, { id: p.printers.id, name: p.printers.name }])).values()];
+  // "Remember my last print choices" never brings back a restricted printer (it may cost money): the member picks it each time.
+  const restrictedProfileIds = new Set((profiles ?? []).filter((p) => p.printers.access_mode === "restricted").map((p) => p.id));
+  const remembered =
+    preferences.remembered?.profileId && restrictedProfileIds.has(preferences.remembered.profileId)
+      ? { ...preferences.remembered, profileId: undefined }
+      : preferences.remembered;
+
   const printerProfiles = usable.map((p) => ({
     id: p.id,
     // A raw-port printer is just "the printer" to a member; only Windows-queue printers still need the
@@ -82,8 +90,6 @@ export default async function PrintPage({ searchParams }: { searchParams: Promis
     printerOnline: p.printers.status === "online",
     printerStatus: p.printers.status,
     printerDetail: p.printers.status_detail,
-    restricted: !!p.printers.restricted,
-    pricing: pricingForForm(p.pricing),
   }));
 
   const maxUploadBytes = settings?.max_upload_size_bytes ?? DEFAULT_MAX_UPLOAD_BYTES;
@@ -122,7 +128,7 @@ export default async function PrintPage({ searchParams }: { searchParams: Promis
 
   return (
     <main className="mx-auto max-w-2xl px-4 py-6 sm:py-10">
-      <PageHeader title="Print a document" description="Choose a file, check the basics, press Print." />
+      <PageHeader title="Print a document" description="Choose a PDF, check the basics, press Print." />
       {/* Always render the form, even with zero printer_profiles - it shows
        *  its own inline notice and disables Submit in that case, rather than
        *  blocking the user from picking a file and preparing everything
@@ -154,17 +160,21 @@ export default async function PrintPage({ searchParams }: { searchParams: Promis
           </Link>
         </div>
       )}
+      <PrintForm printerProfiles={printerProfiles} maxUploadBytes={maxUploadBytes} blockType3Fonts={process.env.PRINTIO_ALLOW_TYPE3_FONTS !== "1"} again={again?.choices} remembered={remembered ?? undefined} seeOnlyPrinters={seeOnlyPrinters} />
       {managed.length > 0 && (
-        <p className="mb-3 text-sm">
-          {managed.map((p) => (
-            <Link key={p.id} href={routes.printerAccess(p.printers.id)} className="mr-3 font-medium text-[var(--color-primary)] hover:underline">
-              Who can use the {p.printers.name}
-            </Link>
+        <p className="mt-4 text-sm text-[var(--color-muted)]">
+          You manage{" "}
+          {managed.map((p, i) => (
+            <span key={p.id}>
+              {i > 0 && ", "}
+              <Link href={routes.printerAccess(p.id)} className="font-medium text-[var(--color-primary)] underline-offset-2 hover:underline">
+                who can print to {p.name}
+              </Link>
+            </span>
           ))}
+          .
         </p>
       )}
-      <PrintForm printerProfiles={printerProfiles}
- maxUploadBytes={maxUploadBytes} blockType3Fonts={process.env.PRINTIO_ALLOW_TYPE3_FONTS !== "1"} again={again?.choices} remembered={preferences.remembered ?? undefined} />
     </main>
   );
 }

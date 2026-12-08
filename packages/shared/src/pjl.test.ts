@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPjlSettings, buildRawJob, isDuplexFinishingProven, MEDIATYPE_CARDSTOCK_UNPROVEN, PROVEN_FINISHING_COMBOS, sanitizePjlText, uniquePjlJobName } from "./pjl";
+import { buildPjlSettings, buildRawJob, MEDIATYPE_CARDSTOCK_UNPROVEN, PROVEN_FINISHING_COMBOS, sanitizePjlText, uniquePjlJobName } from "./pjl";
 
 const base = { copies: 1, colorMode: "color" as const, duplex: true, jobName: "Quiz 3" };
 
@@ -68,61 +68,11 @@ describe("cardstock (MEDIATYPE, UNPROVEN) and plain jobs", () => {
     expect(text(job.bytes).match(/MEDIATYPE=CARDSTOCK/g)).toHaveLength(1);
   });
 
-  it("cardstock / labels / transparency are single-sided Letter only: never double-sided, stapled, punched, a booklet or a ledger sheet", () => {
-    for (const mediaType of ["cardstock", "labels", "transparency"] as const) {
-      const one = { copies: 1, colorMode: "bw" as const, duplex: false, jobName: "x", mediaType };
-      expect(buildPjlSettings(one)).toMatchObject({ ok: true });
-      expect(buildPjlSettings({ ...one, duplex: true })).toMatchObject({ ok: false, reason: expect.stringMatching(/single-sided/) });
-      expect(buildPjlSettings({ ...one, staple: "top-left" })).toMatchObject({ ok: false });
-      expect(buildPjlSettings({ ...one, punch: true })).toMatchObject({ ok: false });
-      expect(buildPjlSettings({ ...one, duplex: true, booklet: true, bindingSide: "left" })).toMatchObject({ ok: false, reason: expect.stringMatching(mediaType) });
-      expect(buildPjlSettings({ ...one, paper: "ledger" })).toMatchObject({ ok: false, reason: expect.stringMatching(/Letter/) });
-    }
-  });
-});
-
-describe("advanced options (paper type, trays, colour; all UNPROVEN except OPTIONFACEDOWN)", () => {
-  const pdf = new TextEncoder().encode("%PDF-1.4\n%%EOF");
-  const text = (b: Uint8Array) => Array.from(b, (c) => String.fromCharCode(c)).join("");
-  const one = { copies: 1, colorMode: "bw" as const, duplex: false, jobName: "x" };
-  const settings = (o: Parameters<typeof buildPjlSettings>[0]) => {
-    const r = buildPjlSettings(o);
-    if (!r.ok) throw new Error(r.reason);
-    return r.settings;
-  };
-
-  it("absent options (and explicit undefined) give byte-identical jobs to today", () => {
-    const today = buildRawJob({ copies: 2, colorMode: "color", duplex: true, jobName: "Quiz 3", staple: "top-left" }, pdf);
-    const withUndefined = buildRawJob(
-      { copies: 2, colorMode: "color", duplex: true, jobName: "Quiz 3", staple: "top-left", mediaType: undefined, inputTray: undefined, outputTray: undefined, colorOutput: undefined },
-      pdf,
-    );
-    expect(withUndefined).toEqual(today);
-    if (!today.ok) throw new Error(today.reason);
-    expect(text(today.bytes)).not.toMatch(/MEDIATYPE|MEDIASOURCE|RENDERMODE|KCOLORMODE/);
-  });
-
-  it("the labels preset: bypass + labels, single-sided", () => {
-    expect(settings({ ...one, mediaType: "labels", inputTray: "bypass" })).toEqual(["DUPLEX=OFF", "MEDIATYPE=LABELS", "MEDIASOURCE=BYPASS", "QTY=1"]);
-    expect(settings({ ...one, mediaType: "transparency" })).toEqual(["DUPLEX=OFF", "MEDIATYPE=TRANSPARENCY", "QTY=1"]);
-  });
-
-  it("input trays by the printer's own names", () => {
-    expect(settings({ ...one, inputTray: "tray3" })).toEqual(["DUPLEX=OFF", "MEDIASOURCE=TRAY3", "QTY=1"]);
-    expect(buildPjlSettings({ ...one, inputTray: "tray9" as never })).toMatchObject({ ok: false });
-  });
-
-  it("an output tray sends one OUTBIN, and is refused together with a staple / punch / booklet (they choose their own)", () => {
-    expect(settings({ ...one, outputTray: "finisher-sub" })).toEqual(["DUPLEX=OFF", "OUTBIN=KOPTIONSUBFACEDOWN", "QTY=1"]);
-    expect(settings({ ...one, outputTray: "left" })).toEqual(["DUPLEX=OFF", "OUTBIN=KLEFTTRAYFACEUP", "QTY=1"]);
-    expect(buildPjlSettings({ ...one, outputTray: "left", staple: "top-left" })).toMatchObject({ ok: false });
-    expect(buildPjlSettings({ ...one, outputTray: "left", punch: true })).toMatchObject({ ok: false });
-    expect(buildPjlSettings({ ...one, duplex: true, outputTray: "left", booklet: true, bindingSide: "left" })).toMatchObject({ ok: false });
-  });
-
-  it("colour printers only: colour / mono lines (both spellings), last before QTY", () => {
-    expect(settings({ ...one, colorOutput: "color" })).toEqual(["DUPLEX=OFF", "RENDERMODE=COLOR", "KCOLORMODE=COLOR", "QTY=1"]);
-    expect(settings({ ...one, colorOutput: "mono" })).toEqual(["DUPLEX=OFF", "RENDERMODE=GRAYSCALE", "KCOLORMODE=MONO", "QTY=1"]);
+  it("cardstock can be combined with a staple, a corner flip and double-sided (the printer's own rules apply) but never with a booklet or a ledger sheet", () => {
+    const ok = buildPjlSettings({ copies: 1, colorMode: "bw", duplex: true, jobName: "x", staple: "top-left", mediaType: "cardstock" });
+    expect(ok).toMatchObject({ ok: true });
+    expect(buildPjlSettings({ copies: 1, colorMode: "bw", duplex: true, jobName: "x", booklet: true, bindingSide: "left", mediaType: "cardstock" })).toMatchObject({ ok: false, reason: expect.stringMatching(/cardstock/) });
+    expect(buildPjlSettings({ copies: 1, colorMode: "bw", duplex: false, jobName: "x", paper: "ledger", mediaType: "cardstock" })).toMatchObject({ ok: false, reason: expect.stringMatching(/Letter/) });
   });
 });
 
@@ -355,20 +305,5 @@ describe("buildPjlSettings: dual staple left and 3-hole punch", () => {
 
   it("existing corner staples are untouched", () => {
     expect(ok({ ...base, staple: "top-left" })).toContain("STAPLEOPTION=ONE");
-  });
-});
-
-describe("isDuplexFinishingProven (may a single-sided job be turned double-sided for the name stamp?)", () => {
-  it("no finishing and single corner staples: yes", () => {
-    expect(isDuplexFinishingProven({})).toBe(true);
-    expect(isDuplexFinishingProven({ staple: "top-left" })).toBe(true);
-    expect(isDuplexFinishingProven({ staple: "top-right" })).toBe(true);
-  });
-  it("punch alone: proven with duplex (P1)", () => {
-    expect(isDuplexFinishingProven({ punch: true })).toBe(true);
-  });
-  it("two staples, or a corner staple + punch: not proven with duplex", () => {
-    expect(isDuplexFinishingProven({ staple: "dual-left" })).toBe(false);
-    expect(isDuplexFinishingProven({ staple: "top-left", punch: true })).toBe(false);
   });
 });

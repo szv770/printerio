@@ -367,11 +367,7 @@ export async function executeRawPrint(args: {
         jobName: jobName,
         ...(raw.duplexEdge ? { duplexEdge: raw.duplexEdge } : {}),
         ...(raw.paper ? { paper: raw.paper } : {}),
-        ...(raw.mediaType ? { mediaType: raw.mediaType } : {}),
-        // Advanced options (all UNPROVEN on the printer, see packages/shared/src/pjl.ts). Absent = nothing sent.
-        ...(raw.inputTray ? { inputTray: raw.inputTray } : {}),
-        ...(raw.outputTray ? { outputTray: raw.outputTray } : {}),
-        ...(raw.colorOutput ? { colorOutput: raw.colorOutput } : {}),
+        ...(raw.mediaType === "cardstock" ? { mediaType: "cardstock" as const } : {}),
         staple: request.finishing.staple ? (raw.stapleStyle === "dual-left" ? "dual-left" : raw.staplePosition) : undefined,
         ...(raw.punch ? { punch: true } : {}),
         booklet: request.finishing.booklet,

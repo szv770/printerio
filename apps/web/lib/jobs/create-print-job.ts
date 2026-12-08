@@ -6,30 +6,19 @@ import { withSizeAliases } from "@/lib/paper-sizes";
 import { rasterizePdf } from "@/lib/pdf/type3-rasterize";
 import { bookletSheetChoice, padAndImposeBooklet, type BookletSheet } from "@/lib/pdf/booklet-build";
 import type { BookletFit } from "@/lib/pdf/imposition";
-import { containsPjlEscape, PJL_ESCAPE_MESSAGE, computePrintMath, isDuplexFinishingProven, computeCostCents, computeBookletPadding, type PolicyAction, type PricingConfig, type OrgRole } from "@printio/shared";
+import { buildPjlSettings, containsPjlEscape, PJL_ESCAPE_MESSAGE, computePrintMath, computeCostCents, computeBookletPadding, type PolicyAction, type PricingConfig, type OrgRole } from "@printio/shared";
 import { createPageSubsetPdf } from "@/lib/pdf/page-subset";
-import { placeAtActualSize } from "@/lib/pdf/actual-size";
-import { hasPrinterAccess, PRINTER_NOT_ALLOWED_MESSAGE } from "@/lib/printers/access";
-import { stampBacks, stampFirstPage, stampPlacement } from "@/lib/pdf/stamp";
+import { stampBacks, stampFirstPage } from "@/lib/pdf/stamp";
 import { checkTextFidelity, TEXT_CHANGED_MESSAGE } from "@/lib/pdf/text-fidelity";
 import { buildStampText, normalizeStampSettings } from "@/lib/jobs/user-code";
 import { ensureMemberUserCode } from "@/lib/jobs/ensure-user-code";
-import {
-  checkQueueCapabilities,
-  mapQueueChoices,
-  mapRawChoices,
-  planPageSubset,
-  type BindingSide,
-  type InputTray,
-  type OutputTray,
-  type PrintChoices,
-  type SpecialMediaType,
-} from "@/lib/print-choices";
+import { checkQueueCapabilities, mapQueueChoices, mapRawChoices, planPageSubset, type BindingSide, type PrintChoices } from "@/lib/print-choices";
 import { evaluateJobPolicy } from "@/lib/policy/build-facts";
 import { approverSkipsApproval, didBypassChangeOutcome, isAdminExemptFromRestrictions } from "@/lib/policy/admin-bypass";
 import { adjustMonthlyUsage, usageAmountsForJob, type UsageAmounts } from "@/lib/quota";
 import { jobFilePath, PRINT_JOBS_BUCKET } from "@/lib/storage";
 import { logger } from "@/lib/logger";
+import { printerAccess, PRINTER_NOT_ALLOWED_MESSAGE } from "@/lib/printers/access";
 
 /** A held job waits for its sender (or an admin) for this long before it is cancelled with a note. */
 const HELD_EXPIRY_HOURS = 7 * 24;
@@ -187,7 +176,7 @@ export async function createPrintJob(
   // versa - so they overlap instead of costing two sequential round trips
   // while the user waits with their file already uploaded.
   const [{ data: printerProfile, error: profileError }, { data: settings }, { data: memberRow }] = await Promise.all([
-    supabase.from("printer_profiles").select("*, printers!inner(id, organization_id, restricted)").eq("id", printerProfileId).single(),
+    supabase.from("printer_profiles").select("*, printers!inner(id, organization_id, access_mode, visible_to_all)").eq("id", printerProfileId).single(),
     supabase.from("organization_settings").select("*").eq("organization_id", organizationId).single(),
     // The sender's user code (and the name/email its fallback is built from) for the page-1 stamp. A failed or
     // empty read is not an error: the code is then generated and saved (ensureMemberUserCode) instead of failing the job.
@@ -201,12 +190,18 @@ export async function createPrintJob(
   if (profileError || !printerProfile || printerProfile.printers.organization_id !== organizationId) {
     return fail("Selected printer is not available.", "printer_unavailable");
   }
-  // Restricted printer (migration 0058, e.g. the Shluchim office printer): only members listed in printer_access. Checked
-  // here for EVERY source (website, print again, print dialog), with the write client (service role), whatever the form
-  // or the member's own reads said. RLS already hides such a printer from the others; this is the server's own word.
-  if ((printerProfile.printers as { restricted?: boolean }).restricted === true) {
-    const allowed = await hasPrinterAccess(writer, { printerId: printerProfile.printers.id, userId: session.userId, organizationId });
-    if (!allowed) return fail(PRINTER_NOT_ALLOWED_MESSAGE, "printer_unavailable");
+  // A restricted printer (migration 0058): only org admins and the people on its list may print to it. RLS already hides
+  // a restricted printer that others may not even see; one they may see (greyed out) is refused here, for website and
+  // print-dialog jobs alike.
+  if (printerProfile.printers.access_mode === "restricted" && session.membership.role !== "org_admin") {
+    const { data: listed } = await supabase
+      .from("printer_members")
+      .select("user_id")
+      .eq("printer_id", printerProfile.printers.id)
+      .eq("user_id", session.userId)
+      .maybeSingle();
+    const access = printerAccess({ accessMode: "restricted", visibleToAll: printerProfile.printers.visible_to_all, isOrgAdmin: false, onList: !!listed });
+    if (access !== "print") return fail(PRINTER_NOT_ALLOWED_MESSAGE, "printer_unavailable");
   }
 
   // What the member's plain choices mean for THIS printer. A printer that prints on the raw port gets its
@@ -224,19 +219,13 @@ export async function createPrintJob(
   let bindingSide: BindingSide | null;
   let duplexEdge: "short" | null = null;
   let stapleStyle: "dual-left" | null = null;
-  // Special paper (labels / cardstock / transparency). Stored as finishing.mediaType: the name-stamp code reads that
-  // field (stampPlacement({duplex, booklet, mediaType}) returns "none" for any non-plain paper).
-  let paperType: SpecialMediaType | null = null;
-  let inputTray: InputTray | null = null;
-  let outputTray: OutputTray | null = null;
-  let scaling: "actual" | null = null;
+  let paperType: "cardstock" | null = null;
   let heldReason: string | null = null;
   const copies = choices.copies;
   if (printerProfile.output_mode === "raw") {
-    const caps = printerProfile.declared_capabilities as { duplex?: boolean; staple?: boolean; booklet?: boolean; punch?: boolean; color?: boolean } | null;
-    // Colour only on a printer that declares it (the Shluchim office printer); every other raw printer is forced to B&W.
-    const mapped = mapRawChoices(opts.colorMode === "color" ? { ...choices, color: "color" } : choices, {
-      capabilities: { duplex: !!caps?.duplex, staple: !!caps?.staple, booklet: !!caps?.booklet, punch: !!caps?.punch, color: !!caps?.color },
+    const caps = printerProfile.declared_capabilities as { duplex?: boolean; staple?: boolean; booklet?: boolean; punch?: boolean } | null;
+    const mapped = mapRawChoices(choices, {
+      capabilities: { duplex: !!caps?.duplex, staple: !!caps?.staple, booklet: !!caps?.booklet, punch: !!caps?.punch },
       bookletBindingSide: profileBindingSide,
       stapleDefault: printerProfile.raw_staple_position === "top-right" ? "top-right" : "top-left",
       declaredPaperSizes: withSizeAliases(printerProfile.declared_paper_sizes),
@@ -255,10 +244,7 @@ export async function createPrintJob(
     }
     // Cardstock (the bypass tray, UNPROVEN: see MEDIATYPE_CARDSTOCK_UNPROVEN) is loaded in Letter size only.
     paperType = mapped.paperType;
-    inputTray = mapped.inputTray;
-    outputTray = mapped.outputTray;
-    scaling = mapped.scaling;
-    if (paperType && paperSize === "11x17") heldReason = heldReason ?? "Special paper is only loaded in Letter size, so nothing was printed. Choose Letter or plain paper.";
+    if (paperType && paperSize === "11x17") heldReason = heldReason ?? "Cardstock is only loaded in Letter size, so nothing was printed. Choose Letter or plain paper.";
   } else {
     const mapped = mapQueueChoices(choices, { bookletBindingSide: profileBindingSide });
     ({ duplex, staple, booklet, staplePosition, bindingSide } = mapped);
@@ -276,9 +262,7 @@ export async function createPrintJob(
     // A Windows queue cannot be told which edge to flip on from here: hold it with a plain reason, never print it the wrong way.
     if (choices.flip === "short" && duplex && !booklet) heldReason = "This printer is not set up to flip on the short edge, so nothing was printed. Choose double-sided (long edge).";
     // Nor can it be told the paper type: only a raw-port printer can ask for the bypass tray's cardstock.
-    if (choices.paper) heldReason = heldReason ?? "This printer is not set up to choose the paper type, so nothing was printed. Choose plain paper.";
-    if (choices.inputTray || choices.outputTray) heldReason = heldReason ?? "This printer is not set up to choose a tray, so nothing was printed. Choose Automatic.";
-    if (choices.scaling === "actual" && !booklet) scaling = "actual";
+    if (choices.paper === "cardstock") heldReason = heldReason ?? "This printer is not set up to choose cardstock, so nothing was printed. Choose plain paper.";
   }
   // The caller can force a hold with its own plain-language reason (the IPP gateway does this for anything the
   // print dialog asked for that the website pipeline cannot honour). It wins over the printer's own reason.
@@ -365,21 +349,6 @@ export async function createPrintJob(
     workingBytes = subsetBytes;
   }
 
-  // "Actual size" (More options): pages that are not Letter are placed at 100% on a Letter sheet. Nothing is built when
-  // every page is Letter already. Never for a booklet (imposition sizes its own pages) or a held job.
-  if (scaling === "actual" && !booklet && !held) {
-    try {
-      const placed = await placeAtActualSize(workingBytes);
-      if (placed) {
-        workingBytes = placed;
-        subsetBytes = placed;
-      }
-    } catch (err) {
-      logger.error("actual size placement failed", { organizationId, printerProfileId, error: err instanceof Error ? err.message : String(err) });
-      return fail("This PDF couldn't be set to actual size. Choose Fit to page under More options, or re-export it (Print → Save as PDF).", "subset_failed");
-    }
-  }
-
   let derivedBytes: Uint8Array | null = subsetBytes ?? sanitized;
   let effectivePageCount = sourcePages;
   let blankPagesAdded = 0;
@@ -448,29 +417,18 @@ export async function createPrintJob(
 
   // The user code stamp (docs/superpowers/specs/2026-10-20-printio-setup-design.md, Phase 3). Applied LAST, to the
   // final file that will print (after page range, padding and booklet imposition), and the same for website and IPP
-  // jobs. Where it goes (owner's decision 2026-12-08, stampPlacement): on the BACK of every sheet - a single-sided job
-  // gets a stamp-only page after each page and is SENT double-sided long edge (print_jobs.duplex keeps the member's
-  // choice; finishing.stampBackPages tells the Agent route to send duplex and count those pages); a double-sided job
-  // gets it on every even page (plus a stamp-only last page for an odd count). Booklets keep page 1 of the imposed
-  // file. Paper that cannot go double-sided gets no stamp; a single-sided job whose staple/punch is not proven
-  // double-sided (or a printer that cannot duplex) keeps the old page-1 stamp. Copies are made by the printer from
-  // this one file, so every copy carries it. Charged sides, sheets and quota are computed from the member's choice
-  // below, never from the stamp-only pages. A held job prints nothing yet and is stamped when it is released (that
-  // re-runs this pipeline). The stored original is never stamped. If stamping fails the job still goes through
-  // unstamped: losing a print is worse than losing a label.
+  // jobs. Where it goes (owner, docs/PLAN-2026-12-08.md round 5): on the BACK of every sheet. Double-sided: every
+  // back side; single-sided: a stamp-only back after every page and the printer duplexes (recorded as
+  // finishing.stampBackPages, so the member's own choice in `duplex`, the sheet count and "print again" stay
+  // one-sided). Booklets keep the cover-sheet stamp; a single-sided job the printer cannot turn double-sided (no
+  // duplex, or a finishing combination not proven double-sided) keeps the page-1 stamp; cardstock gets none (it is not
+  // duplexed). Copies are made by the printer from this one file, so every copy carries it. A held job prints nothing
+  // yet and is stamped when it is released (that re-runs this pipeline). The stored original is never stamped. If
+  // stamping fails the job still goes through unstamped: losing a print is worse than losing a label.
   const stamp = normalizeStampSettings(settings as Record<string, unknown> | null);
-  const printerCanDuplex = !!(printerProfile.declared_capabilities as { duplex?: boolean } | null)?.duplex;
-  const placement = stampPlacement({
-    duplex,
-    booklet,
-    mediaType: paperType,
-    canTurnDoubleSided:
-      printerCanDuplex &&
-      isDuplexFinishingProven({ staple: stapleStyle === "dual-left" ? "dual-left" : staple ? (staplePosition ?? "top-left") : null, punch }),
-  });
   let stampBackPages = 0;
-  let stampBackSides: "single" | "double" | null = null;
-  if (stamp.enabled && !held && placement !== "none") {
+  let stampBacksMode: "single" | "duplex" | null = null;
+  if (stamp.enabled && !held && paperType !== "cardstock") {
     try {
       const profile = (memberRow as { user_code?: string | null; profiles?: { display_name?: string | null; email?: string | null } | null } | null) ?? null;
       // The member's PERSISTENT, org-unique code: the stored one, or (first stamp ever) a freshly generated one that is
@@ -483,15 +441,29 @@ export async function createPrintJob(
         email: profile?.profiles?.email ?? null,
         stored: profile?.user_code ?? null,
       });
-      const text = buildStampText({ code, show: stamp.show, now: new Date() });
-      if (placement === "back" && !booklet) {
-        const sides = duplex ? "double" : "single";
-        const stamped = await stampBacks(derivedBytes ?? sourceBytes, { text, strength: stamp.strength, sides });
-        derivedBytes = stamped.bytes;
-        stampBackPages = stamped.pagesAdded;
-        stampBackSides = sides;
+      const stampOpts = { text: buildStampText({ code, show: stamp.show, now: new Date() }), strength: stamp.strength };
+      const mode = booklet
+        ? null
+        : duplex
+          ? "duplex"
+          : canTurnDoubleSided({
+              raw: printerProfile.output_mode === "raw",
+              capabilities: printerProfile.declared_capabilities as { duplex?: boolean } | null,
+              copies,
+              colorMode,
+              staple: stapleStyle === "dual-left" ? "dual-left" : staple ? (staplePosition ?? "top-left") : null,
+              punch,
+            })
+            ? "single"
+            : null;
+      if (mode) {
+        const r = await stampBacks(derivedBytes ?? sourceBytes, { ...stampOpts, mode });
+        derivedBytes = r.bytes;
+        stampBackPages = r.pagesAdded;
+        // "single" with nothing added means nothing was stamped (empty text): the file is unchanged.
+        stampBacksMode = mode === "single" && r.pagesAdded === 0 ? null : mode;
       } else {
-        derivedBytes = await stampFirstPage(derivedBytes ?? sourceBytes, { text, strength: stamp.strength });
+        derivedBytes = await stampFirstPage(derivedBytes ?? sourceBytes, stampOpts);
       }
     } catch (err) {
       logger.error("user code stamp failed; printing without it", {
@@ -508,7 +480,7 @@ export async function createPrintJob(
   // nothing is stored as derived, no quota is reserved, and releasing it re-runs this same check.
   // A picture copy has no text by design, so the check would always call it changed: it is skipped for those.
   if (!held && derivedBytes && !pictureCopy) {
-    const fidelity = await checkTextFidelity({ original: originalBytes, derived: derivedBytes, sourcePages: plan.subsetPages ?? null, booklet, stampBacks: stampBackSides });
+    const fidelity = await checkTextFidelity({ original: originalBytes, derived: derivedBytes, sourcePages: plan.subsetPages ?? null, booklet, stampBacks: stampBacksMode });
     if (fidelity.status === "changed") {
       logger.error("derived PDF text differs from the upload; job held", { organizationId, printerProfileId, page: fidelity.page, booklet, pageRange: pageRangeText });
       heldReason = TEXT_CHANGED_MESSAGE;
@@ -721,15 +693,10 @@ export async function createPrintJob(
       ...(stapleStyle ? { stapleStyle } : {}),
       ...(booklet ? { bookletFit, ...(bookletSheet === "tabloid" ? { bookletSheet } : {}) } : {}),
       ...(duplexEdge ? { duplexEdge } : {}),
-      // Absent = plain, so a plain job's stored finishing is exactly what it was before these keys existed. mediaType is
-      // the field to read (the name stamp does); paperType stays for cardstock so older readers keep working.
-      ...(paperType ? { mediaType: paperType } : {}),
-      ...(paperType === "cardstock" ? { paperType } : {}),
-      ...(inputTray ? { inputTray } : {}),
-      ...(outputTray ? { outputTray } : {}),
-      ...(scaling ? { scaling } : {}),
-      // Pages carrying only the name stamp that were added to the derived file (stampBacks). > 0 on a single-sided job
-      // means "send it double-sided long edge"; the Agent route also counts them as printed sides. Never charged.
+      // Absent = plain, so a plain job's stored finishing is exactly what it was before this key existed.
+      ...(paperType ? { paperType } : {}),
+      // Stamp-only back pages added to the derived file (stampBacks). > 0 on a one-sided job means the printer must
+      // duplex it (download-url sends duplex then); the member's choice stays in `duplex`.
       ...(stampBackPages > 0 ? { stampBackPages } : {}),
     },
     // Per-job choices (migrations 0028 + 0030). staple_position is non-null exactly for a stapled raw job; a
@@ -807,3 +774,28 @@ export async function createPrintJob(
   return { ok: true, jobId, jobNumber: inserted?.job_number ?? "", status: jobStatus, heldReason, policyReasons };
 }
 
+
+/**
+ * Can a one-sided job be printed double-sided so every sheet's back carries the stamp? Only when the printer declares
+ * duplex and, on the raw port, the same finishing is proven double-sided (two staples left is not, see
+ * PROVEN_FINISHING_COMBOS); otherwise the stamp stays on page 1 rather than risk a wrong print.
+ */
+export function canTurnDoubleSided(o: {
+  raw: boolean;
+  capabilities: { duplex?: boolean } | null;
+  copies: number;
+  colorMode: "bw" | "color";
+  staple: "top-left" | "top-right" | "dual-left" | null;
+  punch: boolean;
+}): boolean {
+  if (!o.capabilities?.duplex) return false;
+  if (!o.raw) return true;
+  return buildPjlSettings({
+    copies: o.copies,
+    colorMode: o.colorMode,
+    duplex: true,
+    jobName: "stamp check",
+    ...(o.staple ? { staple: o.staple } : {}),
+    punch: o.punch,
+  }).ok;
+}

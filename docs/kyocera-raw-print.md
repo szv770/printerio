@@ -322,24 +322,3 @@ that copy is the derived file that prints, the upload stays as the stored origin
 `PDF_UPLOADED` event says `printedAsPictures`. The upload form tells the person when a picked file will be printed as a picture copy. Over 30 pages, or if drawing
 fails, the job is held with a plain message that includes a note to copy to whatever made the PDF. `PRINTIO_ALLOW_TYPE3_FONTS=1` on the website turns all of this off.
 **Not tested on the printer**: the automatic copy (the hand-made copy is what printed). Check one real Type 3 upload prints. A later phase moves the drawing to the school server.
-
-## Advanced options: one-sheet tests (added 2026-12-08, all UNPROVEN)
-
-The print page's "More options" (paper type, paper tray, where the pages come out, size on the page) and the second,
-colour printer add PJL lines that have never been tried on a real Kyocera. Each is sent only when chosen, so a job without
-them is byte-identical to before (tested in `packages/shared/src/pjl.test.ts`). Needs agent **0.2.3**: the website refuses
-labels, transparency, a chosen tray, or any job on a colour printer for an older agent. Run each test with ONE sheet, a
-labelled one-page PDF, and write down what came out (and any panel prompt; a "continue" prompt is acceptable).
-
-| # | Printer | What to pick on the print page | Expected extra PJL lines | Pass if |
-|---|---------|-------------------------------|--------------------------|---------|
-| 1 | Main | More options > "Labels" button (bypass tray, labels, actual size, single-sided). Label sheet in the bypass, printed side DOWN | `MEDIATYPE=LABELS`, `MEDIASOURCE=BYPASS` | one label sheet from the bypass, right way round, not scaled |
-| 2 | Main | More options > Paper type "Cardstock / thick" (tray goes to the bypass by itself). Cardstock in the bypass | `MEDIATYPE=CARDSTOCK`, `MEDIASOURCE=BYPASS` | one card sheet from the bypass (an earlier bare `MEDIATYPE=CARDSTOCK` job never came out) |
-| 3 | Main | More options > "Where the pages come out" = "Left side tray (face up)", nothing else | `OUTBIN=KLEFTTRAYFACEUP` | the sheet lands in the left tray, face up |
-| 4 | Shluchim | Colour, single-sided, colourful page | `RENDERMODE=COLOR`, `KCOLORMODE=COLOR` | colour on paper; the Shluchim counter goes up by 1 |
-| 5 | Shluchim | Black and white, same colourful page | `RENDERMODE=GRAYSCALE`, `KCOLORMODE=MONO` | grey only; the colour counter does NOT go up |
-
-Notes: the printer's INFO VARIABLES list has no MEDIASOURCE variable, so test 1/2 may show the line is ignored and the tray
-is picked from PAPER + MEDIATYPE (the bypass is believed set to labels / the card type). If test 1 or 2 waits with no
-prompt, cancel on the panel and note it. Colour lines are sent only for a printer whose queue declares colour; the main
-printer never gets them. The website moves "Actual size" pages onto Letter itself (pdf-lib), so no PJL is involved there.

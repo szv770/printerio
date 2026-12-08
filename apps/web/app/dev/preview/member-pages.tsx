@@ -56,7 +56,7 @@ export function PrintPreview({ shell, variant }: { shell?: string; variant?: str
   return (
     <Framed shell={shell} path="/print">
       <main className="mx-auto max-w-2xl px-4 py-6 sm:py-10">
-        <PageHeader title="Print a document" description="Choose a file, check the basics, press Print." />
+        <PageHeader title="Print a document" description="Choose a PDF, check the basics, press Print." />
         <PrintForm printerProfiles={printers} maxUploadBytes={25 * 1024 * 1024} />
       </main>
     </Framed>

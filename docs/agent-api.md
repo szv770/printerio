@@ -257,20 +257,6 @@ Used by the library worker's nightly week-ahead fetch of the daily study text (`
 - `GET /api/agents/library/daily-missing?from=YYYY-MM-DD&days=N`. `from` must be a real date within 2 days of today (UTC) and `days` a whole number from 1 to 8, else `400 invalid_date` / `400 invalid_days`. `200 { "missing": ["2026-11-16", ...] }`: the dates from `from` (N days) that have NO row at all in `library_daily_texts`, in order. One saved study is enough to count a day as present. Read only.
 - `POST /api/agents/library/daily`. Body `{ "date": "2026-11-16", "day": <ShiurDay> }` where `day` is exactly what `parseShiurPage` returns (`{ date, studies: [{ study, portion, sections: [{ heading, blocks: [{ kind: "verse"|"rashi"|"note", num?, he, en, leadHe?, leadEn? }] }] }] }`; study one of `chumash tanya hayomyom rambam3 rambam1`, each at most once; portion 1 to 300 characters; string and list sizes capped; unknown fields are dropped). `date` must be a real date within 10 days of today (`400 invalid_date`), equal to `day.date` (`400 date_mismatch`); the day's JSON may not exceed 1.5 MB (`413 too_large`; the request body is capped at 1.6 MB); anything else wrong is `400 invalid_day` or `400 invalid_json`. Each study is INSERTED only where `(study, study_date)` does not exist yet (`ON CONFLICT DO NOTHING`: first writer wins, nothing already saved is ever changed); `added_by` is null. `200 { "ok": true, "inserted": 5, "existing": 0 }`.
 
-### File conversions (Word / Excel / PowerPoint -> PDF; any active agent, its own school only)
-Used by the agent's convert worker (`apps/agent/src/convert-worker.ts`, migration 0059). The website (SYSTEM) never opens an Office
-file; the agent (printio-svc) converts it with LibreOffice. Normal bearer credential; a conversion of another school is `404`. No
-request or answer carries a file name or an address. Not rate limited (the member's side is).
-- `POST /api/agents/conversions/claim` -> `200 { "conversionId": "<uuid>", "ext": "docx" }` (the oldest `queued` conversion of the
-  agent's school younger than 60 s, now `claimed` by it for 180 s) or `204` (nothing waiting).
-- `GET /api/agents/conversions/:id/source` -> the member's file as `application/octet-stream`. Lease holder only (`403 no_lease`,
-  `409 wrong_state`).
-- `POST /api/agents/conversions/:id/complete`, body `application/pdf` (at most 100 MB, must start with `%PDF-`, else `413 too_large`
-  / `400 invalid_body`) -> stored at `gateway-intake/<member>/<id>.pdf`, the row `done`, the member's file deleted; `200 { "ok": true }`.
-  `409 wrong_state` if the website already gave the conversion up.
-- `POST /api/agents/conversions/:id/fail`, body `{ "code": "not_installed"|"timeout"|"failed"|"not_office"|"too_large" }` -> the
-  row `failed` with that code (the website words the message), the member's file deleted; `200 { "ok": true }`.
-
 ## Error format
 
 Every error response: `{ "error": { "code": string, "message": string } }` with an

@@ -165,13 +165,8 @@ describe("submitPrintJobAction with a staged (direct-uploaded) file", () => {
 describe("submitPrintJobAction and 'Remember my last print choices'", () => {
   type Row = { user_id: string; remember_last: boolean; last_choices: unknown };
   /** One table, filters applied like the database would: update() only touches rows matching every eq(). */
-  function prefsTable(rows: Row[], fail?: "throw" | "error", printerRestricted = false) {
+  function prefsTable(rows: Row[], fail?: "throw" | "error") {
     (supabase as Record<string, unknown>).from = (table: string) => {
-      if (table === "printer_profiles") {
-        // The submitted printer's restricted flag (migration 0058): a restricted printer is never remembered.
-        const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: { printers: { restricted: printerRestricted } }, error: null }) };
-        return q;
-      }
       expect(table).toBe("user_print_preferences");
       if (fail === "throw") throw new Error("boom");
       return {
@@ -198,18 +193,7 @@ describe("submitPrintJobAction and 'Remember my last print choices'", () => {
   });
   const ok = { ok: true, jobId: "job-9", jobNumber: "JOB-1", status: "approved", heldReason: null, policyReasons: [] };
 
-  it("never stores a restricted printer (the paid Shluchim office printer) or its colour choice", async () => {
-    const row: Row = { user_id: "u1", remember_last: true, last_choices: null };
-    prefsTable([row], undefined, true);
-    createPrintJob.mockResolvedValue(ok);
-    await expect(submitPrintJobAction({}, form({ sides: "one", staple: "none", copies: "2", colorMode: "color", paperSize: "letter", booklet: "none" }))).rejects.toMatchObject({ to: "/jobs/job-9" });
-    expect(row.last_choices).toMatchObject({ copies: 2 });
-    expect(row.last_choices).not.toHaveProperty("profileId");
-    expect(row.last_choices).not.toHaveProperty("colorMode");
-  });
-
   it("stores the submitted choices when the setting is on", async () => {
-
     const row: Row = { user_id: "u1", remember_last: true, last_choices: null };
     prefsTable([row]);
     createPrintJob.mockResolvedValue(ok);

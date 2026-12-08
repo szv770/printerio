@@ -1,67 +1,40 @@
--- Printio: per-printer access ("restricted" printers such as the Shluchim office colour printer, paid by that office).
--- Additive and re-runnable. Nothing existing changes for an UNRESTRICTED printer (the default for every row).
+-- Printio: who may print to a printer (docs/PLAN-2026-12-08.md, "Shluchim printer access" + round 5).
+-- Additive and re-runnable. Until a printer is switched to 'restricted' nothing changes for anyone.
 --
---   printers.restricted   false (default): every member of the school may use the printer, exactly as before.
---                         true: only the members listed in printer_access may print to it. Org admins still SEE it (to
---                         manage it) but are not allowed to print to it unless they are listed too.
---   printer_access        one row per (printer, member). role 'member' = may print; role 'manager' = may print AND add or
---                         remove members ('member' rows only) of THAT printer, with no other admin rights. Managers are
---                         chosen by an org admin.
+--   printers.access_mode     'everyone' (default, today's behaviour) | 'restricted': only org admins and the people on
+--                            printer_members (members and managers) may print to it.
+--   printers.visible_to_all  restricted printers only. false (default): everyone else does not even see it.
+--                            true: everyone in the organization sees it (greyed out, "ask a printer manager") but cannot print.
+--   printer_members          the allowed list. is_manager = may edit this printer's list (nothing else, no other admin rights).
 --
--- Enforcement layers: (1) RLS below hides a restricted printer (and through the printers join, its profiles) from members
--- who may not use it; (2) the job pipeline (apps/web/lib/jobs/create-print-job.ts, website and print dialog) checks
--- printer_access again with the service role before any work and refuses the job. Never trust the client.
---
--- Room for later (NOT built): one-time print passes a manager can send ("N jobs, expires"). They fit as a separate table
--- printer_access_passes (printer_id, organization_id, code_hash, jobs_left, expires_at, created_by) checked in the same
--- place as printer_access; nothing here needs to change for it.
---
--- Grants (CLAUDE.md, Supabase Data API change): explicit, never anon; RLS stays the row-access layer.
--- Settings for the advanced print options (paper type, trays, scaling, colour) need no column: they live in
--- print_jobs.finishing (jsonb), like paperType / duplexEdge before them.
+-- Writes to printer_members go through server actions with the service role after the app checks "org admin, or a manager
+-- of this printer" (lib/printers/access.ts); signed-in members get read access only (their own row, or the whole list of a
+-- printer they manage / when they are an org admin). Nothing for anon. Printing is enforced server-side in createPrintJob.
 
-alter table public.printers add column if not exists restricted boolean not null default false;
+alter table public.printers
+  add column if not exists access_mode text not null default 'everyone',
+  add column if not exists visible_to_all boolean not null default false;
 
-create table if not exists public.printer_access (
+do $$ begin
+  alter table public.printers add constraint printers_access_mode_check check (access_mode in ('everyone', 'restricted'));
+exception when duplicate_object then null; end $$;
+
+create table if not exists public.printer_members (
   printer_id uuid not null references public.printers (id) on delete cascade,
-  organization_id uuid not null references public.organizations (id) on delete cascade,
   user_id uuid not null references public.profiles (id) on delete cascade,
-  role text not null default 'member' check (role in ('member', 'manager')),
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  is_manager boolean not null default false,
   added_by uuid references public.profiles (id) on delete set null,
   created_at timestamptz not null default now(),
   primary key (printer_id, user_id)
 );
-create index if not exists printer_access_user_idx on public.printer_access (user_id);
-create index if not exists printer_access_org_idx on public.printer_access (organization_id);
-create index if not exists printer_access_added_by_idx on public.printer_access (added_by);
 
--- Helpers (security definer: policies on printer_access must not query printer_access through its own RLS).
-create or replace function private.printer_org(target_printer uuid)
-returns uuid
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select organization_id from public.printers where id = target_printer
-$$;
+create index if not exists printer_members_user_idx on public.printer_members (user_id);
+create index if not exists printer_members_org_idx on public.printer_members (organization_id);
 
-create or replace function private.has_printer_access(target_printer uuid)
-returns boolean
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select exists (
-    select 1
-    from public.printer_access a
-    join public.organization_members m on m.user_id = a.user_id and m.organization_id = a.organization_id and m.status = 'active'
-    where a.printer_id = target_printer
-      and a.user_id = auth.uid()
-  )
-$$;
+alter table public.printer_members enable row level security;
 
+-- Is the calling user a manager of this printer? (security definer: avoids a policy that queries its own table.)
 create or replace function private.is_printer_manager(target_printer uuid)
 returns boolean
 language sql
@@ -70,80 +43,45 @@ security definer
 set search_path = ''
 as $$
   select exists (
-    select 1
-    from public.printer_access a
-    join public.organization_members m on m.user_id = a.user_id and m.organization_id = a.organization_id and m.status = 'active'
-    where a.printer_id = target_printer
-      and a.user_id = auth.uid()
-      and a.role = 'manager'
+    select 1 from public.printer_members pm
+    join public.organization_members m on m.organization_id = pm.organization_id and m.user_id = pm.user_id and m.status = 'active'
+    where pm.printer_id = target_printer and pm.user_id = auth.uid() and pm.is_manager
   )
 $$;
 
-create or replace function private.is_active_member(target_org uuid, target_user uuid)
+-- Is the calling user on this printer's list (member or manager)?
+create or replace function private.is_on_printer_list(target_printer uuid)
 returns boolean
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select exists (
-    select 1 from public.organization_members m
-    where m.organization_id = target_org and m.user_id = target_user and m.status = 'active'
-  )
+  select exists (select 1 from public.printer_members pm where pm.printer_id = target_printer and pm.user_id = auth.uid())
 $$;
 
-revoke all on function private.printer_org(uuid) from public, anon;
-revoke all on function private.has_printer_access(uuid) from public, anon;
-revoke all on function private.is_printer_manager(uuid) from public, anon;
-revoke all on function private.is_active_member(uuid, uuid) from public, anon;
-grant execute on function private.printer_org(uuid) to authenticated, service_role;
-grant execute on function private.has_printer_access(uuid) to authenticated, service_role;
-grant execute on function private.is_printer_manager(uuid) to authenticated, service_role;
-grant execute on function private.is_active_member(uuid, uuid) to authenticated, service_role;
 
--- printers: a restricted printer is visible only to its listed members (and managers) and to org admins.
+drop policy if exists "members read printer lists they may see" on public.printer_members;
+create policy "members read printer lists they may see"
+  on public.printer_members for select
+  to authenticated
+  using (
+    organization_id in (select private.user_org_ids())
+    and (user_id = (select auth.uid()) or private.is_org_admin(organization_id) or private.is_printer_manager(printer_id))
+  );
+
+grant select, insert, update, delete on public.printer_members to authenticated, service_role;
+-- Signed-in members only read; every change goes through the service role after the app's check.
+revoke insert, update, delete, truncate, references, trigger on public.printer_members from authenticated;
+revoke all on public.printer_members from anon;
+
+-- A restricted, not-visible printer is hidden from everyone but admins and its list (its profiles disappear with it,
+-- because every member query joins printers).
 drop policy if exists "members can view their org's printers" on public.printers;
 create policy "members can view their org's printers"
   on public.printers for select
   to authenticated
   using (
     organization_id in (select private.user_org_ids())
-    and (not restricted or private.is_org_admin(organization_id) or private.has_printer_access(id))
+    and (access_mode = 'everyone' or visible_to_all or private.is_org_admin(organization_id) or private.is_on_printer_list(id))
   );
-
--- printer_access
-alter table public.printer_access enable row level security;
-
-drop policy if exists "members see their own printer access" on public.printer_access;
-create policy "members see their own printer access"
-  on public.printer_access for select
-  to authenticated
-  using (user_id = (select auth.uid()) or private.is_org_admin(organization_id) or private.is_printer_manager(printer_id));
-
--- Admins add anyone (member or manager); a printer's manager adds plain members to that printer only. The member must
--- be an active member of the printer's own school.
-drop policy if exists "admins and printer managers add printer access" on public.printer_access;
-create policy "admins and printer managers add printer access"
-  on public.printer_access for insert
-  to authenticated
-  with check (
-    organization_id = private.printer_org(printer_id)
-    and private.is_active_member(organization_id, user_id)
-    and (private.is_org_admin(organization_id) or (private.is_printer_manager(printer_id) and role = 'member'))
-  );
-
-drop policy if exists "admins change printer access" on public.printer_access;
-create policy "admins change printer access"
-  on public.printer_access for update
-  to authenticated
-  using (private.is_org_admin(organization_id))
-  with check (private.is_org_admin(organization_id) and organization_id = private.printer_org(printer_id));
-
-drop policy if exists "admins and printer managers remove printer access" on public.printer_access;
-create policy "admins and printer managers remove printer access"
-  on public.printer_access for delete
-  to authenticated
-  using (private.is_org_admin(organization_id) or (private.is_printer_manager(printer_id) and role = 'member'));
-
-revoke all on public.printer_access from anon;
-grant select, insert, update, delete on public.printer_access to authenticated, service_role;

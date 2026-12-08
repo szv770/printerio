@@ -48,13 +48,10 @@ const FUNCTIONS: Record<string, { secdef: boolean; exposed: "service_role" | "pr
   },
   "public.prune_rate_limit_buckets(p_older_than interval)": { secdef: true, exposed: "service_role", why: "Cleanup job (0037)." },
   "private.user_org_ids()": { secdef: true, exposed: "private-schema", why: "RLS helper: the caller's active schools." },
-  "private.printer_org(target_printer uuid)": { secdef: true, exposed: "private-schema", why: "RLS helper (0058): a printer's school, for printer_access checks." },
-  "private.has_printer_access(target_printer uuid)": { secdef: true, exposed: "private-schema", why: "RLS helper (0058): is the CALLER listed for this printer." },
-  "private.is_printer_manager(target_printer uuid)": { secdef: true, exposed: "private-schema", why: "RLS helper (0058): is the CALLER a manager of this printer." },
-  "private.is_active_member(target_org uuid, target_user uuid)": {
-    secdef: true, exposed: "private-schema", takesIdFromArguments: "target_org, target_user", why: "RLS helper (0058): is that user an active member of that school (used in a with check; reveals only a yes/no)." },
   "private.is_org_admin(target_org uuid)": { secdef: true, exposed: "private-schema", why: "RLS helper (checks the CALLER, via auth.uid())." },
   "private.is_org_approver(target_org uuid)": { secdef: true, exposed: "private-schema", why: "RLS helper (checks the CALLER)." },
+  "private.is_printer_manager(target_printer uuid)": { secdef: true, exposed: "private-schema", why: "RLS helper (0058): is the CALLER a manager of this printer." },
+  "private.is_on_printer_list(target_printer uuid)": { secdef: true, exposed: "private-schema", why: "RLS helper (0058): is the CALLER on this printer's allowed list." },
   "private.org_admin_org_ids()": { secdef: true, exposed: "private-schema", why: "RLS helper." },
   "private.is_super_admin()": { secdef: true, exposed: "private-schema", why: "RLS helper." },
   "private.handle_new_auth_user()": { secdef: true, exposed: "private-schema", why: "Trigger: creates the profile row for a new login." },
@@ -263,7 +260,6 @@ const COLUMN_SECRETS: Record<string, { readable: boolean; why: string; gap?: { s
   "organization_invitations.code": { readable: true, why: "The join code an admin hands out. The table is admin-only (RLS), so members cannot read it." },
   "organization_members.user_code": { readable: true, why: "Short member code printed on job stamps (not a secret)." },
   "printers.status_code": { readable: true, why: "Printer status code from SNMP (not a secret)." },
-  "file_conversions.error_code": { readable: false, why: "Why an Office-file conversion failed (not_installed, timeout, ...): not a secret, but the table is service-role only (0058), so nobody signed in reads it." },
 };
 
 describe("secret-looking columns", () => {

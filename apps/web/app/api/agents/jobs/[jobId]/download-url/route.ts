@@ -3,14 +3,13 @@ import { authenticateAgentRequest } from "@/lib/agent-auth";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { PRINT_JOBS_BUCKET } from "@/lib/storage";
 import { rawTargetFromProfile } from "@/lib/printers/raw-target";
-import { readJobAdvancedOptions } from "@/lib/jobs/job-options";
-import { ADVANCED_OPTIONS_MIN_AGENT_VERSION, CARDSTOCK_MIN_AGENT_VERSION, compareAgentVersions, expectedRawPages, FINISHING_MIN_AGENT_VERSION, type ResolvedPrintRequest } from "@printio/shared";
+import { CARDSTOCK_MIN_AGENT_VERSION, compareAgentVersions, expectedRawPages, FINISHING_MIN_AGENT_VERSION, type ResolvedPrintRequest } from "@printio/shared";
 
 const SIGNED_URL_TTL_SECONDS = 300;
 
 const JOB_COLUMNS =
   "id, organization_id, created_by, status, lease_owner_agent_id, lease_expires_at, printer_profile_id, derived_file_path, original_file_path, original_file_name, finishing, source_pdf_pages, booklet_padding_added, booklet_binding_side, staple_position, copies, color_mode, duplex, paper_size";
-const PROFILE_COLUMNS = "id, windows_queue_name, output_mode, raw_host, raw_port, raw_staple_position, booklet_binding_side, declared_capabilities";
+const PROFILE_COLUMNS = "id, windows_queue_name, output_mode, raw_host, raw_port, raw_staple_position, booklet_binding_side";
 
 /**
  * See docs/agent-api.md. Requires an active lease held by this agent.
@@ -59,19 +58,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ jobI
     }
   }
 
-  // Labels / transparency, a chosen tray, or a colour printer's colour lines: an older Agent would ignore them and print
-  // on the wrong paper, from the wrong tray or in the wrong colour. Refuse rather than print something else.
-  const advanced = readJobAdvancedOptions(job.finishing);
-  const colorPrinter = (profile.declared_capabilities as { color?: boolean } | null)?.color === true;
-  const needsAdvanced =
-    advanced.mediaType === "labels" || advanced.mediaType === "transparency" || !!advanced.inputTray || !!advanced.outputTray || colorPrinter;
-  if (needsAdvanced && profile.output_mode === "raw") {
-    const state = compareAgentVersions(agent.reported?.version, ADVANCED_OPTIONS_MIN_AGENT_VERSION);
-    if (state === "unknown" || state === "outdated") {
-      return apiError(409, "agent_outdated", "This job needs a paper type, tray or colour setting that this print server's software is too old to send. Update the Printio agent, then try again.");
-    }
-  }
-
   const path = job.derived_file_path ?? job.original_file_path;
   const { data: signed, error: signError } = await supabase.storage
     .from(PRINT_JOBS_BUCKET)
@@ -95,19 +81,16 @@ export async function GET(request: Request, { params }: { params: Promise<{ jobI
     });
   }
 
-  const finishing = job.finishing as { staple: boolean; booklet: boolean; punch: boolean; stampBackPages?: number };
-  // Pages carrying only the name stamp that createPrintJob added to the derived file (lib/pdf/stamp.ts stampBacks).
-  // On a single-sided job they are the backs of its sheets, so the job is SENT double-sided (long edge).
-  const stampBackPages =
-    !finishing.booklet && job.derived_file_path && Number.isInteger(finishing.stampBackPages) && (finishing.stampBackPages as number) > 0
-      ? (finishing.stampBackPages as number)
-      : 0;
+  const finishing = job.finishing as { staple: boolean; booklet: boolean; punch: boolean };
 
   // For a booklet job, `derived_file_path` is the fully-IMPOSED PDF
   // (apps/web/lib/pdf/imposition.ts) - N/2 landscape sheet-sides, not the N
   // padded portrait pages that went into imposition. For a non-booklet job,
-  // `derived_file_path` (when present) is the padded page count plus any stamp-only backs.
+  // `derived_file_path` (when present) is still just the padded page count.
   const paddedPageCount = job.source_pdf_pages + job.booklet_padding_added;
+  // Stamp-only back pages (create-print-job stampBacks): in the derived file, and a one-sided job then prints duplexed.
+  const rawStampBackPages = (job.finishing as { stampBackPages?: unknown } | null)?.stampBackPages;
+  const stampBackPages = job.derived_file_path && !finishing.booklet && typeof rawStampBackPages === "number" && Number.isInteger(rawStampBackPages) && rawStampBackPages > 0 ? rawStampBackPages : 0;
   const pageCount = job.derived_file_path
     ? finishing.booklet
       ? paddedPageCount / 2
@@ -136,12 +119,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ jobI
     duplexEdge: (job.finishing as { duplexEdge?: string } | null)?.duplexEdge === "short" ? "short" : null,
     // An 11x17 booklet is stored with paper_size "tabloid": tell the printer to use 11x17 sheets (otherwise it shrinks onto letter).
     paper: job.paper_size === "tabloid" ? "ledger" : null,
-    mediaType: advanced.mediaType,
-    inputTray: advanced.inputTray,
-    outputTray: advanced.outputTray,
-    // Only a printer that declares colour gets colour lines (both colour and B&W jobs); every other printer gets none.
-    colorOutput: colorPrinter ? (job.color_mode === "color" ? "color" : "mono") : null,
-
+    mediaType: (job.finishing as { paperType?: string } | null)?.paperType === "cardstock" ? "cardstock" : null,
   });
 
   const printRequest: ResolvedPrintRequest = {
@@ -152,12 +130,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ jobI
     pageCount,
     copies: job.copies,
     colorMode: job.color_mode as "bw" | "color",
-    // A single-sided job with stamp-only backs goes out double-sided long edge (it has no duplexEdge, so long).
     duplex: job.duplex || stampBackPages > 0,
     paperSize: job.paper_size,
     finishing,
-    // PAGE messages the printer should report (they count printed sides, stamp-only backs included; printer feedback on a raw port); older Agents ignore it.
-    expectedPages: expectedRawPages({ sourcePages: job.source_pdf_pages, bookletPaddingAdded: job.booklet_padding_added, copies: job.copies, booklet: !!finishing.booklet, stampBackPages }),
+    // PAGE messages the printer should report (they count printed sides; printer feedback on a raw port); older Agents ignore it.
+    expectedPages: expectedRawPages({ sourcePages: job.source_pdf_pages + stampBackPages, bookletPaddingAdded: job.booklet_padding_added, copies: job.copies, booklet: !!finishing.booklet }),
     // Printio has already imposed and independently scaled a booklet job's
     // pages to the exact target sheet size - request the driver print it at
     // 100%, never fit/shrink (which would re-scale an already-correct page

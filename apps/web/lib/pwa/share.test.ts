@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { buildShareRedirect, checkSharedFile, isValidShareId, shareNotice } from "./share";
-import { fileKind, PRINTABLE_ACCEPT } from "@/lib/convert/file-kind";
 
 const MB = 1024 * 1024;
 const LIMIT = 50 * MB;
@@ -13,23 +12,10 @@ describe("checkSharedFile", () => {
     expect(checkSharedFile({ name: "Quiz.PDF", size: 1000, type: "" }, LIMIT)).toEqual({ ok: true });
     expect(checkSharedFile({ name: "quiz.pdf", size: 1000, type: "application/octet-stream" }, LIMIT)).toEqual({ ok: true });
   });
-  it("accepts pictures, text and Office files, by type or by name", () => {
-    expect(checkSharedFile({ name: "photo.jpg", size: 1000, type: "image/jpeg" }, LIMIT)).toEqual({ ok: true });
-    expect(checkSharedFile({ name: "IMG_1.HEIC", size: 1000, type: "" }, LIMIT)).toEqual({ ok: true });
-    expect(checkSharedFile({ name: "notes.docx", size: 1000, type: "" }, LIMIT)).toEqual({ ok: true });
-    expect(checkSharedFile({ name: "x", size: 1000, type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, LIMIT)).toEqual({ ok: true });
-    expect(checkSharedFile({ name: "pdf", size: 1000, type: "text/plain" }, LIMIT)).toEqual({ ok: true });
-  });
-  it("rejects anything else", () => {
-    expect(checkSharedFile({ name: "clip.mov", size: 1000, type: "video/quicktime" }, LIMIT)).toEqual({ ok: false, reason: "notpdf" });
-    expect(checkSharedFile({ name: "song.mp3", size: 1000, type: "" }, LIMIT)).toEqual({ ok: false, reason: "notpdf" });
-  });
-  it("agrees with the print form on every kind it can print", () => {
-    for (const accept of PRINTABLE_ACCEPT) {
-      const f = accept.startsWith(".") ? { name: `a${accept}`, type: "" } : { name: "a", type: accept };
-      expect(checkSharedFile({ ...f, size: 1 }, LIMIT)).toEqual({ ok: true });
-      expect(fileKind(f)).not.toBeNull();
-    }
+  it("rejects anything that is neither a PDF type nor a .pdf name", () => {
+    expect(checkSharedFile({ name: "photo.jpg", size: 1000, type: "image/jpeg" }, LIMIT)).toEqual({ ok: false, reason: "notpdf" });
+    expect(checkSharedFile({ name: "notes.docx", size: 1000, type: "" }, LIMIT)).toEqual({ ok: false, reason: "notpdf" });
+    expect(checkSharedFile({ name: "pdf", size: 1000, type: "text/plain" }, LIMIT)).toEqual({ ok: false, reason: "notpdf" });
   });
   it("rejects an empty file", () => {
     expect(checkSharedFile({ name: "a.pdf", size: 0, type: "application/pdf" }, LIMIT)).toEqual({ ok: false, reason: "empty" });
@@ -69,10 +55,10 @@ describe("isValidShareId", () => {
 describe("shareNotice", () => {
   it("explains each problem in plain words", () => {
     expect(shareNotice("toolarge", 50 * MB)).toBe("That file is too big to share into Printio (limit 50 MB). Choose it on this page instead.");
-    expect(shareNotice("notpdf", LIMIT)).toMatch(/^Printio prints PDFs, pictures/);
+    expect(shareNotice("notpdf", LIMIT)).toBe("Printio only prints PDFs. Open it and choose Print > Save as PDF first.");
     expect(shareNotice("notready", LIMIT)).toBe("Open Printio once, then share again.");
     expect(shareNotice("empty", LIMIT)).toMatch(/empty/i);
-    expect(shareNotice("many", LIMIT)).toMatch(/one file at a time/i);
+    expect(shareNotice("many", LIMIT)).toMatch(/one PDF/i);
   });
   it("returns null for unknown codes", () => {
     expect(shareNotice("whatever", LIMIT)).toBeNull();

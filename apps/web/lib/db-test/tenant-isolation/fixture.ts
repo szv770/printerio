@@ -220,9 +220,9 @@ async function seed(db: Db) {
     ]) {
       await q(`insert into printers (id, organization_id, name) values ($1,$2,$3)`, [pid, I.org, name]);
     }
-    // Everyone is listed on the spare printer (0058 printer_access), so a leak has something to leak.
+    // Everyone is on the main printer's list (0058), so a leak of another person's or school's row has something to leak.
     for (const k of ["admin", "approver", "member"] as RoleKey[]) {
-      await q(`insert into printer_access (printer_id, organization_id, user_id) values ($1,$2,$3)`, [I.sparePrinter, I.org, I.users[k]]);
+      await q(`insert into printer_members (printer_id, user_id, organization_id) values ($1,$2,$3)`, [I.printer, I.users[k], I.org]);
     }
     await q(`insert into printer_profiles (id, printer_id, agent_id, key, label, windows_queue_name) values ($1,$2,$3,'main','Main','Queue')`, [I.profile, I.printer, I.agent]);
     await q(`insert into printer_profiles (id, printer_id, agent_id, key, label, windows_queue_name) values ($1,$2,$3,'spare','Spare','Queue2')`, [
@@ -274,8 +274,6 @@ async function seed(db: Db) {
     // A library page request from this school (a school's members read their own), and its print server registered as a library fetcher (nobody signed in can read that table).
     await q(`insert into server_jobs (kind, organization_id, requested_by, params, dedupe_key) values ('library_fetch',$1,$2,'{"kind":"likkutei","volume":1}',$3)`, [I.org, I.users.member, `seed-${s}`]);
     await q(`insert into library_fetchers (agent_id) values ($1)`, [I.agent]);
-    // An Office file waiting for this school's print agent to convert it (service role only).
-    await q(`insert into file_conversions (organization_id, requested_by, ext, source_path, source_bytes) values ($1,$2,'docx','gateway-intake/seed/a.docx',10)`, [I.org, I.users.member]);
   }
   // A signed-in user with no school, and a platform-level audit row (organization_id null: only a super_admin may read it).
   await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'nobody@nowhere.test', now())`, [NOMEMBER]);

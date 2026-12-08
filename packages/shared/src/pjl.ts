@@ -28,20 +28,6 @@ export const PROVEN_FINISHING_COMBOS: FinishingCombo[] = [
   { duplex: true, staple: "dual-left", punch: false, proven: false, proof: "2026-11-01 labelled print P3 did NOT work: double-sided long edge with STAPLEOPTION=TWO gave ONE top-left staple, not two on the left. Held." },
 ];
 
-/**
- * May a job with this staple/punch be sent double-sided LONG edge without picking an unproven finishing combination?
- * No finishing and the single corner staples (top-left / top-right / bottom-left, mapped on duplex long-edge prints,
- * see buildPjlSettings) are proven; two staples or a punch must be in PROVEN_FINISHING_COMBOS with duplex. Used to
- * decide whether a single-sided job may be turned double-sided for the name stamp on the back.
- */
-export function isDuplexFinishingProven(input: { staple?: StaplePosition | null; punch?: boolean }): boolean {
-  const staple = input.staple ?? "none";
-  const punch = !!input.punch;
-  if (staple !== "dual-left" && !punch) return true;
-  if (staple !== "none" && staple !== "top-left" && staple !== "dual-left") return false;
-  return PROVEN_FINISHING_COMBOS.some((c) => c.duplex && c.proven && c.staple === staple && c.punch === punch);
-}
-
 
 /**
  * UNPROVEN. The PJL line that asks for cardstock (so the printer picks the BYPASS tray, whose configured type is
@@ -52,65 +38,6 @@ export function isDuplexFinishingProven(input: { staple?: StaplePosition | null;
  * WAITS if it is empty). If the real test shows another value is needed, change only this constant.
  */
 export const MEDIATYPE_CARDSTOCK_UNPROVEN = "MEDIATYPE=CARDSTOCK";
-
-/**
- * Paper types other than plain. All of them come from the BYPASS (MP) tray, single-sided, with no staple, punch or
- * booklet (labels and transparencies cannot be duplexed or finished; the owner's rule applies the same to cardstock).
- */
-export type SpecialMediaType = "cardstock" | "labels" | "transparency";
-
-/**
- * UNPROVEN (2026-12-08). The MEDIATYPE value per paper type, from the values the printer itself lists (PJL INFO, see
- * docs/kyocera-raw-print.md "What the printer says it supports"). Nothing here has been seen working on paper yet: the
- * Kyocera ignored (or waited on) a bare MEDIATYPE=CARDSTOCK PDF job. Test each with one sheet (docs section
- * "Advanced options: one-sheet tests") and change only this table if another value is needed.
- */
-export const MEDIATYPE_PJL_UNPROVEN: Record<SpecialMediaType, string> = {
-  cardstock: MEDIATYPE_CARDSTOCK_UNPROVEN,
-  labels: "MEDIATYPE=LABELS",
-  transparency: "MEDIATYPE=TRANSPARENCY",
-};
-
-export type InputTray = "bypass" | "tray1" | "tray2" | "tray3" | "tray4";
-
-/**
- * UNPROVEN (2026-12-08). Asking for an input tray by name. The printer's INFO CONFIG names its trays BYPASS, TRAY1..TRAY4,
- * but its INFO VARIABLES list has NO MEDIASOURCE variable, so the printer may ignore this line and keep choosing the tray
- * from PAPER + MEDIATYPE (the docs' working theory). Sent only when the member picks a tray; "Automatic" sends nothing.
- */
-export const INPUT_TRAY_PJL_UNPROVEN: Record<InputTray, string> = {
-  bypass: "MEDIASOURCE=BYPASS",
-  tray1: "MEDIASOURCE=TRAY1",
-  tray2: "MEDIASOURCE=TRAY2",
-  tray3: "MEDIASOURCE=TRAY3",
-  tray4: "MEDIASOURCE=TRAY4",
-};
-
-export type OutputTray = "finisher" | "finisher-sub" | "separator" | "left";
-
-/**
- * Output trays offered to members: the sensible subset of the 16 OUTBIN values the printer lists (no mailbox bins KTRAYn,
- * no booklet tray). Only OPTIONFACEDOWN is proven as a tray (every stapled / punched job lands there); the others are
- * UNPROVEN. Staple, punch and booklet choose their own OUTBIN, so an output tray is only sent for a job without finishing.
- */
-export const OUTPUT_TRAY_PJL: Record<OutputTray, { line: string; proven: boolean }> = {
-  finisher: { line: "OUTBIN=OPTIONFACEDOWN", proven: true },
-  "finisher-sub": { line: "OUTBIN=KOPTIONSUBFACEDOWN", proven: false },
-  separator: { line: "OUTBIN=KJOBSEPARATOR2FACEDOWN", proven: false },
-  left: { line: "OUTBIN=KLEFTTRAYFACEUP", proven: false },
-};
-
-/**
- * UNPROVEN (2026-12-08). Colour / black-and-white for a COLOUR printer only (the Shluchim office printer). The Kyocera
- * driver capture sent KCOLORMODE=COLOR / MONO (docs "What the driver sends"); RENDERMODE=COLOR / GRAYSCALE is the
- * standard PJL name. Both lines are sent so whichever the printer's PDF reader honours applies (a printer ignores a
- * variable it does not know). Never sent for a printer that does not declare colour (the main printer), so its jobs
- * stay byte-identical.
- */
-export const COLOR_PJL_UNPROVEN: Record<"color" | "mono", string[]> = {
-  color: ["RENDERMODE=COLOR", "KCOLORMODE=COLOR"],
-  mono: ["RENDERMODE=GRAYSCALE", "KCOLORMODE=MONO"],
-};
 
 export interface RawPrintOptions {
   copies: number;
@@ -127,14 +54,8 @@ export interface RawPrintOptions {
   bindingSide?: "left" | "right";
   /** "ledger" = 11x17 sheets (an 11x17 booklet). Without it the printer uses its default paper (letter) and shrinks the pages. Proven by a real booklet print 2026-10-26: PAPER=LEDGER with the booklet settings. */
   paper?: "ledger";
-  /** Paper type (MEDIATYPE_PJL_UNPROVEN). Absent = plain: nothing about the paper type is sent (byte-identical to before). Letter only, single-sided, no staple / punch / booklet. */
-  mediaType?: SpecialMediaType;
-  /** Input tray (INPUT_TRAY_PJL_UNPROVEN). Absent = automatic: nothing sent. */
-  inputTray?: InputTray;
-  /** Output tray (OUTPUT_TRAY_PJL). Absent = automatic: nothing sent. Not with a staple, punch or booklet. */
-  outputTray?: OutputTray;
-  /** Colour printers only (COLOR_PJL_UNPROVEN). Absent = nothing sent (every non-colour printer). */
-  colorOutput?: "color" | "mono";
+  /** "cardstock" = ask for cardstock (the bypass tray); see MEDIATYPE_CARDSTOCK_UNPROVEN. Absent = plain: nothing about the paper type is sent (byte-identical to before). Letter only, never with a booklet. */
+  mediaType?: "cardstock";
   /** Printer feedback: state the printer's default reporting (@PJL USTATUS JOB=ON / DEVICE=ON; see pjl-ustatus.ts). Off by default: the bytes are then identical to before. */
   ustatus?: boolean;
 }
@@ -181,19 +102,10 @@ export function buildPjlSettings(o: RawPrintOptions): PjlSettingsResult {
   }
   const settings: string[] = [];
 
-  if (o.mediaType) {
-    if (!(o.mediaType in MEDIATYPE_PJL_UNPROVEN)) return { ok: false, reason: `unknown paper type: ${String(o.mediaType)}` };
-    if (o.booklet) return { ok: false, reason: `booklet together with ${o.mediaType} is not supported` };
-    if (o.paper === "ledger") return { ok: false, reason: `${o.mediaType} is only loaded in Letter size` };
-    if (o.duplex) return { ok: false, reason: `${o.mediaType} is printed single-sided only` };
-    if (o.staple || o.punch) return { ok: false, reason: `${o.mediaType} cannot be stapled or punched` };
+  if (o.mediaType === "cardstock") {
+    if (o.booklet) return { ok: false, reason: "booklet together with cardstock is not supported" };
+    if (o.paper === "ledger") return { ok: false, reason: "cardstock is only loaded in Letter size" };
   }
-  if (o.inputTray && !(o.inputTray in INPUT_TRAY_PJL_UNPROVEN)) return { ok: false, reason: `unknown input tray: ${String(o.inputTray)}` };
-  if (o.outputTray) {
-    if (!(o.outputTray in OUTPUT_TRAY_PJL)) return { ok: false, reason: `unknown output tray: ${String(o.outputTray)}` };
-    if (o.booklet || o.staple || o.punch) return { ok: false, reason: "an output tray cannot be chosen together with a staple, punch or booklet" };
-  }
-  if (o.colorOutput && o.colorOutput !== "color" && o.colorOutput !== "mono") return { ok: false, reason: "unknown colour setting" };
 
   if (o.booklet) {
     if (o.bindingSide !== "left" && o.bindingSide !== "right") {
@@ -239,11 +151,8 @@ export function buildPjlSettings(o: RawPrintOptions): PjlSettingsResult {
     }
   }
 
-  if (o.outputTray) settings.push(OUTPUT_TRAY_PJL[o.outputTray].line);
   if (o.paper === "ledger") settings.push("PAPER=LEDGER");
-  if (o.mediaType) settings.push(MEDIATYPE_PJL_UNPROVEN[o.mediaType]);
-  if (o.inputTray) settings.push(INPUT_TRAY_PJL_UNPROVEN[o.inputTray]);
-  if (o.colorOutput) settings.push(...COLOR_PJL_UNPROVEN[o.colorOutput]);
+  if (o.mediaType === "cardstock") settings.push(MEDIATYPE_CARDSTOCK_UNPROVEN);
   settings.push(`QTY=${o.copies}`);
   // KCOLORMODE=MONO is deliberately NOT sent: unverified on the printer, and the web form stores colour as
   // "bw" by default, which would turn staff prints grey. Add it back only after a labelled test proves it.

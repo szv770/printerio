@@ -10,36 +10,7 @@
  * source of truth) or that the printer does not offer comes back as a
  * `heldReason`, and the caller holds the job instead of printing something else.
  */
-import {
-  buildPjlSettings,
-  computeBookletPadding,
-  computePrintMath,
-  INPUT_TRAY_PJL_UNPROVEN,
-  MEDIATYPE_PJL_UNPROVEN,
-  OUTPUT_TRAY_PJL,
-  parsePageRange,
-  type InputTray,
-  type OutputTray,
-  type RawPrintOptions,
-  type SpecialMediaType,
-} from "@printio/shared";
-
-export type { InputTray, OutputTray, SpecialMediaType };
-
-/** Paper types other than plain (all from the bypass tray, single-sided, no finishing). Stored as print_jobs.finishing.mediaType. */
-export const SPECIAL_MEDIA_TYPES = Object.keys(MEDIATYPE_PJL_UNPROVEN) as SpecialMediaType[];
-export const INPUT_TRAYS = Object.keys(INPUT_TRAY_PJL_UNPROVEN) as InputTray[];
-export const OUTPUT_TRAYS = Object.keys(OUTPUT_TRAY_PJL) as OutputTray[];
-
-export function isSpecialMedia(v: unknown): v is SpecialMediaType {
-  return typeof v === "string" && (SPECIAL_MEDIA_TYPES as string[]).includes(v);
-}
-export function isInputTray(v: unknown): v is InputTray {
-  return typeof v === "string" && (INPUT_TRAYS as string[]).includes(v);
-}
-export function isOutputTray(v: unknown): v is OutputTray {
-  return typeof v === "string" && (OUTPUT_TRAYS as string[]).includes(v);
-}
+import { buildPjlSettings, computeBookletPadding, computePrintMath, parsePageRange, type RawPrintOptions } from "@printio/shared";
 
 export type SidesChoice = "one" | "two";
 /** "profile" is internal only (re-printing an old job that never stored a corner): use the printer's own default. */
@@ -59,16 +30,8 @@ export interface PrintChoices {
   punch?: boolean;
   /** Double-sided only: "short" flips on the short edge (like a notepad). Absent = the usual long edge. */
   flip?: "short";
-  /** Special paper from the bypass tray (stored as finishing.mediaType; cardstock also as the older finishing.paperType). Absent = plain paper. */
-  paper?: SpecialMediaType;
-  /** "More options": input tray. Absent = automatic (nothing sent). */
-  inputTray?: InputTray;
-  /** "More options": output tray. Absent = automatic (nothing sent). */
-  outputTray?: OutputTray;
-  /** "More options": "actual" = print at 100% (no shrinking or enlarging to the sheet). Absent = fit to page (today's behaviour). */
-  scaling?: "actual";
-  /** Colour printers only: "color" asks for colour. Absent = black and white. (Set by the job pipeline from the form's colorMode.) */
-  color?: "color";
+  /** "cardstock" = the bypass tray's paper (stored as finishing.paperType). Absent = plain paper from the normal trays. */
+  paper?: "cardstock";
   /** Raw text as typed ("1-5, 8"); empty = the whole document. Parsed with parsePageRange. */
   pageRange: string;
 }
@@ -79,8 +42,6 @@ export interface ChoiceCapabilities {
   booklet: boolean;
   /** Hole punch; absent = not offered. */
   punch?: boolean;
-  /** The printer prints colour (declared_capabilities.color). Only then is colour offered or sent. */
-  color?: boolean;
 }
 
 export const MAX_COPIES = 99;
@@ -111,18 +72,9 @@ export function parseChoices(get: (name: string) => FormDataEntryValue | null): 
   const n = parseInt(str("copies"), 10);
   const copies = Number.isFinite(n) && n >= 1 ? Math.min(n, MAX_COPIES) : 1;
   const flip = sides === "two" && booklet === "none" && str("flip") === "short" ? ({ flip: "short" } as const) : {};
-  // Only a known special paper means anything; absent, "plain" or junk is plain paper (older forms never sent it).
-  const paperRaw = str("paperType");
-  const paper = isSpecialMedia(paperRaw) ? { paper: paperRaw } : {};
-  const inRaw = str("inputTray");
-  const inputTray = isInputTray(inRaw) ? { inputTray: inRaw } : {};
-  const outRaw = str("outputTray");
-  const outputTray = isOutputTray(outRaw) ? { outputTray: outRaw } : {};
-  const scaling = str("scaling") === "actual" ? ({ scaling: "actual" } as const) : {};
-  return {
-    ok: true,
-    choices: { sides, staple, booklet, copies, ...punch, ...flip, ...paper, ...inputTray, ...outputTray, ...scaling, pageRange: str("pageRange").trim() },
-  };
+  // Only "cardstock" means anything; absent, "plain" or junk is plain paper (older forms never sent it).
+  const paper = str("paperType") === "cardstock" ? ({ paper: "cardstock" } as const) : {};
+  return { ok: true, choices: { sides, staple, booklet, copies, ...punch, ...flip, ...paper, pageRange: str("pageRange").trim() } };
 }
 
 export type PageSubsetPlan =
@@ -174,17 +126,14 @@ export interface MappedRawOptions {
   staplePosition: StaplePosition | null;
   /** print_jobs.booklet_binding_side: non-null exactly for booklet jobs. */
   bindingSide: BindingSide | null;
-  /** "color" only for a printer that declares colour AND a job that asked for it; every other raw job is black and white. */
-  colorMode: "bw" | "color";
+  /** Colour is not a visible choice on the upload page for raw printers (mono is unverified): the stored default. */
+  colorMode: "bw";
   paperSize: string;
   copies: number;
   /** "short" when the sheet flips on the short edge (double-sided, not a booklet); null = the usual long edge. */
   duplexEdge: "short" | null;
-  /** Special paper (stored as finishing.mediaType); null = plain. */
-  paperType: SpecialMediaType | null;
-  inputTray: InputTray | null;
-  outputTray: OutputTray | null;
-  scaling: "actual" | null;
+  /** "cardstock" when the job asks for the bypass tray's paper (stored as finishing.paperType); null = plain. */
+  paperType: "cardstock" | null;
   /** What the Agent will hand to buildPjlSettings, minus the job name. */
   pjl: Omit<RawPrintOptions, "jobName">;
   /** Plain-language reason the job must be held instead of printed, or null. */
@@ -207,12 +156,7 @@ export function mapRawChoices(c: PrintChoices, profile: RawProfileContext): Mapp
   const stapled = c.staple !== "none";
   const dual = c.staple === "dual-left";
   const punch = !!c.punch;
-  const paperType: SpecialMediaType | null = isSpecialMedia(c.paper) ? c.paper : null;
-  const inputTray: InputTray | null = isInputTray(c.inputTray) ? c.inputTray : null;
-  const outputTray: OutputTray | null = isOutputTray(c.outputTray) ? c.outputTray : null;
-  // Colour: only a printer that declares it. Its jobs always say which (colour or mono); any other printer gets nothing new.
-  const colorCapable = !!profile.capabilities.color;
-  const colorMode: "bw" | "color" = colorCapable && c.color === "color" ? "color" : "bw";
+  const paperType: "cardstock" | null = c.paper === "cardstock" ? "cardstock" : null;
   const staplePosition: StaplePosition | null =
     c.staple === "top-left" || c.staple === "top-right" ? c.staple : c.staple === "profile" ? profile.stapleDefault : null;
   const paperSize = profile.declaredPaperSizes.includes("letter") ? "letter" : (profile.declaredPaperSizes[0] ?? "letter");
@@ -227,22 +171,11 @@ export function mapRawChoices(c: PrintChoices, profile: RawProfileContext): Mapp
     booklet: isBooklet,
     ...(bindingSide ? { bindingSide } : {}),
     ...(paperType ? { mediaType: paperType } : {}),
-    ...(inputTray ? { inputTray } : {}),
-    ...(outputTray ? { outputTray } : {}),
-    ...(colorCapable ? { colorOutput: colorMode === "color" ? ("color" as const) : ("mono" as const) } : {}),
   };
 
   let heldReason: string | null = null;
-  const paperWord = paperType === "labels" ? "labels" : paperType === "transparency" ? "transparencies" : "cardstock";
-  const PaperWord = `${paperWord.charAt(0).toUpperCase()}${paperWord.slice(1)}`;
   if (isBooklet && paperType) {
-    heldReason = `A booklet cannot be printed on ${paperWord}, so nothing was printed. Choose either a booklet or ${paperWord}.`;
-  } else if (paperType && (duplex || stapled || punch)) {
-    heldReason = `${PaperWord} can only be printed single-sided with no staple or hole punch, so nothing was printed.`;
-  } else if (paperType && inputTray && inputTray !== "bypass") {
-    heldReason = `${PaperWord} go in the bypass (side) tray, so nothing was printed. Choose the bypass tray or Automatic.`;
-  } else if (outputTray && (stapled || punch || isBooklet)) {
-    heldReason = "Stapled, punched and booklet jobs go to the finisher tray by themselves, so an output tray cannot be chosen too. Nothing was printed.";
+    heldReason = "A booklet cannot be printed on cardstock, so nothing was printed. Choose either a booklet or cardstock.";
   } else if (isBooklet && stapled) {
     heldReason = "A booklet is stapled for you, so it cannot also be stapled in a corner. Choose either a booklet or a staple.";
   } else if (isBooklet && punch) {
@@ -276,11 +209,7 @@ export function mapRawChoices(c: PrintChoices, profile: RawProfileContext): Mapp
     bindingSide,
     duplexEdge,
     paperType,
-    inputTray,
-    outputTray,
-    scaling: c.scaling === "actual" && !isBooklet ? "actual" : null,
-    colorMode,
-
+    colorMode: "bw",
     paperSize,
     copies: c.copies,
     pjl,

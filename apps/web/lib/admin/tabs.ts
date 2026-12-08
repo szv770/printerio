@@ -25,7 +25,7 @@ export function printerTabs(active: PrinterTab, isOrgAdmin: boolean): TabItem[] 
 }
 
 export type RulesTab = "rules" | "quotas";
-export type ReportsTab = "usage" | "billing" | "audit";
+export type ReportsTab = "usage" | "audit";
 
 /** Print rules | Monthly limits. */
 export function rulesTabs(active: RulesTab): TabItem[] {
@@ -35,12 +35,9 @@ export function rulesTabs(active: RulesTab): TabItem[] {
   ];
 }
 
-/** Usage | Per printer | Activity log (the last two are for admins only, like the pages). */
+/** Usage | Activity log (the log is for admins only, like the page). */
 export function reportTabs(active: ReportsTab, isOrgAdmin: boolean): TabItem[] {
   const tabs: TabItem[] = [{ href: routes.adminReports, label: "Usage", active: active === "usage" }];
-  if (isOrgAdmin) {
-    tabs.push({ href: routes.adminPrinterBilling, label: "Per printer", active: active === "billing" });
-    tabs.push({ href: routes.adminAudit, label: "Activity log", active: active === "audit" });
-  }
+  if (isOrgAdmin) tabs.push({ href: routes.adminAudit, label: "Activity log", active: active === "audit" });
   return tabs;
 }

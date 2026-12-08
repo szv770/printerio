@@ -210,11 +210,9 @@ export class UstatusFeedback {
  * copies = PAGE 1..8). Plain job: copies x pages sent, duplex or not. Booklet: the PDF sent is the imposed one with two
  * logical pages per side, so ceil((pages + padding) / 2) x copies. (For an odd duplex page count the printer may or may
  * not count the blank back: the listener treats count >= expected as done and never requires it.)
- * `stampBackPages`: pages carrying only the name stamp that Printio added to a plain job's file (print_jobs.finishing
- * .stampBackPages); they are printed sides too.
  */
-export function expectedRawPages(input: { sourcePages: number; bookletPaddingAdded: number; copies: number; booklet: boolean; stampBackPages?: number }): number {
-  const sent = input.booklet ? Math.ceil((input.sourcePages + input.bookletPaddingAdded) / 2) : input.sourcePages + (input.stampBackPages ?? 0);
+export function expectedRawPages(input: { sourcePages: number; bookletPaddingAdded: number; copies: number; booklet: boolean }): number {
+  const sent = input.booklet ? Math.ceil((input.sourcePages + input.bookletPaddingAdded) / 2) : input.sourcePages;
   return sent * input.copies;
 }
 

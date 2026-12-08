@@ -2,19 +2,18 @@
 
 import { printerStatusLabel } from "@/lib/printers/status-label";
 import { useActionState, useEffect, useRef, useState, startTransition } from "react";
-import { AlertTriangle, BookOpen, FileText, FileUp, ListOrdered, Minus, Palette, Paperclip, Plus, Printer, SlidersHorizontal } from "lucide-react";
+import { AlertTriangle, BookOpen, FileText, FileUp, ListOrdered, Lock, Minus, Palette, Paperclip, Plus, Printer, SlidersHorizontal } from "lucide-react";
+import { PRINTER_NOT_ALLOWED_MESSAGE } from "@/lib/printers/access";
 import { parsePageRange } from "@printio/shared";
 import { bookletBlankPagesNote } from "@/lib/booklet-note";
 import { PagePicker } from "@/components/print/PagePicker";
-import { Button, Card, Collapsible, FieldError, FieldLabel, FormError, Input, Segmented, Select, Spinner, StatusDot, Switch } from "@/components/ui";
+import { Button, Card, Collapsible, FieldError, FieldLabel, FormError, Input, Segmented, Spinner, StatusDot, Switch } from "@/components/ui";
 import { hasType3Fonts, PICTURE_COPY_MAX_PAGES, TYPE3_CHOICE_TITLE, TYPE3_HELD_MESSAGE, TYPE3_PICTURE_COPY_HINT } from "@/lib/pdf/type3-fonts";
 import { formatFileSize, precheckPdfHeader, precheckSelectedFile, shouldPreviewInBrowser } from "@/lib/pdf/client-precheck";
 import { renderPdfPageToCanvas } from "@/lib/pdf/render-page";
-import { fileKind, PRINTABLE_ACCEPT, type FileKind } from "@/lib/convert/file-kind";
-import { DEFAULT_PICTURE_OPTIONS, type PictureFit, type PictureOptions } from "@/lib/convert/image-layout";
-import { convertingLabel, drawablePicture, officeFileToPdf, pictureFileToPdf, textFileToPdf, type ConvertResult } from "@/lib/convert/client";
 import { MAX_COPIES, buildSummary } from "@/lib/print-choices";
 import {
+  CARDSTOCK_WARNING,
   CLEAN_CHOICES,
   applyTap,
   fitToPrinter,
@@ -27,20 +26,14 @@ import {
   type SizeValue,
   type StapleValue,
   type PaperValue,
-  type InputTrayValue,
-  type OutputTrayValue,
-  type ScalingValue,
-  specialPaperWarning,
 } from "@/lib/print-choice-rules";
 import type { PrintAgainFormChoices } from "@/lib/jobs/print-again";
 import { CLEAN_START, resolveStartChoices, type RememberedChoices } from "@/lib/print-start-choices";
-import { chargeEstimateCents, formatDollars } from "@/lib/printers/access";
 import { liveSummaryLine, summarizeAdvanced, summarizeColor, summarizeFinishing, summarizePages } from "@/lib/print-form-summary";
 import dynamic from "next/dynamic";
 import { submitPrintJobAction, type SubmitJobState } from "./actions";
 import { previewBookletAction, type BookletPreviewState } from "./preview-action";
 import { createUploadSlotAction } from "./stage-upload-action";
-import { conversionStatusAction, createConvertUploadSlotAction, startConversionAction } from "./convert-actions";
 import { DIRECT_UPLOAD_THRESHOLD_BYTES, browserUpload, stageLargeFile } from "@/lib/pdf/direct-upload";
 import type { BookletPreviewData } from "./BookletPreview";
 
@@ -48,8 +41,6 @@ import type { BookletPreviewData } from "./BookletPreview";
 const BookletPreview = dynamic(() => import("./BookletPreview").then((m) => m.BookletPreview), { ssr: false });
 import { createFileSnapshotCache, wrapSubmitAction } from "@/lib/print-submit";
 
-/** The file picker accepts every printable kind; non-PDFs are made into a PDF in the browser or on the print server first. */
-const FILE_ACCEPT = PRINTABLE_ACCEPT.join(",");
 // A "use server" file may only export async functions, so this trivial seed
 // value for useActionState lives here instead of alongside the action.
 const initialSubmitJobState: SubmitJobState = {};
@@ -69,10 +60,6 @@ interface PrinterOption {
   /** What the printer itself reports (see lib/printers/status-label.ts); absent in older callers. */
   printerStatus?: string;
   printerDetail?: string | null;
-  /** Only some members may use it, and its pages are paid by someone else (the Shluchim office printer). Needs one extra tap. */
-  restricted?: boolean;
-  /** Per-side prices in cents and who pays, from printer_profiles.pricing. Null = no pricing: no amount is shown. */
-  pricing?: { bwPerSideCents?: number; colorPerSideCents?: number; chargedTo?: string } | null;
 }
 
 /** Ready, Offline, or the printer's own words when it needs someone (paper out, a jam). */
@@ -87,9 +74,8 @@ const LEGACY_STORAGE_KEY = "printio.print-choices.v1";
 const STAGED_REUSE_MS = 20 * 60 * 1000;
 const stagedNow = () => Date.now();
 /** The path of an earlier direct upload of this very file, while it is fresh enough that the weekly cleanup cannot have taken it. */
-function reusableStagedPath(entry: { file: File | null; path: string; at: number } | null, file: File): string | null {
-  // file null: the PDF of a converted Office file, already in Storage; it belongs to whatever the form holds until the next pick.
-  return entry && (entry.file === null || entry.file === file) && stagedNow() - entry.at < STAGED_REUSE_MS ? entry.path : null;
+function reusableStagedPath(entry: { file: File; path: string; at: number } | null, file: File): string | null {
+  return entry && entry.file === file && stagedNow() - entry.at < STAGED_REUSE_MS ? entry.path : null;
 }
 
 function clampCopies(n: number): number {
@@ -111,7 +97,10 @@ export function PrintForm({
   blockType3Fonts = true,
   again,
   remembered,
+  seeOnlyPrinters = [],
 }: {
+  /** Restricted printers this member may see but not use (greyed out, with who to ask). Never selectable. */
+  seeOnlyPrinters?: { id: string; label: string }[];
   /** "Print again": the earlier job's choices. Applied once after mount, over the remembered ones; every control stays changeable. */
   again?: PrintAgainFormChoices;
   /** Only present when the member switched on "Remember my last print choices" (validated on the server, never with a booklet). Without it every visit starts clean. */
@@ -150,22 +139,13 @@ export function PrintForm({
    *  re-sends it however long the member waits (the browser's handle on the disk file can go stale; lib/print-submit.ts). */
   const fileSnapshots = useRef(createFileSnapshotCache());
   /** A large file already uploaded straight to storage (see prepareLargeFile); reused by the answer to the blank-pages question and by Preview. */
-  const staged = useRef<{ file: File | null; path: string; at: number } | null>(null);
+  const staged = useRef<{ file: File; path: string; at: number } | null>(null);
   /** True while a large file is on its way to storage (before the print action itself runs). */
   const [uploading, setUploading] = useState(false);
   /** Bumped whenever a different file is picked, so the booklet prompt below cannot outlive the file it asked about. */
   const [fileVersion, setFileVersion] = useState(0);
   /** Bumped by every file-input change; an older, still-running onFileChange sees the mismatch and stops writing. */
   const fileRun = useRef(0);
-  /**
-   * A picked picture, text or Office file: it is converted to a PDF (lib/convert/) and the PDF replaces it in the file input,
-   * so everything below (preview, page count, Type 3 check, upload, print) sees an ordinary PDF. The original is kept here only
-   * to convert again when the picture options change (`picture` = what the browser can draw, e.g. the server's JPEG of a HEIC).
-   */
-  const original = useRef<{ file: File; kind: Exclude<FileKind, "pdf">; picture?: Blob } | null>(null);
-  const [sourceKind, setSourceKind] = useState<FileKind | null>(null);
-  const [converting, setConverting] = useState<string | null>(null);
-  const [pictureOptions, setPictureOptions] = useState<PictureOptions>(DEFAULT_PICTURE_OPTIONS);
   /** What the form looked like when the server last asked the padding question (null = not asked / cleared). */
   const [askedSignature, setAskedSignature] = useState<string | null>(null);
   /** The server response whose booklet prompt the member cancelled - that response's prompt stays hidden. */
@@ -182,8 +162,6 @@ export function PrintForm({
   /** Presentation only: whether the "Some pages" box is showing. The text in pageRange is still what is submitted. */
   const [pagesMode, setPagesMode] = useState<"all" | "range">("all");
   const [colorMode, setColorMode] = useState<"bw" | "color">("bw");
-  /** The restricted printer this member has confirmed using (one extra tap before Print). Cleared by switching printers. */
-  const [paidConfirmedFor, setPaidConfirmedFor] = useState<string | null>(null);
   /** Booklets only: "fill" crops the document's own blank margins so the content fills the page; "keep" scales the whole page. */
   const [bookletFit, setBookletFit] = useState<"fill" | "keep">("fill");
   /** Set when the page was opened from the booklet builder: the booklet preview then builds itself once the file is in. */
@@ -225,9 +203,6 @@ export function PrintForm({
             booklet: c.booklet === "profile" ? "left" : c.booklet,
             size: c.size,
             paper: c.paper,
-            inputTray: c.inputTray,
-            outputTray: c.outputTray,
-            scaling: c.scaling,
           },
           { raw: startRaw },
         ),
@@ -305,10 +280,6 @@ export function PrintForm({
     setEstimatedPages(null);
     setThumbnailReady(false);
     setPreviewSkipped(false);
-    setPickedBytes(null);
-    setConverting(null);
-    original.current = null;
-    setSourceKind(null);
     setFileError(reason);
   }
 
@@ -320,33 +291,7 @@ export function PrintForm({
     // this, the older run kept writing after the newer one had reset everything, which left the page count set
     // but no bytes - the plain "Pages to print" box instead of the tap grid (2026-11-29, Android Chrome).
     const run = ++fileRun.current;
-    resetForNewPdf();
-    original.current = null;
-    setSourceKind(null);
-    setConverting(null);
-    setFileName(file?.name ?? null);
-    setFileSizeLabel(file ? formatFileSize(file.size) : null);
-    if (!file) return;
-
-    // Advisory only - lib/pdf/preflight.ts re-runs all of this server-side on the real bytes and stays the only
-    // source of truth. The point is that an empty/oversized/unprintable file is knowable the instant it's picked.
-    const metaCheck = precheckSelectedFile(file, maxUploadBytes);
-    if (!metaCheck.ok) {
-      rejectSelectedFile(input, metaCheck.reason);
-      return;
-    }
-    const kind = fileKind(file) ?? "pdf";
-    setSourceKind(kind);
-    if (kind !== "pdf") {
-      original.current = { file, kind };
-      await convertOriginal(input, run, pictureOptions);
-      return;
-    }
-    await loadPdf(input, file, run);
-  }
-
-  /** Everything known about the previous PDF is dropped (a new pick, or a picture converted again with other options). */
-  function resetForNewPdf() {
+    const superseded = () => run !== fileRun.current;
     setFileVersion((v) => v + 1);
     fileSnapshots.current.clear();
     staged.current = null;
@@ -354,77 +299,20 @@ export function PrintForm({
     setPickedBytes(null);
     setFileError(null);
     setType3("none");
+    setFileName(file?.name ?? null);
+    setFileSizeLabel(file ? formatFileSize(file.size) : null);
     setThumbnailLoading(false);
     setThumbnailReady(false);
     setPreviewSkipped(false);
-  }
+    if (!file) return;
 
-  /** Converts the kept original to a PDF, puts the PDF in the file input in its place, then carries on as for a picked PDF. */
-  async function convertOriginal(input: HTMLInputElement, run: number, opts: PictureOptions) {
-    const source = original.current;
-    if (!source) return;
-    const superseded = () => run !== fileRun.current;
-    setConverting(convertingLabel(source.kind));
-    let result: ConvertResult;
-    if (source.kind === "image") {
-      if (!source.picture) {
-        const drawable = await drawablePicture(source.file);
-        if (superseded()) return;
-        if (!drawable.ok) {
-          setConverting(null);
-          rejectSelectedFile(input, drawable.reason);
-          return;
-        }
-        source.picture = drawable.picture;
-      }
-      result = await pictureFileToPdf(source.picture, source.file.name, opts);
-    } else if (source.kind === "text") {
-      result = await textFileToPdf(source.file);
-    } else {
-      result = await officeFileToPdf(
-        source.file,
-        { getSlot: createConvertUploadSlotAction, start: startConversionAction, status: conversionStatusAction },
-        () => !superseded(),
-      );
-    }
-    if (superseded()) return;
-    setConverting(null);
-    if (!result.ok) {
-      rejectSelectedFile(input, result.reason);
+    // Advisory only - lib/pdf/preflight.ts re-runs all of this server-side on the real bytes and stays the only
+    // source of truth. The point is that an empty/oversized/non-PDF file is knowable the instant it's picked.
+    const metaCheck = precheckSelectedFile(file, maxUploadBytes);
+    if (!metaCheck.ok) {
+      rejectSelectedFile(input, metaCheck.reason);
       return;
     }
-    try {
-      // Same swap the share and "print again" handoffs use; no change event fires, so this handler does not run again.
-      const transfer = new DataTransfer();
-      transfer.items.add(result.file);
-      input.files = transfer.files;
-    } catch {
-      rejectSelectedFile(input, "This browser could not prepare the file for printing. Save it as PDF and choose that instead.");
-      return;
-    }
-    const sizeCheck = precheckSelectedFile(result.file, maxUploadBytes);
-    if (!sizeCheck.ok) {
-      rejectSelectedFile(input, sizeCheck.reason);
-      return;
-    }
-    // An Office file's PDF is already in Storage (the print agent put it there): a large one is not uploaded again.
-    if (result.stagedPath) staged.current = { file: null, path: result.stagedPath, at: stagedNow() };
-    await loadPdf(input, result.file, run);
-  }
-
-  /** Picture options changed: the same picture is laid out again (no new pick, no server round trip). */
-  function changePictureOptions(next: PictureOptions) {
-    setPictureOptions(next);
-    const input = formRef.current?.querySelector<HTMLInputElement>('input[name="file"]');
-    if (!input || original.current?.kind !== "image") return;
-    const run = ++fileRun.current;
-    resetForNewPdf();
-    void convertOriginal(input, run, next);
-  }
-
-  /** The picked (or converted) PDF: page count, Type 3 check and thumbnail, all advisory. */
-  async function loadPdf(input: HTMLInputElement, file: File, run: number) {
-    const superseded = () => run !== fileRun.current;
 
     // Everything below reads the whole file into the tab and parses it twice (pdf-lib for the page count,
     // pdfjs-dist for the thumbnail). Over the threshold, skip all of it - the upload and the server's own
@@ -506,7 +394,7 @@ export function PrintForm({
   // The server can also ask (a file too large to check in the browser): then the same card shows for that file.
   const serverAsksPictureCopy = !!state.needsPictureCopy && submittedFileVersion === fileVersion;
   const type3Ask = type3 === "ask" || (serverAsksPictureCopy && type3 !== "agreed");
-  const canSubmit = hasPrinters && !rangeError && copiesValid && !fileError && !type3Ask && !converting;
+  const canSubmit = hasPrinters && !rangeError && copiesValid && !fileError && !type3Ask;
 
   /** "Choose another file" on the Type 3 card: clears the pick and opens the file picker again. */
   function chooseAnotherFile() {
@@ -524,9 +412,6 @@ export function PrintForm({
     setThumbnailLoading(false);
     setThumbnailReady(false);
     setPreviewSkipped(false);
-    original.current = null;
-    setSourceKind(null);
-    setConverting(null);
     if (input) {
       input.value = "";
       input.click();
@@ -550,8 +435,6 @@ export function PrintForm({
           ? "No printer is connected yet."
           : fileError
             ? fileError
-            : converting
-              ? "Wait until the file is ready, then press Print."
             : type3Ask
               ? TYPE3_CHOICE_TITLE
             : !copiesValid
@@ -606,11 +489,7 @@ export function PrintForm({
     const data = new FormData(form);
     const picked = data.get("file");
     if (!(picked instanceof File) || picked.size === 0) {
-      setPreview({ status: "error", error: "Choose a file first." });
-      return;
-    }
-    if (converting) {
-      setPreview({ status: "error", error: "Wait until the file is ready, then preview." });
+      setPreview({ status: "error", error: "Choose a PDF first." });
       return;
     }
     const signature = previewSignature;
@@ -661,22 +540,7 @@ export function PrintForm({
     setColorMode(CLEAN_START.colorMode);
   }
 
-  // Colour is offered only by a printer that declares it (the Shluchim office printer); every other printer is B&W.
-  const showColor = caps.color;
-  const effColor: "bw" | "color" = caps.color ? colorMode : "bw";
-  // A restricted printer is paid by someone else: show who pays and roughly how much, and ask for one extra tap.
-  const restricted = !!profile?.restricted;
-  const chargeCents = restricted ? chargeEstimateCents({ printedSides: summary?.printedSides ?? null, colorMode: effColor, pricing: profile?.pricing ?? null }) : null;
-  const chargedTo = profile?.pricing?.chargedTo?.trim() || null;
-  const needsPaidConfirm = restricted && paidConfirmedFor !== profile?.id;
-  const moreSummary = [
-    eff.paper !== "plain" ? (eff.paper === "transparency" ? "Transparencies" : eff.paper === "labels" ? "Labels" : "Cardstock") : null,
-    eff.inputTray && eff.inputTray !== "auto" ? INPUT_TRAY_LABELS[eff.inputTray] : null,
-    eff.outputTray && eff.outputTray !== "auto" ? OUTPUT_TRAY_LABELS[eff.outputTray] : null,
-    eff.scaling === "actual" ? "Actual size" : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const showColor = !isRaw;
   const showPunch = !isRaw && caps.punch;
   // A raw printer shows hole punch next to the staple choices; a Windows queue keeps it under Advanced.
   const showPunchFinishing = isRaw && caps.punch;
@@ -692,7 +556,6 @@ export function PrintForm({
     size: eff.size,
     paper: isRaw ? eff.paper : "plain",
   });
-  const paperNote = isRaw ? specialPaperWarning(eff.paper) : null;
   const barError = needsBookletConfirm ? null : (clientError ?? serverError);
 
   return (
@@ -768,10 +631,10 @@ export function PrintForm({
             id="file"
             type="file"
             name="file"
-            accept={FILE_ACCEPT}
+            accept="application/pdf"
             required
             onChange={onFileChange}
-            aria-label="Choose a file to print"
+            aria-label="Choose a PDF to print"
             aria-describedby={fileError ? "file-error" : undefined}
             aria-invalid={!!fileError || undefined}
             className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
@@ -783,7 +646,7 @@ export function PrintForm({
             data-tour="print-preview"
             hidden={!fileName}
           >
-            {(thumbnailLoading || !!converting) && <Spinner />}
+            {thumbnailLoading && <Spinner />}
             <canvas ref={canvasRef} className="max-h-full max-w-full" hidden={!thumbnailReady} />
             {!thumbnailLoading && !thumbnailReady && fileName && (
               <FileText className="h-6 w-6 text-[var(--color-faint)]" aria-hidden="true" />
@@ -792,16 +655,10 @@ export function PrintForm({
           {fileName ? (
             <div className="min-w-0 flex-1">
               <p className="truncate text-base font-semibold leading-6">{fileName}</p>
-              {!fileError && converting && (
-                <p role="status" className="text-sm text-[var(--color-muted)]">
-                  {converting}
-                </p>
-              )}
               {!fileError && estimatedPages !== null && (
                 <p className="text-sm text-[var(--color-muted)]">
                   {estimatedPages} {estimatedPages === 1 ? "page" : "pages"}
                   {fileSizeLabel ? ` · ${fileSizeLabel}` : ""}
-                  {sourceKind && sourceKind !== "pdf" ? " · made into a PDF" : ""}
                 </p>
               )}
               {!fileError && previewSkipped && (
@@ -818,10 +675,8 @@ export function PrintForm({
                 <FileUp className="h-7 w-7" aria-hidden="true" />
               </span>
               <div>
-                <p className="text-lg font-semibold leading-6">{fileError ? "Choose another file" : "Choose a file"}</p>
-                <p className="mt-0.5 text-sm text-[var(--color-muted)]">
-                  PDF, photo, text, Word, Excel or PowerPoint. Tap here, or drop a file. Up to {formatFileSize(maxUploadBytes)}.
-                </p>
+                <p className="text-lg font-semibold leading-6">{fileError ? "Choose another PDF" : "Choose a PDF"}</p>
+                <p className="mt-0.5 text-sm text-[var(--color-muted)]">Tap here, or drop a file. Up to {formatFileSize(maxUploadBytes)}.</p>
               </div>
             </>
           )}
@@ -862,27 +717,6 @@ export function PrintForm({
             <span>{fileError}</span>
           </p>
         )}
-        {sourceKind === "image" && !fileError && (
-          <div className="mt-3 flex flex-col gap-2 rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4" data-testid="picture-options">
-            <Segmented<PictureFit>
-              label="Picture"
-              value={pictureOptions.fit}
-              onChange={(v) => changePictureOptions({ ...pictureOptions, fit: v })}
-              options={[
-                { value: "fit", label: "Fit to page" },
-                { value: "fill", label: "Fill page (trims edges)" },
-                { value: "actual", label: "Actual size" },
-              ]}
-            />
-            <Switch
-              label="Margins"
-              description="A white border around the picture. The page turns sideways by itself for a wide picture."
-              checked={pictureOptions.margins}
-              onChange={(e) => changePictureOptions({ ...pictureOptions, margins: e.currentTarget.checked })}
-              disabled={!!converting}
-            />
-          </div>
-        )}
       </div>
 
       {/* 2. The basics: printer (only a choice when there is one), copies, sides. Everything else is one level down. */}
@@ -915,15 +749,10 @@ export function PrintForm({
             printerProfiles.map((p) => (
               <label
                 key={p.id}
-                data-restricted={p.restricted ? "true" : undefined}
                 className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border-2 p-3 text-sm transition-colors has-[:focus-visible]:shadow-[var(--ring)] ${
                   profile?.id === p.id
-                    ? p.restricted
-                      ? "border-violet-600 bg-violet-50 dark:bg-violet-950/40"
-                      : "border-[var(--color-primary)] bg-[var(--color-primary-soft)]/60"
-                    : p.restricted
-                      ? "border-violet-300 hover:border-violet-500"
-                      : "border-[var(--color-border)] hover:border-[var(--color-border-strong)]"
+                    ? "border-[var(--color-primary)] bg-[var(--color-primary-soft)]/60"
+                    : "border-[var(--color-border)] hover:border-[var(--color-border-strong)]"
                 }`}
               >
                 <input
@@ -935,26 +764,25 @@ export function PrintForm({
                   className="h-5 w-5 shrink-0 accent-[var(--color-primary)]"
                 />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="flex flex-wrap items-center gap-1.5 font-medium">
-                    {p.label}
-                    {p.declaredCapabilities.color && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-rose-500 via-amber-400 to-sky-500 px-2 py-0.5 text-[11px] font-semibold text-white">
-                        <Palette className="h-3 w-3" aria-hidden="true" />
-                        Colour
-                      </span>
-                    )}
-                  </span>
+                  <span className="font-medium">{p.label}</span>
                   {p.description && <span className="text-xs text-[var(--color-muted)]">{p.description}</span>}
                 </span>
                 <StatusDot tone={statusFor(p).tone}>{statusFor(p).label}</StatusDot>
               </label>
             ))}
-          {printerProfiles.length > 1 && restricted && (
-            <p role="status" data-testid="paid-printer-note" className="rounded-xl bg-violet-100 px-3 py-2 text-sm font-medium text-violet-900 dark:bg-violet-950/60 dark:text-violet-100">
-              {chargedTo ? `Charged to ${chargedTo}` : "Paid per page"}
-              {chargeCents !== null ? ` - about ${formatDollars(chargeCents)} for this job.` : "."}
-            </p>
-          )}
+          {seeOnlyPrinters.map((p) => (
+            <div
+              key={p.id}
+              aria-disabled="true"
+              className="flex min-h-14 items-center gap-3 rounded-xl border-2 border-dashed border-[var(--color-border)] p-3 text-sm text-[var(--color-muted)]"
+            >
+              <Lock className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="font-medium">{p.label}</span>
+                <span className="text-xs">{PRINTER_NOT_ALLOWED_MESSAGE}</span>
+              </span>
+            </div>
+          ))}
         </fieldset>
 
         <div>
@@ -1034,16 +862,30 @@ export function PrintForm({
             onChange={(v) => tap({ kind: "size", value: v })}
             options={[
               { value: "letter", label: "Letter" },
-              { value: "tabloid", label: "Big paper (11x17)" },
+              { value: "tabloid", label: "Tabloid (11x17)" },
             ]}
           />
         )}
 
-        {paperNote && (
-          <p role="status" className="flex items-start gap-1.5 rounded-xl bg-[var(--color-warning-soft)] px-3 py-2 text-sm text-[var(--color-warning-ink)]">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{paperNote}</span>
-          </p>
+        {isRaw && (
+          <div>
+            <Segmented<PaperValue>
+              name="paperType"
+              label="Paper type"
+              value={eff.paper}
+              onChange={(v) => tap({ kind: "paper", value: v })}
+              options={[
+                { value: "plain", label: "Plain" },
+                { value: "cardstock", label: "Cardstock" },
+              ]}
+            />
+            {eff.paper === "cardstock" && (
+              <p role="status" className="mt-2 flex items-start gap-1.5 rounded-xl bg-[var(--color-warning-soft)] px-3 py-2 text-sm text-[var(--color-warning-ink)]">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{CARDSTOCK_WARNING}</span>
+              </p>
+            )}
+          </div>
         )}
 
         {caps.booklet && caps.duplex && (
@@ -1118,7 +960,7 @@ export function PrintForm({
                     <BookOpen className="h-4 w-4" aria-hidden="true" />
                     Preview booklet
                   </Button>
-                  {!fileName && <p className="mt-1 text-xs text-[var(--color-muted)]">Choose a file to preview the booklet.</p>}
+                  {!fileName && <p className="mt-1 text-xs text-[var(--color-muted)]">Choose a PDF to preview the booklet.</p>}
                   {preview.status === "error" && preview.error && <FormError message={preview.error} />}
                   {preview.status === "ready" && preview.data && preview.signature === previewSignature && <BookletPreview data={preview.data} />}
                   {preview.status === "ready" && preview.signature !== previewSignature && (
@@ -1245,7 +1087,7 @@ export function PrintForm({
             id="print-paper"
             title="Color"
             icon={<Palette className="h-4 w-4" aria-hidden="true" />}
-            summary={summarizeColor({ colorMode: effColor })}
+            summary={summarizeColor({ colorMode: caps.color ? colorMode : "bw" })}
           >
             <div className="flex flex-col gap-5">
               <Segmented<"bw" | "color">
@@ -1262,64 +1104,14 @@ export function PrintForm({
           </Collapsible>
         )}
 
+        {(showPunch || remembered !== undefined) && (
         <Collapsible
           id="print-advanced"
-          title="More options"
+          title="Advanced"
           icon={<SlidersHorizontal className="h-4 w-4" aria-hidden="true" />}
-          summary={moreSummary || (showPunch ? summarizeAdvanced({ punchAvailable: showPunch, punch: effPunch }) : "Paper type, trays, size on the page")}
+          summary={summarizeAdvanced({ punchAvailable: showPunch, punch: effPunch })}
         >
-          <div className="flex flex-col gap-5">
-            {isRaw && (
-              <div>
-                <Button type="button" variant="secondary" size="sm" onClick={() => tap({ kind: "labelsPreset" })}>
-                  Labels (side tray, actual size, one side)
-                </Button>
-              </div>
-            )}
-            {isRaw && (
-              <Segmented<PaperValue>
-                name="paperType"
-                label="Paper type"
-                value={eff.paper}
-                onChange={(v) => tap({ kind: "paper", value: v })}
-                options={[
-                  { value: "plain", label: "Plain" },
-                  { value: "labels", label: "Labels" },
-                  { value: "cardstock", label: "Cardstock / thick" },
-                  { value: "transparency", label: "Transparency" },
-                ]}
-              />
-            )}
-            {isRaw && (
-              <ChoiceSelect<InputTrayValue>
-                id="inputTray"
-                name="inputTray"
-                label="Paper tray"
-                value={eff.inputTray ?? "auto"}
-                onChange={(v) => tap({ kind: "inputTray", value: v })}
-                options={INPUT_TRAY_LABELS}
-              />
-            )}
-            {isRaw && (
-              <ChoiceSelect<OutputTrayValue>
-                id="outputTray"
-                name="outputTray"
-                label="Where the pages come out"
-                value={eff.outputTray ?? "auto"}
-                onChange={(v) => tap({ kind: "outputTray", value: v })}
-                options={OUTPUT_TRAY_LABELS}
-              />
-            )}
-            <Segmented<ScalingValue>
-              name="scaling"
-              label="Size on the page"
-              value={eff.scaling ?? "fit"}
-              onChange={(v) => tap({ kind: "scaling", value: v })}
-              options={[
-                { value: "fit", label: "Fit to page" },
-                { value: "actual", label: "Actual size" },
-              ]}
-            />
+          <div className="flex flex-col gap-4">
             {showPunch && (
               <Switch name="punch" label="Hole punch" description="Punches holes along the left edge." checked={effPunch} onChange={(e) => tap({ kind: "punch", value: e.target.checked })} />
             )}
@@ -1333,6 +1125,7 @@ export function PrintForm({
             )}
           </div>
         </Collapsible>
+        )}
       </div>
 
       {/* 4. The action bar. On a phone it floats just above the tab bar (--sticky-bottom, set by the member shell);
@@ -1342,7 +1135,7 @@ export function PrintForm({
           {fileName || estimatedPages ? (
             <p className="min-w-0 text-sm font-medium leading-5 text-[var(--color-text)]">{liveLine}</p>
           ) : (
-            <p className="text-sm text-[var(--color-muted)]">Choose a file to get started.</p>
+            <p className="text-sm text-[var(--color-muted)]">Choose a PDF to get started.</p>
           )}
           {summary && (
             <p className="shrink-0 text-sm tabular-nums text-[var(--color-muted)]">
@@ -1371,19 +1164,7 @@ export function PrintForm({
         )}
         {needsBookletConfirm ? (
           <p className="mt-2 text-sm font-medium">Answer the question at the top of the page to continue.</p>
-        ) : needsPaidConfirm ? (
-          <Button
-            type="button"
-            size="lg"
-            variant="secondary"
-            data-testid="paid-printer-confirm"
-            onClick={() => setPaidConfirmedFor(profile?.id ?? null)}
-            className="mt-3 min-h-14 w-full border-2 border-violet-600 text-lg font-semibold text-violet-900 dark:text-violet-100"
-          >
-            {`Yes, use the ${profile?.label ?? "paid printer"}${chargedTo ? ` (charged to ${chargedTo})` : ""}`}
-          </Button>
         ) : (
-
           <Button
             type="submit"
             size="lg"
@@ -1403,53 +1184,6 @@ export function PrintForm({
         )}
       </div>
     </form>
-  );
-}
-
-/** Plain words for the trays ("More options"). Nothing is sent for Automatic. Tray choices are UNPROVEN on the printer. */
-const INPUT_TRAY_LABELS: Record<InputTrayValue, string> = {
-  auto: "Automatic",
-  bypass: "Bypass tray (side tray)",
-  tray1: "Tray 1",
-  tray2: "Tray 2",
-  tray3: "Tray 3",
-  tray4: "Tray 4",
-};
-const OUTPUT_TRAY_LABELS: Record<OutputTrayValue, string> = {
-  auto: "Automatic",
-  finisher: "Main tray (finisher)",
-  "finisher-sub": "Top tray (finisher)",
-  separator: "Inner tray",
-  left: "Left side tray (face up)",
-};
-
-/** A plain dropdown for the "More options" trays. The select carries the form value itself. */
-function ChoiceSelect<T extends string>({
-  id,
-  name,
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  id: string;
-  name: string;
-  label: string;
-  value: T;
-  onChange: (v: T) => void;
-  options: Record<T, string>;
-}) {
-  return (
-    <div>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Select id={id} name={name} value={value} onChange={(e) => onChange(e.target.value as T)}>
-        {(Object.keys(options) as T[]).map((k) => (
-          <option key={k} value={k}>
-            {options[k]}
-          </option>
-        ))}
-      </Select>
-    </div>
   );
 }
 

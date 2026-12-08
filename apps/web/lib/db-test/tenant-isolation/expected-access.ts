@@ -196,19 +196,6 @@ export const EXPECTED: Record<string, TableAccess> = {
             values ('https://drive.google.com/file/d/BBBBBBBBBBBBBBBBBBBBBBBB/view', '1', 's', 't', 1)`,
     }),
   },
-  file_conversions: {
-    why: "Office files a member asked to have converted to PDF by their school's print agent (0058). Service role only: the website's server actions read a row for the member who asked, and the agent claims and completes through agent-authenticated endpoints. Nobody signed in touches the table directly.",
-    school: ORG,
-    noAccess: true,
-    select: NOTHING,
-    insert: "none",
-    update: "none",
-    delete: "none",
-    makeInsert: ({ T }) => ({
-      sql: `insert into file_conversions (organization_id, requested_by, ext, source_path, source_bytes) values ($1, $2, 'docx', 'gateway-intake/x/y.docx', 10)`,
-      params: [T.org, T.users.member],
-    }),
-  },
   library_fetchers: {
     why: "The print servers the OWNER allowed to fill the shared library cache (0055). No access at all for anyone signed in: not even a school admin can read it, because a row here lets that server write what every school reads. A separate table (not a flag on agents) because school admins can update their own agents rows. Service role only; the owner registers a server by hand.",
     school: "(select a.organization_id from agents a where a.id = t.agent_id)",
@@ -378,23 +365,23 @@ export const EXPECTED: Record<string, TableAccess> = {
       params: [T.printer, T.agent],
     }),
   },
-  printer_access: {
-    why: "0058: who may use a RESTRICTED printer (role member) and who manages that list (role manager). A member sees only their own rows; admins see and manage all of their school's. A printer's managers may add/remove plain members of that printer (tested in printer-access.db.test.ts; the fixture has no managers).",
+  printer_members: {
+    why: "Who may print to a restricted printer (0058). A member reads only their own row; admins (and that printer's managers) read the list. Nobody signed in writes it: every change goes through a server action with the service role after the app's check.",
     school: ORG,
     owner: "t.user_id",
-    select: { admin: "all", approver: "own", member: "own" },
-    insert: "admin",
-    update: "admin",
-    delete: "admin",
-    // Aimed at T's school: list T's member on T's printer (replacing the seeded row so the key cannot clash).
-    makeInsert: ({ T }) => ({
-      sql: `insert into printer_access (printer_id, organization_id, user_id) values ($1, $2, $3)`,
-      params: [T.printer, T.org, T.users.member],
-      pre: [{ sql: `delete from printer_access where printer_id = $1 and user_id = $2`, params: [T.printer, T.users.member] }],
+    select: OWN_OR_ADMIN,
+    insert: "none",
+    update: "none",
+    delete: "none",
+    makeInsert: (c) => ({
+      sql: `insert into printer_members (printer_id, user_id, organization_id) values ($1, $2, $3)`,
+      params: [c.T.printer, who(c), c.T.org],
+      // The fixture puts everyone on the main printer's list: make room so only RLS (not the primary key) can say no.
+      pre: [{ sql: `delete from printer_members where printer_id = $1 and user_id = $2`, params: [c.T.printer, who(c)] }],
     }),
   },
   printers: {
-    why: "Printers. Members read their school's (a RESTRICTED one only when listed in printer_access, 0058); admins manage.",
+    why: "Printers. Members read their school's; admins manage.",
     school: ORG,
     select: ALL,
     insert: "admin",

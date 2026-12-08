@@ -15,7 +15,7 @@ describe("PrintForm: the quick controls (static markup, the clean start)", () =>
   const html = renderToStaticMarkup(<PrintForm printerProfiles={[raw]} maxUploadBytes={50 * 1024 * 1024} />);
 
   it("shows one-tap Sides, Page size, Paper type and Booklet on the main card, and starts clean", () => {
-    for (const label of ["Single-sided", "Double-sided", "Letter", "Big paper (11x17)", "Plain", "Cardstock", "Left binding", "Right binding"]) {
+    for (const label of ["Single-sided", "Double-sided", "Letter", "Tabloid (11x17)", "Plain", "Cardstock", "Left binding", "Right binding"]) {
       expect(html, label).toContain(label);
     }
     // The clean start: single-sided, Letter, plain, no booklet.
@@ -38,7 +38,7 @@ describe("PrintForm: the quick controls (static markup, the clean start)", () =>
   it("a printer that does not declare 11x17 shows no Tabloid choice, and a Windows queue shows no paper type", () => {
     const queue = { ...raw, isRaw: false, declaredPaperSizes: ["letter"] };
     const q = renderToStaticMarkup(<PrintForm printerProfiles={[queue]} maxUploadBytes={50 * 1024 * 1024} />);
-    expect(q).not.toContain("Big paper (11x17)");
+    expect(q).not.toContain("Tabloid (11x17)");
     expect(q).not.toContain("Cardstock");
     expect(q).toContain("Single-sided");
   });

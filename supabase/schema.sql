@@ -805,10 +805,7 @@ with check (private.is_org_admin(organization_id));
 alter table printers enable row level security;
 alter table printer_profiles enable row level security;
 
-create policy "members can view their org's printers"
-on printers for select
-to authenticated
-using (organization_id in (select private.user_org_ids()));
+-- Replaced by 0058 (restricted printers are hidden from members who are not on their list); see the end of this file.
 
 create policy "org_admins can manage printers"
 on printers for insert
@@ -3628,49 +3625,31 @@ comment on column agents.web_update_status is
   'INTERIM (delete with the Cloudflare move): the website rebuild status this Agent last read from its own PC, '
   '{state: building|done|failed, message, at}. Self-reported by the Agent, display only. Null until reported.';
 
--- 0058: per-printer access (restricted printers + printer_access members/managers). See the migration for the full notes.
-alter table public.printers add column if not exists restricted boolean not null default false;
+-- 0058: printer access (who may print to a printer; restricted printers, allowed list, printer managers). Full text in the migration.
+alter table public.printers
+  add column if not exists access_mode text not null default 'everyone',
+  add column if not exists visible_to_all boolean not null default false;
 
-create table if not exists public.printer_access (
+do $$ begin
+  alter table public.printers add constraint printers_access_mode_check check (access_mode in ('everyone', 'restricted'));
+exception when duplicate_object then null; end $$;
+
+create table if not exists public.printer_members (
   printer_id uuid not null references public.printers (id) on delete cascade,
-  organization_id uuid not null references public.organizations (id) on delete cascade,
   user_id uuid not null references public.profiles (id) on delete cascade,
-  role text not null default 'member' check (role in ('member', 'manager')),
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  is_manager boolean not null default false,
   added_by uuid references public.profiles (id) on delete set null,
   created_at timestamptz not null default now(),
   primary key (printer_id, user_id)
 );
-create index if not exists printer_access_user_idx on public.printer_access (user_id);
-create index if not exists printer_access_org_idx on public.printer_access (organization_id);
-create index if not exists printer_access_added_by_idx on public.printer_access (added_by);
 
--- Helpers (security definer: policies on printer_access must not query printer_access through its own RLS).
-create or replace function private.printer_org(target_printer uuid)
-returns uuid
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select organization_id from public.printers where id = target_printer
-$$;
+create index if not exists printer_members_user_idx on public.printer_members (user_id);
+create index if not exists printer_members_org_idx on public.printer_members (organization_id);
 
-create or replace function private.has_printer_access(target_printer uuid)
-returns boolean
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select exists (
-    select 1
-    from public.printer_access a
-    join public.organization_members m on m.user_id = a.user_id and m.organization_id = a.organization_id and m.status = 'active'
-    where a.printer_id = target_printer
-      and a.user_id = auth.uid()
-  )
-$$;
+alter table public.printer_members enable row level security;
 
+-- Is the calling user a manager of this printer? (security definer: avoids a policy that queries its own table.)
 create or replace function private.is_printer_manager(target_printer uuid)
 returns boolean
 language sql
@@ -3679,104 +3658,45 @@ security definer
 set search_path = ''
 as $$
   select exists (
-    select 1
-    from public.printer_access a
-    join public.organization_members m on m.user_id = a.user_id and m.organization_id = a.organization_id and m.status = 'active'
-    where a.printer_id = target_printer
-      and a.user_id = auth.uid()
-      and a.role = 'manager'
+    select 1 from public.printer_members pm
+    join public.organization_members m on m.organization_id = pm.organization_id and m.user_id = pm.user_id and m.status = 'active'
+    where pm.printer_id = target_printer and pm.user_id = auth.uid() and pm.is_manager
   )
 $$;
 
-create or replace function private.is_active_member(target_org uuid, target_user uuid)
+-- Is the calling user on this printer's list (member or manager)?
+create or replace function private.is_on_printer_list(target_printer uuid)
 returns boolean
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select exists (
-    select 1 from public.organization_members m
-    where m.organization_id = target_org and m.user_id = target_user and m.status = 'active'
-  )
+  select exists (select 1 from public.printer_members pm where pm.printer_id = target_printer and pm.user_id = auth.uid())
 $$;
 
-revoke all on function private.printer_org(uuid) from public, anon;
-revoke all on function private.has_printer_access(uuid) from public, anon;
-revoke all on function private.is_printer_manager(uuid) from public, anon;
-revoke all on function private.is_active_member(uuid, uuid) from public, anon;
-grant execute on function private.printer_org(uuid) to authenticated, service_role;
-grant execute on function private.has_printer_access(uuid) to authenticated, service_role;
-grant execute on function private.is_printer_manager(uuid) to authenticated, service_role;
-grant execute on function private.is_active_member(uuid, uuid) to authenticated, service_role;
 
--- printers: a restricted printer is visible only to its listed members (and managers) and to org admins.
+drop policy if exists "members read printer lists they may see" on public.printer_members;
+create policy "members read printer lists they may see"
+  on public.printer_members for select
+  to authenticated
+  using (
+    organization_id in (select private.user_org_ids())
+    and (user_id = (select auth.uid()) or private.is_org_admin(organization_id) or private.is_printer_manager(printer_id))
+  );
+
+grant select, insert, update, delete on public.printer_members to authenticated, service_role;
+-- Signed-in members only read; every change goes through the service role after the app's check.
+revoke insert, update, delete, truncate, references, trigger on public.printer_members from authenticated;
+revoke all on public.printer_members from anon;
+
+-- A restricted, not-visible printer is hidden from everyone but admins and its list (its profiles disappear with it,
+-- because every member query joins printers).
 drop policy if exists "members can view their org's printers" on public.printers;
 create policy "members can view their org's printers"
   on public.printers for select
   to authenticated
   using (
     organization_id in (select private.user_org_ids())
-    and (not restricted or private.is_org_admin(organization_id) or private.has_printer_access(id))
+    and (access_mode = 'everyone' or visible_to_all or private.is_org_admin(organization_id) or private.is_on_printer_list(id))
   );
-
--- printer_access
-alter table public.printer_access enable row level security;
-
-drop policy if exists "members see their own printer access" on public.printer_access;
-create policy "members see their own printer access"
-  on public.printer_access for select
-  to authenticated
-  using (user_id = (select auth.uid()) or private.is_org_admin(organization_id) or private.is_printer_manager(printer_id));
-
--- Admins add anyone (member or manager); a printer's manager adds plain members to that printer only. The member must
--- be an active member of the printer's own school.
-drop policy if exists "admins and printer managers add printer access" on public.printer_access;
-create policy "admins and printer managers add printer access"
-  on public.printer_access for insert
-  to authenticated
-  with check (
-    organization_id = private.printer_org(printer_id)
-    and private.is_active_member(organization_id, user_id)
-    and (private.is_org_admin(organization_id) or (private.is_printer_manager(printer_id) and role = 'member'))
-  );
-
-drop policy if exists "admins change printer access" on public.printer_access;
-create policy "admins change printer access"
-  on public.printer_access for update
-  to authenticated
-  using (private.is_org_admin(organization_id))
-  with check (private.is_org_admin(organization_id) and organization_id = private.printer_org(printer_id));
-
-drop policy if exists "admins and printer managers remove printer access" on public.printer_access;
-create policy "admins and printer managers remove printer access"
-  on public.printer_access for delete
-  to authenticated
-  using (private.is_org_admin(organization_id) or (private.is_printer_manager(printer_id) and role = 'member'));
-
-revoke all on public.printer_access from anon;
-grant select, insert, update, delete on public.printer_access to authenticated, service_role;
-
--- 0058: Office files converted to PDF by the school's own print agent (never by the website, which runs as SYSTEM). Service role only.
-create table file_conversions (
-  id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references organizations (id) on delete cascade,
-  requested_by uuid not null references profiles (id) on delete cascade,
-  ext text not null check (ext in ('docx', 'doc', 'xlsx', 'xls', 'pptx', 'ppt', 'odt', 'ods', 'odp', 'rtf')),
-  source_path text not null check (char_length(source_path) between 1 and 300),
-  source_bytes bigint not null check (source_bytes > 0),
-  status text not null default 'queued' check (status in ('queued', 'claimed', 'done', 'failed')),
-  claimed_by uuid references agents (id) on delete set null,
-  lease_until timestamptz,
-  result_path text check (result_path is null or char_length(result_path) <= 300),
-  error_code text check (error_code is null or error_code in ('not_installed', 'timeout', 'failed', 'not_office', 'expired', 'too_large')),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-create index file_conversions_claim_idx on file_conversions (organization_id, status, created_at);
-create index file_conversions_requested_by_idx on file_conversions (requested_by, created_at);
-create trigger file_conversions_set_updated_at before update on file_conversions for each row execute function private.set_updated_at();
-alter table file_conversions enable row level security; -- no policy on purpose: service role only
-revoke all on public.file_conversions from authenticated;
-revoke all on public.file_conversions from anon;
-grant select, insert, update, delete on public.file_conversions to service_role;

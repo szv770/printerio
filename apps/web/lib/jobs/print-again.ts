@@ -6,8 +6,7 @@
  * Access: only the person who sent the job, inside the organization it belongs to, may use it - the same rule as
  * reprintJobAction. The file's existence reuses jobFilePath from file-access.ts (purged, or no stored path = gone).
  */
-import type { BookletChoice, InputTray, OutputTray, PrintChoices, SidesChoice, SpecialMediaType, StapleChoice } from "@/lib/print-choices";
-import { readJobAdvancedOptions } from "@/lib/jobs/job-options";
+import type { BookletChoice, PrintChoices, SidesChoice, StapleChoice } from "@/lib/print-choices";
 import { liveSummaryLine } from "@/lib/print-form-summary";
 import { canViewJobFile, jobFilePath } from "@/lib/jobs/file-access";
 
@@ -88,7 +87,6 @@ export function pipelineSettingsFromJob(job: PrintAgainJob): {
   bookletSheet: "letter" | "tabloid";
 } {
   const f = readFinishing(job.finishing);
-  const adv = readJobAdvancedOptions(job.finishing);
   const staple: StapleChoice = !f.staple
     ? "none"
     : f.stapleStyle === "dual-left"
@@ -104,10 +102,7 @@ export function pipelineSettingsFromJob(job: PrintAgainJob): {
     copies: job.copies,
     ...(f.punch ? { punch: true } : {}),
     ...(f.duplexEdge === "short" && job.duplex && !f.booklet ? { flip: "short" as const } : {}),
-    ...(adv.mediaType && !f.booklet ? { paper: adv.mediaType } : {}),
-    ...(adv.inputTray ? { inputTray: adv.inputTray } : {}),
-    ...(adv.outputTray ? { outputTray: adv.outputTray } : {}),
-    ...(adv.scaling ? { scaling: adv.scaling } : {}),
+    ...(f.paperType === "cardstock" && !f.booklet ? { paper: "cardstock" as const } : {}),
     pageRange: job.page_range ?? "",
   };
   return {
@@ -125,11 +120,8 @@ export interface PrintAgainFormChoices {
   profileId: string | null;
   sides: SidesChoice;
   flip: "short" | null;
-  /** The earlier job's special paper; "plain" for every older job. */
-  paper: "plain" | SpecialMediaType;
-  inputTray?: InputTray | "auto";
-  outputTray?: OutputTray | "auto";
-  scaling?: "fit" | "actual";
+  /** "cardstock" when the earlier job asked for it; "plain" for every older job. */
+  paper: "plain" | "cardstock";
   staple: Exclude<StapleChoice, "profile">;
   booklet: Exclude<BookletChoice, "profile">;
   copies: number;
@@ -149,10 +141,7 @@ export function formChoicesFromJob(job: PrintAgainJob): PrintAgainFormChoices {
     profileId: job.printer_profile_id,
     sides: c.booklet !== "none" ? "two" : c.sides,
     flip: c.flip ?? null,
-    paper: c.paper ?? "plain",
-    inputTray: c.inputTray ?? "auto",
-    outputTray: c.outputTray ?? "auto",
-    scaling: c.scaling === "actual" ? "actual" : "fit",
+    paper: c.paper === "cardstock" ? "cardstock" : "plain",
     staple: c.staple === "profile" ? "top-left" : c.staple,
     booklet: c.booklet === "profile" ? "left" : c.booklet,
     copies: c.copies,
@@ -185,9 +174,7 @@ export function printAgainSummary(job: PrintAgainJob): string {
     parts.push("flips on the short edge");
   }
   if (c.pageRange.trim()) parts.push(`only pages ${c.pageRange.trim()}`);
-  if (c.paper !== "plain") parts.push(`${c.paper === "transparency" ? "transparencies" : c.paper} (side tray)`);
-  if (c.scaling === "actual") parts.push("actual size");
-
+  if (c.paper === "cardstock") parts.push("cardstock (bypass tray)");
   if (c.colorMode === "color") parts.push("color");
   if (c.paperSize !== "letter") parts.push(c.paperSize === "tabloid" ? "11x17 paper" : `${c.paperSize} paper`);
   return parts.join(" · ");

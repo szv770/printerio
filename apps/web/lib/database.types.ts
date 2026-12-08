@@ -444,76 +444,6 @@ export type Database = {
           },
         ]
       }
-      file_conversions: {
-        Row: {
-          id: string
-          organization_id: string
-          requested_by: string
-          ext: string
-          source_path: string
-          source_bytes: number
-          status: string
-          claimed_by: string | null
-          lease_until: string | null
-          result_path: string | null
-          error_code: string | null
-          created_at: string
-          updated_at: string
-        }
-        Insert: {
-          id?: string
-          organization_id: string
-          requested_by: string
-          ext: string
-          source_path: string
-          source_bytes: number
-          status?: string
-          claimed_by?: string | null
-          lease_until?: string | null
-          result_path?: string | null
-          error_code?: string | null
-          created_at?: string
-          updated_at?: string
-        }
-        Update: {
-          id?: string
-          organization_id?: string
-          requested_by?: string
-          ext?: string
-          source_path?: string
-          source_bytes?: number
-          status?: string
-          claimed_by?: string | null
-          lease_until?: string | null
-          result_path?: string | null
-          error_code?: string | null
-          created_at?: string
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "file_conversions_organization_id_fkey"
-            columns: ["organization_id"]
-            isOneToOne: false
-            referencedRelation: "organizations"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "file_conversions_requested_by_fkey"
-            columns: ["requested_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "file_conversions_claimed_by_fkey"
-            columns: ["claimed_by"]
-            isOneToOne: false
-            referencedRelation: "agents"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       setup_confirmations: {
         Row: {
           confirmed_at: string
@@ -1486,8 +1416,37 @@ export type Database = {
           },
         ]
       }
+      printer_members: {
+        Row: {
+          added_by: string | null
+          created_at: string
+          is_manager: boolean
+          organization_id: string
+          printer_id: string
+          user_id: string
+        }
+        Insert: {
+          added_by?: string | null
+          created_at?: string
+          is_manager?: boolean
+          organization_id: string
+          printer_id: string
+          user_id: string
+        }
+        Update: {
+          added_by?: string | null
+          created_at?: string
+          is_manager?: boolean
+          organization_id?: string
+          printer_id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       printers: {
         Row: {
+          access_mode: string
+          visible_to_all: boolean
           created_at: string
           id: string
           last_status_at: string | null
@@ -1495,7 +1454,6 @@ export type Database = {
           model: string | null
           name: string
           organization_id: string
-          restricted: boolean
           snmp_config: Json
           status: string
           status_detail: string | null
@@ -1503,6 +1461,8 @@ export type Database = {
           vendor: string | null
         }
         Insert: {
+          access_mode?: string
+          visible_to_all?: boolean
           created_at?: string
           id?: string
           last_status_at?: string | null
@@ -1510,7 +1470,6 @@ export type Database = {
           model?: string | null
           name: string
           organization_id: string
-          restricted?: boolean
           snmp_config?: Json
           status?: string
           status_detail?: string | null
@@ -1518,6 +1477,8 @@ export type Database = {
           vendor?: string | null
         }
         Update: {
+          access_mode?: string
+          visible_to_all?: boolean
           created_at?: string
           id?: string
           last_status_at?: string | null
@@ -1525,7 +1486,6 @@ export type Database = {
           model?: string | null
           name?: string
           organization_id?: string
-          restricted?: boolean
           snmp_config?: Json
           status?: string
           status_detail?: string | null
@@ -1535,55 +1495,6 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "printers_organization_id_fkey"
-            columns: ["organization_id"]
-            isOneToOne: false
-            referencedRelation: "organizations"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      printer_access: {
-        Row: {
-          added_by: string | null
-          created_at: string
-          organization_id: string
-          printer_id: string
-          role: string
-          user_id: string
-        }
-        Insert: {
-          added_by?: string | null
-          created_at?: string
-          organization_id: string
-          printer_id: string
-          role?: string
-          user_id: string
-        }
-        Update: {
-          added_by?: string | null
-          created_at?: string
-          organization_id?: string
-          printer_id?: string
-          role?: string
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "printer_access_printer_id_fkey"
-            columns: ["printer_id"]
-            isOneToOne: false
-            referencedRelation: "printers"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "printer_access_user_id_fkey"
-            columns: ["user_id"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "printer_access_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: false
             referencedRelation: "organizations"

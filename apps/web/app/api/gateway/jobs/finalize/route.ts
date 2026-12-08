@@ -64,10 +64,8 @@ export async function POST(request: Request) {
     // The org's first active raw-mode printer profile (the default one first). Scoped to the DEVICE's organization.
     const { data: profile, error: profileError } = await supabase
       .from("printer_profiles")
-      .select("id, printers!inner(organization_id, restricted), agents!inner(status)")
+      .select("id, printers!inner(organization_id), agents!inner(status)")
       .eq("printers.organization_id", member.organizationId)
-      // The print dialog offers one printer: never a restricted one (e.g. the Shluchim office printer, migration 0058).
-      .eq("printers.restricted", false)
       .eq("agents.status", "active")
       .eq("output_mode", "raw")
       .order("is_default", { ascending: false })

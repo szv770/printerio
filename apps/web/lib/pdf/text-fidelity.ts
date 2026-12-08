@@ -97,8 +97,8 @@ export interface TextFidelityInput {
   sourcePages: readonly number[] | null;
   /** The derived file is an imposed booklet (two source pages per sheet side). */
   booklet: boolean;
-  /** Not a booklet: the name stamp went on the backs (lib/pdf/stamp.ts stampBacks), which adds stamp-only pages. */
-  stampBacks?: "single" | "double" | null;
+  /** Not for booklets: the stamp-only backs stampBacks added ("single": a blank after every page; "duplex": one blank at the end of an odd count). */
+  stampBacks?: "single" | "duplex" | null;
   budgetMs?: number;
 }
 
@@ -121,9 +121,8 @@ export async function checkTextFidelity(input: TextFidelityInput): Promise<TextF
         .flatMap((s) => [s.front, s.back])
         .map(([l, r]) => [...(padded[l - 1]! + padded[r - 1]!)].sort().join(""));
     } else if (input.stampBacks === "single") {
-      // A stamp-only back (ASCII, so no non-Latin text) after every page.
-      expected = sources.flatMap((s) => [s, ""]);
-    } else if (input.stampBacks === "double" && sources.length % 2 === 1) {
+      expected = sources.flatMap((c) => [c, ""]);
+    } else if (input.stampBacks === "duplex" && sources.length % 2 === 1) {
       expected = [...sources, ""];
     } else {
       expected = sources;

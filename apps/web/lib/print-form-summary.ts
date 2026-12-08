@@ -19,7 +19,7 @@ export function liveSummaryLine(c: {
   /** Tabloid is said out loud (Letter is the usual). */
   size?: "letter" | "tabloid";
   /** Cardstock is said out loud (plain is the usual). */
-  paper?: "plain" | "cardstock" | "labels" | "transparency";
+  paper?: "plain" | "cardstock";
 }): string {
   const parts: string[] = [];
   if (c.pages && c.pages > 0) parts.push(plural(c.pages, "page", "pages"));
@@ -32,8 +32,8 @@ export function liveSummaryLine(c: {
     else if (c.staple !== "none") parts.push("stapled");
     if (c.punch) parts.push("hole punch");
   }
-  if (c.size === "tabloid") parts.push("big paper (11x17)");
-  if (c.paper && c.paper !== "plain") parts.push(c.paper === "transparency" ? "transparencies" : c.paper);
+  if (c.size === "tabloid") parts.push("Tabloid (11x17)");
+  if (c.paper === "cardstock") parts.push("cardstock");
   return parts.join(" · ");
 }
 

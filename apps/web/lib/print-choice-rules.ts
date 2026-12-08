@@ -31,10 +31,7 @@ export type EdgeValue = "long" | "short";
 export type StapleValue = Exclude<StapleChoice, "profile">;
 export type BookletValue = "none" | "left" | "right";
 export type SizeValue = "letter" | "tabloid";
-export type PaperValue = "plain" | "cardstock" | "labels" | "transparency";
-export type InputTrayValue = "auto" | "bypass" | "tray1" | "tray2" | "tray3" | "tray4";
-export type OutputTrayValue = "auto" | "finisher" | "finisher-sub" | "separator" | "left";
-export type ScalingValue = "fit" | "actual";
+export type PaperValue = "plain" | "cardstock";
 
 export interface ChoiceState {
   sides: SidesValue;
@@ -46,38 +43,9 @@ export interface ChoiceState {
   /** The main page size; for a booklet it is also the booklet's sheet. */
   size: SizeValue;
   paper: PaperValue;
-  /** "More options". Absent in older callers = automatic / fit. */
-  inputTray?: InputTrayValue;
-  outputTray?: OutputTrayValue;
-  scaling?: ScalingValue;
 }
 
-export const CLEAN_CHOICES: ChoiceState = {
-  sides: "one",
-  edge: "long",
-  staple: "none",
-  punch: false,
-  booklet: "none",
-  size: "letter",
-  paper: "plain",
-  inputTray: "auto",
-  outputTray: "auto",
-  scaling: "fit",
-};
-
-/** Labels, cardstock and transparencies: bypass tray, single-sided, no staple / punch / booklet, Letter only. */
-export function isSpecialPaper(p: PaperValue): boolean {
-  return p !== "plain";
-}
-
-const PAPER_WORDS: Record<Exclude<PaperValue, "plain">, string> = { cardstock: "cardstock", labels: "labels", transparency: "transparencies" };
-export function paperWord(p: PaperValue): string {
-  return p === "plain" ? "plain paper" : PAPER_WORDS[p];
-}
-/** "cardstock is" / "labels are": the verb that goes with paperWord. */
-function verb(p: PaperValue, one: string, many: string): string {
-  return p === "labels" || p === "transparency" ? many : one;
-}
+export const CLEAN_CHOICES: ChoiceState = { sides: "one", edge: "long", staple: "none", punch: false, booklet: "none", size: "letter", paper: "plain" };
 
 export type ChoiceTap =
   | { kind: "sides"; value: SidesValue }
@@ -86,12 +54,7 @@ export type ChoiceTap =
   | { kind: "staple"; value: StapleValue }
   | { kind: "punch"; value: boolean }
   | { kind: "size"; value: SizeValue }
-  | { kind: "paper"; value: PaperValue }
-  | { kind: "inputTray"; value: InputTrayValue }
-  | { kind: "outputTray"; value: OutputTrayValue }
-  | { kind: "scaling"; value: ScalingValue }
-  /** One tap: bypass tray + labels + actual size + single-sided, no staple / punch / booklet. */
-  | { kind: "labelsPreset" };
+  | { kind: "paper"; value: PaperValue };
 
 export interface RuleContext {
   /** A raw-port printer (the Kyocera): the staple / punch / flip-edge combinations apply. A Windows queue has none of them. */
@@ -107,13 +70,6 @@ export interface TapResult {
 /** Shown on the form whenever Cardstock is chosen (it comes from the bypass tray, which must be loaded first). */
 export const CARDSTOCK_WARNING = "Uses the bypass tray: load cardstock there first, or the printer will wait and hold up other jobs.";
 
-/** Shown whenever a special paper is chosen. Labels go printed side DOWN in the side tray (owner, 2026-12-08: confirm on the first test). */
-export function specialPaperWarning(p: PaperValue): string | null {
-  if (p === "plain") return null;
-  if (p === "labels") return "Put the label sheets in the side (bypass) tray, printed side down, before you press Print. If the printer asks at its screen, press Continue there.";
-  return `Put the ${paperWord(p)} in the side (bypass) tray before you press Print, or the printer will wait and hold up other jobs.`;
-}
-
 export function sizeFromPaperSize(paperSize: string): SizeValue {
   return paperSize === "tabloid" || paperSize === "11x17" ? "tabloid" : "letter";
 }
@@ -122,48 +78,9 @@ const isCorner = (s: StapleValue) => s === "top-left" || s === "top-right";
 
 /** What a tap on a quick control does, switching whatever it cannot live with. Never throws, never disables anything. */
 export function applyTap(prev: ChoiceState, tap: ChoiceTap, ctx: RuleContext): TapResult {
-  const s: ChoiceState = { inputTray: "auto", outputTray: "auto", scaling: "fit", ...prev };
+  const s: ChoiceState = { ...prev };
   const notes: string[] = [];
   const raw = ctx.raw;
-
-  /** Leaving special paper (a tap that needs double-sided or finishing). */
-  const plainPaper = (why: string) => {
-    if (isSpecialPaper(s.paper)) {
-      notes.push(`Plain paper because ${paperWord(s.paper)} ${why}.`);
-      s.paper = "plain";
-      if (s.inputTray === "bypass") s.inputTray = "auto";
-    }
-  };
-  /** Staple / punch / booklet pick their own (finisher) tray. */
-  const autoOutput = () => {
-    if (s.outputTray && s.outputTray !== "auto") {
-      s.outputTray = "auto";
-      notes.push("Output tray set to Automatic because stapled, punched and booklet jobs go to the finisher tray by themselves.");
-    }
-  };
-  const goSpecial = (paper: Exclude<PaperValue, "plain">) => {
-    s.paper = paper;
-    const word = paperWord(paper);
-    if (s.booklet !== "none") {
-      s.booklet = "none";
-      notes.push(`Booklet turned off because ${word} ${verb(paper, "comes", "come")} from the side tray and can't be folded into a booklet.`);
-    }
-    if (s.sides === "two") {
-      s.sides = "one";
-      s.edge = "long";
-      notes.push(`Single-sided because ${word} can only be printed on one side.`);
-    }
-    if (s.staple !== "none" || s.punch) {
-      s.staple = "none";
-      s.punch = false;
-      notes.push(`Staple and hole punch turned off for ${word}.`);
-    }
-    if (s.size === "tabloid") {
-      s.size = "letter";
-      notes.push(`Letter size because ${word} ${verb(paper, "is", "are")} only loaded in Letter.`);
-    }
-    s.inputTray = "bypass";
-  };
 
   const bookletOff = () => {
     if (s.booklet !== "none") {
@@ -188,7 +105,6 @@ export function applyTap(prev: ChoiceState, tap: ChoiceTap, ctx: RuleContext): T
   switch (tap.kind) {
     case "sides": {
       bookletOff();
-      if (tap.value === "two") plainPaper("can only be printed on one side");
       if (tap.value === "one") {
         s.sides = "one";
         s.edge = "long";
@@ -235,7 +151,6 @@ export function applyTap(prev: ChoiceState, tap: ChoiceTap, ctx: RuleContext): T
         break;
       }
       s.booklet = tap.value;
-      autoOutput();
       if (s.sides !== "two") {
         s.sides = "two";
         notes.push("Double-sided for the booklet.");
@@ -248,9 +163,8 @@ export function applyTap(prev: ChoiceState, tap: ChoiceTap, ctx: RuleContext): T
         s.punch = false;
         notes.push("Hole punch turned off for the booklet.");
       }
-      if (isSpecialPaper(s.paper)) {
+      if (s.paper === "cardstock") {
         s.paper = "plain";
-        if (s.inputTray === "bypass") s.inputTray = "auto";
         notes.push("Plain paper for the booklet.");
       }
       break;
@@ -258,10 +172,6 @@ export function applyTap(prev: ChoiceState, tap: ChoiceTap, ctx: RuleContext): T
     case "staple": {
       bookletOff();
       s.staple = tap.value;
-      if (tap.value !== "none") {
-        plainPaper("can't be stapled");
-        autoOutput();
-      }
       if (!raw || tap.value === "none") break;
       if (tap.value === "dual-left") {
         if (s.punch) {
@@ -286,8 +196,6 @@ export function applyTap(prev: ChoiceState, tap: ChoiceTap, ctx: RuleContext): T
       }
       bookletOff();
       s.punch = true;
-      plainPaper("can't be punched");
-      autoOutput();
       if (!raw) break;
       if (s.staple === "dual-left") {
         s.staple = "none";
@@ -303,63 +211,27 @@ export function applyTap(prev: ChoiceState, tap: ChoiceTap, ctx: RuleContext): T
     }
     case "size": {
       s.size = tap.value;
-      if (tap.value === "tabloid" && isSpecialPaper(s.paper)) {
-        notes.push(`Plain paper because ${paperWord(s.paper)} ${verb(s.paper, "is", "are")} only loaded in Letter size.`);
+      if (tap.value === "tabloid" && s.paper === "cardstock") {
         s.paper = "plain";
-        if (s.inputTray === "bypass") s.inputTray = "auto";
-      }
-      if (tap.value === "tabloid" && s.inputTray !== "auto") {
-        s.inputTray = "auto";
-        notes.push("Paper tray set to Automatic for big paper.");
+        notes.push("Plain paper because cardstock is only loaded in Letter size.");
       }
       break;
     }
     case "paper": {
-      if (tap.value === "plain") {
-        s.paper = "plain";
-        if (s.inputTray === "bypass") s.inputTray = "auto";
-      } else {
-        goSpecial(tap.value);
-      }
-      break;
-    }
-    case "inputTray": {
-      s.inputTray = tap.value;
-      if (tap.value !== "auto" && tap.value !== "bypass") plainPaper("can only go in the side tray");
-      if (tap.value !== "auto" && s.size === "tabloid") {
-        s.size = "letter";
-        notes.push("Letter size because a chosen tray holds Letter paper; big paper picks its own tray.");
-      }
-      break;
-    }
-    case "outputTray": {
-      s.outputTray = tap.value;
-      if (tap.value !== "auto") {
+      s.paper = tap.value;
+      if (tap.value === "cardstock") {
         if (s.booklet !== "none") {
           s.booklet = "none";
-          notes.push("Booklet turned off because a booklet goes to the booklet tray by itself.");
+          notes.push("Booklet turned off because cardstock comes from the bypass tray and can't be folded into a booklet.");
         }
-        if (s.staple !== "none" || s.punch) {
-          s.staple = "none";
-          s.punch = false;
-          notes.push("Staple and hole punch turned off because they go to the finisher tray by themselves.");
+        if (s.size === "tabloid") {
+          s.size = "letter";
+          notes.push("Letter size because cardstock is only loaded in Letter.");
         }
       }
-      break;
-    }
-    case "scaling": {
-      s.scaling = tap.value;
-      break;
-    }
-    case "labelsPreset": {
-      goSpecial("labels");
-      s.scaling = "actual";
-      notes.push("Labels: side tray, actual size, single-sided, no staple.");
       break;
     }
   }
-  // Special paper always comes from the side (bypass) tray.
-  if (isSpecialPaper(s.paper)) s.inputTray = "bypass";
   return { state: s, note: notes.length ? notes.join(" ") : null };
 }
 
@@ -369,24 +241,14 @@ export function applyTap(prev: ChoiceState, tap: ChoiceTap, ctx: RuleContext): T
  * touched anything.
  */
 export function settleState(state: ChoiceState, ctx: RuleContext): ChoiceState {
-  const s: ChoiceState = { inputTray: "auto", outputTray: "auto", scaling: "fit", ...state };
+  const s: ChoiceState = { ...state };
   if (s.booklet !== "none") {
     s.sides = "two";
     s.staple = "none";
     s.punch = false;
     s.paper = "plain";
-    s.outputTray = "auto";
   }
-  if (isSpecialPaper(s.paper) && s.size === "tabloid") s.paper = "plain";
-  if (isSpecialPaper(s.paper)) {
-    s.sides = "one";
-    s.staple = "none";
-    s.punch = false;
-    s.inputTray = "bypass";
-  }
-  if (s.staple !== "none" || s.punch) s.outputTray = "auto";
-  if (s.size === "tabloid" && s.inputTray !== "auto") s.inputTray = "auto";
-  if (s.paper === "plain" && s.inputTray === "bypass" && state.paper !== "plain") s.inputTray = "auto";
+  if (s.paper === "cardstock" && s.size === "tabloid") s.paper = "plain";
   if (s.sides === "one") s.edge = "long";
   if (ctx.raw && s.booklet === "none") {
     if (s.staple === "dual-left") {
@@ -428,8 +290,6 @@ export function fitToPrinter(state: ChoiceState, p: PrinterFit): ChoiceState {
   if (!p.raw) {
     s.edge = "long";
     s.paper = "plain";
-    s.inputTray = "auto";
-    s.outputTray = "auto";
   }
   if (!p.tabloid) s.size = "letter";
   return settleState(s, { raw: p.raw });
@@ -441,17 +301,10 @@ export function findConflict(s: ChoiceState, ctx: RuleContext): string | null {
     if (s.sides !== "two") return "booklet must be double-sided";
     if (s.staple !== "none") return "booklet cannot be stapled";
     if (s.punch) return "booklet cannot be punched";
-    if (s.paper !== "plain") return "booklet cannot be special paper";
-    if (s.outputTray && s.outputTray !== "auto") return "booklet picks its own tray";
+    if (s.paper === "cardstock") return "booklet cannot be cardstock";
   }
   if (s.sides === "one" && s.edge !== "long") return "single-sided has no flip edge";
-  if (isSpecialPaper(s.paper) && s.size === "tabloid") return "special paper is Letter only";
-  if (isSpecialPaper(s.paper) && (s.sides === "two" || s.staple !== "none" || s.punch)) return "special paper is single-sided, no finishing";
-  if (isSpecialPaper(s.paper) && s.inputTray && s.inputTray !== "bypass") return "special paper comes from the side tray";
-
-  if ((s.staple !== "none" || s.punch) && s.outputTray && s.outputTray !== "auto") return "finishing picks its own tray";
-  if (s.size === "tabloid" && s.inputTray && s.inputTray !== "auto") return "big paper picks its own tray";
-
+  if (s.paper === "cardstock" && s.size === "tabloid") return "cardstock is Letter only";
   if (ctx.raw && s.booklet === "none") {
     if (s.staple === "dual-left" && s.sides === "two") return "two staples need single-sided";
     if (s.staple === "dual-left" && s.punch) return "two staples cannot be punched";

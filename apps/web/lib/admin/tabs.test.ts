@@ -35,10 +35,10 @@ describe("rulesTabs", () => {
 });
 
 describe("reportTabs", () => {
-  it("is Usage | Per printer | Activity log for an admin", () => {
+  it("is Usage | Activity log for an admin", () => {
     const tabs = reportTabs("audit", true);
-    expect(tabs.map((t) => t.label)).toEqual(["Usage", "Per printer", "Activity log"]);
-    expect(tabs.map((t) => t.href)).toEqual(["/admin/reports", "/admin/reports/printer-billing", "/admin/audit"]);
+    expect(tabs.map((t) => t.label)).toEqual(["Usage", "Activity log"]);
+    expect(tabs.map((t) => t.href)).toEqual(["/admin/reports", "/admin/audit"]);
     expect(tabs.find((t) => t.active)?.label).toBe("Activity log");
   });
   it("hides the activity log from approvers", () => {

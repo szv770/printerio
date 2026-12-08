@@ -138,18 +138,8 @@ describe("saveRememberLast", () => {
 describe("lastChoicesFromSubmit", () => {
   it("keeps the form's choices and drops anything that is not a valid value", () => {
     expect(
-      lastChoicesFromSubmit({ printerProfileId: "p1", sides: "two", staple: "top-left", booklet: "none", copies: 3, colorMode: "color", paperSize: "legal", punch: true, bookletFit: "keep", bookletSheet: "tabloid", restrictedPrinter: false }),
+      lastChoicesFromSubmit({ printerProfileId: "p1", sides: "two", staple: "top-left", booklet: "none", copies: 3, colorMode: "color", paperSize: "legal", punch: true, bookletFit: "keep", bookletSheet: "tabloid" }),
     ).toEqual({ profileId: "p1", sides: "two", staple: "top-left", booklet: "none", copies: 3, colorMode: "color", paperSize: "legal", punch: true, bookletFit: "keep", bookletSheet: "tabloid" });
     expect(lastChoicesFromSubmit({ printerProfileId: "", sides: "x", staple: "profile", booklet: "profile", copies: 3, colorMode: "x", paperSize: "legal", punch: false, bookletFit: "x", bookletSheet: "x" })).toEqual({ copies: 3, paperSize: "legal", punch: false });
-  });
-
-  it("never remembers a restricted printer (nor its colour choice); an unknown printer counts as restricted", () => {
-    const base = { printerProfileId: "shluchim", sides: "one", staple: "none", booklet: "none", copies: 2, colorMode: "color", paperSize: "letter", punch: false, bookletFit: "fill", bookletSheet: "letter" };
-    for (const restrictedPrinter of [true, undefined]) {
-      const r = lastChoicesFromSubmit({ ...base, restrictedPrinter });
-      expect(r.profileId).toBeUndefined();
-      expect(r.colorMode).toBeUndefined();
-      expect(r.copies).toBe(2);
-    }
   });
 });
