@@ -21,7 +21,7 @@ import {
   Tabs,
   Textarea,
 } from "@/components/ui";
-import { SegmentedDemo } from "./Interactive";
+import { PaperSizeDemo, SegmentedDemo } from "./Interactive";
 import { SettingsPanel } from "@/app/admin/settings/SettingsPanel";
 import { JobListItem } from "@/app/(dashboard)/jobs/JobListItem";
 import type { JobRow } from "@/app/(dashboard)/jobs/JobsList";
@@ -276,6 +276,7 @@ export function PrimitivesSection() {
               <Textarea id="p-dom" rows={3} defaultValue={"lecfl.com\nstaff.lecfl.com"} />
             </Field>
             <SegmentedDemo />
+            <PaperSizeDemo />
             <div>
               <Checkbox label="Print on both sides" description="Saves paper on longer documents." defaultChecked />
               <Switch label="Email sign-in links" description="People get a one-time link by email." defaultChecked />

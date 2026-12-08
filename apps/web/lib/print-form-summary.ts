@@ -32,7 +32,7 @@ export function liveSummaryLine(c: {
     else if (c.staple !== "none") parts.push("stapled");
     if (c.punch) parts.push("hole punch");
   }
-  if (c.size === "tabloid") parts.push("Tabloid (11x17)");
+  if (c.size === "tabloid") parts.push("Tabloid / Ledger (11x17)");
   if (c.paper === "cardstock") parts.push("cardstock");
   return parts.join(" · ");
 }

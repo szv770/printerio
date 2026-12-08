@@ -19,6 +19,7 @@ export { EmptyState } from "./EmptyState";
 export { Skeleton } from "./Skeleton";
 export { Spinner } from "./Spinner";
 export { Segmented, type SegmentedOption } from "./Segmented";
+export { SearchSelect, type SearchSelectOption } from "./SearchSelect";
 export { Tabs, type TabItem } from "./Tabs";
 export { Collapsible, type CollapsibleProps } from "./Collapsible";
 export { SaveBar, SAVE_BAR_CLEARANCE } from "./SaveBar";
