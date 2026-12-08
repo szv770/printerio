@@ -41,6 +41,10 @@ Last updated: 2026-12-08 (session on branch `claude/pensive-mccarthy-0g9v76`).
   the back of every sheet - DONE, merged into `claude/pensive-mccarthy-0g9v76` (not printed yet); (c) Shluchim colour printer (restricted, printer managers, switch on print page) + "More options" (paper
   type, trays, output tray, actual size, Labels preset). Merge all three into one PR, then one "Update server" click, then ONE
   Remote Desktop run of `install-extras.ps1` for everything that needs installing.
+- **The one Remote Desktop script for batch 2 must also:** add the Shluchim printer 192.168.100.169 to the printio-svc firewall
+  allowlist (`docs/hardening/firewall-printio-svc.ps1 -AddPrinter 192.168.100.169`), and move the `Printio Web` task off SYSTEM onto
+  a limited account (open security follow-up; the biggest remaining risk). Office conversion runs in the agent (printio-svc), never
+  in the SYSTEM website process; soffice gets a firewall block.
 - Next after batch 2: uploads to the PC in resumable chunks with specific errors (PLAN, owner decision).
 - Plan for the owner's 2026-12-08 asks: `docs/PLAN-2026-12-08.md`.
 
