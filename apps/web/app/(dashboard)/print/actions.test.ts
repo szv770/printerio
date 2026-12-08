@@ -53,8 +53,18 @@ describe("submitPrintJobAction", () => {
       confirmBookletPadding: false,
       bookletFit: "fill",
       bookletSheet: "letter",
+      pictureCopyConsent: false,
       writeClient: serviceClient,
     });
+  });
+
+  it("passes the Type 3 picture-copy choice only when the member made it, and turns the refusal into the form's question", async () => {
+    createPrintJob.mockResolvedValue({ ok: false, kind: "error", code: "needs_picture_copy_choice", error: "fonts can crash" });
+    expect(await submitPrintJobAction({}, form())).toEqual({ error: "fonts can crash", needsPictureCopy: true });
+    expect(createPrintJob.mock.calls[0]![4].pictureCopyConsent).toBe(false);
+    createPrintJob.mockResolvedValue({ ok: true, jobId: "job-9", jobNumber: "JOB-1", status: "approved", heldReason: null, policyReasons: [] });
+    await expect(submitPrintJobAction({}, form({ pictureCopy: "agreed" }))).rejects.toBeInstanceOf(RedirectSignal);
+    expect(createPrintJob.mock.calls[1]![4].pictureCopyConsent).toBe(true);
   });
 
   it("does every write with the service-role client (writeClient), never the member's", async () => {
@@ -70,7 +80,7 @@ describe("submitPrintJobAction", () => {
     await expect(submitPrintJobAction({}, fd)).rejects.toBeInstanceOf(RedirectSignal);
     const [, sess, , , opts] = createPrintJob.mock.calls[0]!;
     expect(sess).toBe(session); // identity and organization come from the session only
-    expect(Object.keys(opts).sort()).toEqual(["bookletFit", "bookletSheet", "choices", "colorMode", "confirmBookletPadding", "paperSize", "printerProfileId", "punch", "writeClient"]);
+    expect(Object.keys(opts).sort()).toEqual(["bookletFit", "bookletSheet", "choices", "colorMode", "confirmBookletPadding", "paperSize", "pictureCopyConsent", "printerProfileId", "punch", "writeClient"]);
   });
 
   it("returns an error as form state, with its field error", async () => {

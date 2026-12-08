@@ -22,6 +22,7 @@ vi.mock("@/lib/pdf/stamp", async (importOriginal) => {
 vi.mock("@/lib/pdf/content-analysis", () => ({ analyzePdfContent: async () => null }));
 
 import { TEXT_CHANGED_MESSAGE } from "@/lib/pdf/text-fidelity";
+import { PICTURE_COPY_MAX_PAGES, TYPE3_HELD_MESSAGE } from "@/lib/pdf/type3-fonts";
 import { createPrintJob, type JobOptions, type JobSession } from "./create-print-job";
 import { pipelineSettingsFromJob } from "./print-again";
 
@@ -800,12 +801,16 @@ describe("createPrintJob: two staples (left) and hole punch on a raw printer", (
 
 describe("createPrintJob: PDFs with Type 3 fonts are printed as a picture copy (printer system error 2026-11-15)", () => {
   let type3: Uint8Array;
-  beforeAll(async () => {
+  const type3Pdf = async (pages: number) => {
     const doc = await PDFDocument.create();
-    for (let i = 0; i < 2; i++) doc.addPage([612, 792]);
+    for (let i = 0; i < pages; i++) doc.addPage([612, 792]);
     doc.context.register(doc.context.obj({ Type: "Font", Subtype: "Type3", FontBBox: [0, 0, 1, 1], FontMatrix: [0.001, 0, 0, 0.001, 0, 0], CharProcs: {}, Encoding: {}, FirstChar: 0, LastChar: 0, Widths: [0] }));
-    type3 = await doc.save();
+    return doc.save();
+  };
+  beforeAll(async () => {
+    type3 = await type3Pdf(2);
   });
+  const ipp = () => baseOpts({ source: "ipp", deviceId: "device-1" });
   const uploads = () => {
     const out: Record<string, Uint8Array> = {};
     for (const c of fake.calls.filter((c) => c.op === "upload")) {
@@ -819,8 +824,14 @@ describe("createPrintJob: PDFs with Type 3 fonts are printed as a picture copy (
     delete process.env.PRINTIO_ALLOW_TYPE3_FONTS;
   });
 
-  it("keeps the upload as the original and prints a font-free picture copy", async () => {
+  it("website: refused with a plain message unless the member chose the picture copy (nothing stored)", async () => {
     const res = await run(type3);
+    expect(res).toMatchObject({ ok: false, code: "needs_picture_copy_choice", error: expect.stringMatching(/Print as a picture copy/) });
+    expect(fake.calls.some((c) => c.op === "upload" || (c.table === "print_jobs" && c.op === "insert"))).toBe(false);
+  });
+
+  it("website, member chose the picture copy: keeps the upload as the original and prints a font-free picture copy", async () => {
+    const res = await run(type3, baseOpts({ pictureCopyConsent: true }));
     expect(res).toMatchObject({ ok: true, status: "approved" });
     const up = uploads();
     expect(Buffer.from(up.original!).equals(Buffer.from(type3))).toBe(true);
@@ -830,6 +841,19 @@ describe("createPrintJob: PDFs with Type 3 fonts are printed as a picture copy (
     expect(insertedJob().derived_file_path).toEqual(expect.stringMatching(/derived\.pdf$/));
     const uploaded = fake.calls.find((c) => c.table === "print_job_events" && c.op === "insert");
     expect(JSON.stringify(uploaded?.values)).toContain("printedAsPictures");
+  });
+
+  it("print dialog (IPP): never held when the picture copy works; printed as one automatically", async () => {
+    const res = await run(type3, ipp());
+    expect(res).toMatchObject({ ok: true, status: "approved", heldReason: null });
+    expect(Buffer.from(uploads().derived!).toString("latin1")).not.toContain("/Type3");
+    const uploaded = fake.calls.find((c) => c.table === "print_job_events" && c.op === "insert");
+    expect(JSON.stringify(uploaded?.values)).toContain("printedAsPictures");
+  });
+
+  it("print dialog (IPP): held with the short message only when the picture copy cannot be made (over the page limit)", async () => {
+    const res = await run(await type3Pdf(PICTURE_COPY_MAX_PAGES + 1), ipp());
+    expect(res).toMatchObject({ ok: true, status: "held", heldReason: TYPE3_HELD_MESSAGE });
   });
 
   it("with PRINTIO_ALLOW_TYPE3_FONTS=1 it is sent as it is (no picture copy)", async () => {

@@ -217,3 +217,20 @@ describe("PrintForm: a second file-input change while the first file is still be
     expect(screen.getByTestId("page-picker")).toBeTruthy();
   });
 });
+
+describe("PrintForm: a PDF with Type 3 fonts asks before anything is sent", () => {
+  it("shows the yellow choice, keeps Print disabled until the member picks the picture copy", async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([612, 792]);
+    doc.context.register(doc.context.obj({ Type: "Font", Subtype: "Type3", FontBBox: [0, 0, 1, 1], FontMatrix: [0.001, 0, 0, 0.001, 0, 0], CharProcs: {}, Encoding: {}, FirstChar: 0, LastChar: 0, Widths: [0] }));
+    const input = renderForm();
+    await act(async () => pick(input, [pdfFile(await doc.save(), "chrome-save.pdf")]));
+    await waitFor(() => expect(screen.getByTestId("type3-choice")).toBeTruthy());
+    const print = () => screen.getByRole("button", { name: /^Print$/ }) as HTMLButtonElement;
+    expect(print().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Print as a picture copy" }));
+    expect(screen.queryByTestId("type3-choice")).toBeNull();
+    expect(screen.getByText(/Printing as a picture copy/)).toBeTruthy();
+    expect(print().disabled).toBe(false);
+  });
+});

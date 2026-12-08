@@ -24,7 +24,13 @@ Last updated: 2026-12-08 (session on branch `claude/pensive-mccarthy-0g9v76`).
 
 ## In progress (branch, last commit, next step)
 - Type 3 fix above: branch `claude/pensive-mccarthy-0g9v76`. Next: PR to the default branch, owner updates the PC.
-- Plan for the owner's 2026-12-08 asks (nothing built yet): `docs/PLAN-2026-12-08.md`.
+- Type 3 behaviour the owner decided (PLAN section 1 + answers): **built** on the same branch (commit "Type 3: ask on the
+  website, picture copy automatically from the print dialog"). Website: yellow card, Print stays off until "Print as a picture
+  copy"; the server refuses a Type 3 web upload without that choice. Print dialog: picture copy automatically, job page says so
+  in one line. Limit 30 -> 200 pages, time budget 10 s + 0.5 s/page capped at 40 s (the gateway waits 60 s for finalize), 45 MB
+  cap; held only if the copy fails. Unit tests pass; **not tried on the PC or printed yet**. After the PC update: one Chrome
+  "Save as PDF" from the website (card shows, prints) and one from a phone (prints, job page line shows).
+- Plan for the owner's 2026-12-08 asks (rest not built yet): `docs/PLAN-2026-12-08.md`.
 
 ## Waiting on the owner
 - Answers to the questions at the end of `docs/PLAN-2026-12-08.md`.
