@@ -6,7 +6,8 @@ import { withSizeAliases } from "@/lib/paper-sizes";
 import { rasterizePdf } from "@/lib/pdf/type3-rasterize";
 import { bookletSheetChoice, padAndImposeBooklet, type BookletSheet } from "@/lib/pdf/booklet-build";
 import type { BookletFit } from "@/lib/pdf/imposition";
-import { buildPjlSettings, containsPjlEscape, PJL_ESCAPE_MESSAGE, computePrintMath, computeCostCents, computeBookletPadding, type PolicyAction, type PricingConfig, type OrgRole } from "@printio/shared";
+import { buildPjlSettings, containsPjlEscape, PJL_ESCAPE_MESSAGE, computePrintMath, computeCostCents, computeBookletPadding, type MediaType, type PolicyAction, type PricingConfig, type OrgRole } from "@printio/shared";
+import { paperTypeNoun, skipsNameStamp } from "@/lib/paper-types";
 import { createPageSubsetPdf } from "@/lib/pdf/page-subset";
 import { stampBacks, stampFirstPage } from "@/lib/pdf/stamp";
 import { checkTextFidelity, TEXT_CHANGED_MESSAGE } from "@/lib/pdf/text-fidelity";
@@ -219,7 +220,7 @@ export async function createPrintJob(
   let bindingSide: BindingSide | null;
   let duplexEdge: "short" | null = null;
   let stapleStyle: "dual-left" | null = null;
-  let paperType: "cardstock" | null = null;
+  let paperType: MediaType | null = null;
   let heldReason: string | null = null;
   const copies = choices.copies;
   if (printerProfile.output_mode === "raw") {
@@ -242,9 +243,9 @@ export async function createPrintJob(
       if (withSizeAliases(printerProfile.declared_paper_sizes).includes("11x17")) paperSize = "11x17";
       else heldReason = heldReason ?? "This printer is not set up for 11x17 paper yet, so nothing was printed. Ask your administrator, or use the website.";
     }
-    // Cardstock (the bypass tray, UNPROVEN: see MEDIATYPE_CARDSTOCK_UNPROVEN) is loaded in Letter size only.
+    // Special paper (the bypass tray, all UNPROVEN: see MEDIA_TYPES). Cardstock is loaded in Letter size only.
     paperType = mapped.paperType;
-    if (paperType && paperSize === "11x17") heldReason = heldReason ?? "Cardstock is only loaded in Letter size, so nothing was printed. Choose Letter or plain paper.";
+    if (paperType === "cardstock" && paperSize === "11x17") heldReason = heldReason ?? "Cardstock is only loaded in Letter size, so nothing was printed. Choose Letter or plain paper.";
   } else {
     const mapped = mapQueueChoices(choices, { bookletBindingSide: profileBindingSide });
     ({ duplex, staple, booklet, staplePosition, bindingSide } = mapped);
@@ -261,8 +262,8 @@ export async function createPrintJob(
     if (unsupported) return fail(unsupported, "unsupported_option");
     // A Windows queue cannot be told which edge to flip on from here: hold it with a plain reason, never print it the wrong way.
     if (choices.flip === "short" && duplex && !booklet) heldReason = "This printer is not set up to flip on the short edge, so nothing was printed. Choose double-sided (long edge).";
-    // Nor can it be told the paper type: only a raw-port printer can ask for the bypass tray's cardstock.
-    if (choices.paper === "cardstock") heldReason = heldReason ?? "This printer is not set up to choose cardstock, so nothing was printed. Choose plain paper.";
+    // Nor can it be told the paper type: only a raw-port printer can ask for special paper from the bypass tray.
+    if (choices.paper) heldReason = heldReason ?? `This printer is not set up to choose ${paperTypeNoun(choices.paper)}, so nothing was printed. Choose plain paper.`;
   }
   // The caller can force a hold with its own plain-language reason (the IPP gateway does this for anything the
   // print dialog asked for that the website pipeline cannot honour). It wins over the printer's own reason.
@@ -421,14 +422,14 @@ export async function createPrintJob(
   // back side; single-sided: a stamp-only back after every page and the printer duplexes (recorded as
   // finishing.stampBackPages, so the member's own choice in `duplex`, the sheet count and "print again" stay
   // one-sided). Booklets keep the cover-sheet stamp; a single-sided job the printer cannot turn double-sided (no
-  // duplex, or a finishing combination not proven double-sided) keeps the page-1 stamp; cardstock gets none (it is not
-  // duplexed). Copies are made by the printer from this one file, so every copy carries it. A held job prints nothing
+  // duplex, or a finishing combination not proven double-sided) keeps the page-1 stamp; special paper that cannot take a
+  // back (labels, transparencies, envelopes, index tabs) and cardstock get none (skipsNameStamp in lib/paper-types.ts). Copies are made by the printer from this one file, so every copy carries it. A held job prints nothing
   // yet and is stamped when it is released (that re-runs this pipeline). The stored original is never stamped. If
   // stamping fails the job still goes through unstamped: losing a print is worse than losing a label.
   const stamp = normalizeStampSettings(settings as Record<string, unknown> | null);
   let stampBackPages = 0;
   let stampBacksMode: "single" | "duplex" | null = null;
-  if (stamp.enabled && !held && paperType !== "cardstock") {
+  if (stamp.enabled && !held && !skipsNameStamp(paperType)) {
     try {
       const profile = (memberRow as { user_code?: string | null; profiles?: { display_name?: string | null; email?: string | null } | null } | null) ?? null;
       // The member's PERSISTENT, org-unique code: the stored one, or (first stamp ever) a freshly generated one that is

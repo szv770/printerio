@@ -311,3 +311,44 @@ describe("dual staple (left) and hole punch", () => {
     expect(describeChoices({ sides: "one", staple: "dual-left", booklet: "none" })).toContain("two staples, left");
   });
 });
+
+describe("special paper types", () => {
+  const base = { sides: "two", staple: "none", booklet: "none", copies: "1" };
+
+  it("reads any whitelisted paper type; plain, junk or absent is plain paper", () => {
+    expect(okChoices(fd({ ...base, paperType: "labels" })).paper).toBe("labels");
+    expect(okChoices(fd({ ...base, paperType: "custom4" })).paper).toBe("custom4");
+    for (const v of ["plain", "LABELS", "constructor", "__proto__", "auto"]) {
+      expect(okChoices(fd({ ...base, paperType: v }))).not.toHaveProperty("paper");
+    }
+    expect(okChoices(fd(base))).not.toHaveProperty("paper");
+  });
+
+  it("sends the paper type to the printer and stores it", () => {
+    const m = mapRawChoices(choices({ sides: "one", paper: "coated" }), PROFILE);
+    expect(m.heldReason).toBeNull();
+    expect(m.paperType).toBe("coated");
+    expect(m.pjl.mediaType).toBe("coated");
+    const plain = mapRawChoices(choices({ sides: "one" }), PROFILE);
+    expect(plain.paperType).toBeNull();
+    expect(plain.pjl).not.toHaveProperty("mediaType");
+  });
+
+  it("holds a booklet on any special paper, naming the paper", () => {
+    expect(mapRawChoices(choices({ booklet: "left", paper: "cardstock" }), PROFILE).heldReason).toBe(
+      "A booklet cannot be printed on cardstock, so nothing was printed. Choose either a booklet or cardstock.",
+    );
+    expect(mapRawChoices(choices({ booklet: "left", paper: "color" }), PROFILE).heldReason).toMatch(/booklet cannot be printed on colored paper/);
+  });
+
+  it("holds double-sided, staple or hole punch on paper that takes print on one side only", () => {
+    const caps = { ...CAPS, punch: true };
+    const profile = { ...PROFILE, capabilities: caps };
+    expect(mapRawChoices(choices({ sides: "two", paper: "labels" }), profile).heldReason).toMatch(/Labels can only be printed on one side/);
+    expect(mapRawChoices(choices({ sides: "one", staple: "top-left", paper: "envelope" }), profile).heldReason).toMatch(/Envelopes cannot be stapled or hole punched/);
+    expect(mapRawChoices(choices({ sides: "one", punch: true, paper: "transparency" }), profile).heldReason).toMatch(/cannot be stapled or hole punched/);
+    expect(mapRawChoices(choices({ sides: "one", paper: "indextabs" }), profile).heldReason).toBeNull();
+    // Paper that can take both sides is not held for double-sided.
+    expect(mapRawChoices(choices({ sides: "two", staple: "top-left", paper: "cardstock" }), profile).heldReason).toBeNull();
+  });
+});

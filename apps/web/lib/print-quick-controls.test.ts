@@ -69,6 +69,8 @@ describe("live summary wording", () => {
     expect(liveSummaryLine({ ...c, sides: "two", edge: "long" })).toBe("4 pages · 1 copy · double-sided");
     expect(liveSummaryLine({ ...c, size: "tabloid" })).toBe("4 pages · 1 copy · single-sided · Tabloid / Ledger (11x17)");
     expect(liveSummaryLine({ ...c, paper: "cardstock" })).toBe("4 pages · 1 copy · single-sided · cardstock");
+    expect(liveSummaryLine({ ...c, paper: "labels" })).toBe("4 pages · 1 copy · single-sided · labels");
+    expect(liveSummaryLine({ ...c, paper: "custom2" })).toBe("4 pages · 1 copy · single-sided · custom type 2 paper");
     expect(liveSummaryLine({ ...c, sides: "two", staple: "top-left", punch: false, size: "tabloid", paper: "cardstock" })).toBe(
       "4 pages · 1 copy · double-sided · stapled · Tabloid / Ledger (11x17) · cardstock",
     );

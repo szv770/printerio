@@ -2,6 +2,7 @@
  * One-line summaries for the print form: the live line above the Print button and the line each closed
  * section shows under its title. Pure and display-only; what is actually sent is decided by print-choices.ts.
  */
+import { paperTypeNoun, type PaperTypeId } from "./paper-types";
 import type { BookletChoice, SidesChoice, StapleChoice } from "./print-choices";
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -18,8 +19,8 @@ export function liveSummaryLine(c: {
   edge?: "long" | "short";
   /** Tabloid is said out loud (Letter is the usual). */
   size?: "letter" | "tabloid";
-  /** Cardstock is said out loud (plain is the usual). */
-  paper?: "plain" | "cardstock";
+  /** Special paper is said out loud, in lower case (plain is the usual). */
+  paper?: PaperTypeId;
 }): string {
   const parts: string[] = [];
   if (c.pages && c.pages > 0) parts.push(plural(c.pages, "page", "pages"));
@@ -33,7 +34,7 @@ export function liveSummaryLine(c: {
     if (c.punch) parts.push("hole punch");
   }
   if (c.size === "tabloid") parts.push("Tabloid / Ledger (11x17)");
-  if (c.paper === "cardstock") parts.push("cardstock");
+  if (c.paper && c.paper !== "plain") parts.push(paperTypeNoun(c.paper));
   return parts.join(" · ");
 }
 

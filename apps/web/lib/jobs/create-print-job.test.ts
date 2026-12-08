@@ -433,6 +433,22 @@ describe("createPrintJob: user code stamp", () => {
     expect(readStamp(out, 0)?.text).toBe("SV42");
   });
 
+  it("special paper that cannot take a back (labels, transparencies, envelopes, index tabs) and cardstock get no stamp", async () => {
+    for (const paper of ["labels", "transparency", "envelope", "indextabs", "cardstock"]) {
+      withStamp({});
+      expect((await run(pdf3, baseOpts({ choices: { sides: "one", staple: "none", booklet: "none", copies: 1, pageRange: "", paper } as never }))).ok, paper).toBe(true);
+      expect(Object.keys(uploadsByName()), paper).toEqual(["original"]);
+      expect(insertedJob().derived_file_path, paper).toBeNull();
+      expect(insertedJob().finishing, paper).toMatchObject({ paperType: paper });
+    }
+  });
+
+  it("other special paper (coated) is stamped like plain paper", async () => {
+    withStamp({});
+    expect((await run(pdf3, baseOpts({ choices: { sides: "one", staple: "none", booklet: "none", copies: 1, pageRange: "", paper: "coated" } }))).ok).toBe(true);
+    expect(Object.keys(uploadsByName()).sort()).toEqual(["derived", "original"]);
+  });
+
   it("off: nothing is stamped and no derived file is made", async () => {
     withStamp({ stamp_enabled: false });
     expect((await run()).ok).toBe(true);
@@ -769,6 +785,22 @@ describe("createPrintJob: cardstock (finishing.paperType, no migration)", () => 
     use({ profile: profileRow({ output_mode: "queue", windows_queue_name: "Q", declared_capabilities: caps }) });
     const res = await run(pdf3, baseOpts({ choices: choicesOf({ paper: "cardstock" }) }));
     expect(res).toMatchObject({ ok: true, status: "held", heldReason: expect.stringMatching(/cardstock/) });
+  });
+
+  it("labels are stored and not held; a Windows-queue printer holds them by name", async () => {
+    use({ profile: profileRow({ declared_capabilities: caps }) });
+    const res = await run(pdf3, baseOpts({ choices: choicesOf({ paper: "labels" }) }));
+    expect(res).toMatchObject({ ok: true, status: "approved", heldReason: null });
+    expect(insertedJob().finishing).toMatchObject({ paperType: "labels" });
+    use({ profile: profileRow({ output_mode: "queue", windows_queue_name: "Q", declared_capabilities: caps }) });
+    const q = await run(pdf3, baseOpts({ choices: choicesOf({ paper: "labels" }) }));
+    expect(q).toMatchObject({ ok: true, status: "held", heldReason: expect.stringMatching(/not set up to choose labels/) });
+  });
+
+  it("only cardstock is held to Letter: coated paper on 11x17 goes through", async () => {
+    use({ profile: profileRow({ declared_capabilities: caps, declared_paper_sizes: ["letter", "11x17"] }) });
+    const res = await run(pdf3, baseOpts({ paperSize: "11x17", choices: choicesOf({ paper: "coated" }) }));
+    expect(res).toMatchObject({ ok: true, status: "approved", heldReason: null });
   });
 
   it("Print again: a stored cardstock job re-created from its row stores cardstock again", async () => {

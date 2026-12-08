@@ -150,6 +150,28 @@ describe("executeRawPrint", () => {
     expect(Buffer.concat(plain.received).toString("latin1")).not.toContain("MEDIATYPE");
   });
 
+  it("every other special paper type reaches the printer as MEDIATYPE=<TYPE> (all unproven)", async () => {
+    for (const t of ["labels", "envelope", "custom3", "thinpaper"] as const) {
+      const srv = await listen(() => {});
+      const res = await executeRawPrint({ raw: { ...raw(srv.port), mediaType: t }, request: req, pdf });
+      await srv.closed;
+      expect(res.ok).toBe(true);
+      const sent = Buffer.concat(srv.received).toString("latin1");
+      expect(sent).toContain(`@PJL SET MEDIATYPE=${t.toUpperCase()}`);
+      expect(sent.match(/MEDIATYPE/g)).toHaveLength(1);
+    }
+  });
+
+  it("an unknown paper type from the server is refused as invalid_job, never printed on plain paper", async () => {
+    let connections = 0;
+    const srv = await listen(() => {
+      connections++;
+    });
+    const res = await executeRawPrint({ raw: { ...raw(srv.port), mediaType: "constructor" as never }, request: req, pdf });
+    expect(res).toMatchObject({ ok: false, failure: { kind: "invalid_job" } });
+    expect(connections).toBe(0);
+  });
+
   it("a cardstock booklet is refused as invalid_job and nothing is sent", async () => {
     const res = await executeRawPrint({ raw: { ...raw(1), mediaType: "cardstock" as const }, request: { ...req, finishing: { staple: false, booklet: true, punch: false } }, pdf });
     expect(res).toMatchObject({ ok: false, failure: { kind: "invalid_job" } });

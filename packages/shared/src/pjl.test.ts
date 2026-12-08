@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPjlSettings, buildRawJob, MEDIATYPE_CARDSTOCK_UNPROVEN, PROVEN_FINISHING_COMBOS, sanitizePjlText, uniquePjlJobName } from "./pjl";
+import { buildPjlSettings, buildRawJob, isMediaType, MEDIA_TYPES, MEDIATYPE_CARDSTOCK_UNPROVEN, PROVEN_FINISHING_COMBOS, sanitizePjlText, uniquePjlJobName } from "./pjl";
 
 const base = { copies: 1, colorMode: "color" as const, duplex: true, jobName: "Quiz 3" };
 
@@ -73,6 +73,43 @@ describe("cardstock (MEDIATYPE, UNPROVEN) and plain jobs", () => {
     expect(ok).toMatchObject({ ok: true });
     expect(buildPjlSettings({ copies: 1, colorMode: "bw", duplex: true, jobName: "x", booklet: true, bindingSide: "left", mediaType: "cardstock" })).toMatchObject({ ok: false, reason: expect.stringMatching(/cardstock/) });
     expect(buildPjlSettings({ copies: 1, colorMode: "bw", duplex: false, jobName: "x", paper: "ledger", mediaType: "cardstock" })).toMatchObject({ ok: false, reason: expect.stringMatching(/Letter/) });
+  });
+});
+
+describe("every special paper type (MEDIATYPE, all UNPROVEN)", () => {
+  it("offers every MEDIATYPE the printer lists except AUTO, PLAIN and NONE", () => {
+    expect(MEDIA_TYPES).toHaveLength(25);
+    for (const t of ["auto", "plain", "none"]) expect(isMediaType(t)).toBe(false);
+    expect(MEDIA_TYPES).toContain("labels");
+    expect(MEDIA_TYPES).toContain("custom8");
+  });
+
+  it("isMediaType is a strict whitelist (no prototype names, no upper case, no non-strings)", () => {
+    for (const bad of ["constructor", "__proto__", "toString", "hasOwnProperty", "LABELS", "Labels", " labels", "", null, undefined, 3, {}]) {
+      expect(isMediaType(bad)).toBe(false);
+    }
+    for (const t of MEDIA_TYPES) expect(isMediaType(t)).toBe(true);
+  });
+
+  it("each type sends exactly one MEDIATYPE=<TYPE IN UPPER CASE> line before the copies", () => {
+    for (const t of MEDIA_TYPES) {
+      const r = buildPjlSettings({ copies: 1, colorMode: "bw", duplex: false, jobName: "x", mediaType: t });
+      expect(r).toEqual({ ok: true, settings: ["DUPLEX=OFF", `MEDIATYPE=${t.toUpperCase()}`, "QTY=1"] });
+    }
+  });
+
+  it("refuses a value outside the whitelist instead of sending it", () => {
+    for (const bad of ["plain", "auto", "LABELS", "constructor", "labels\r\n@PJL"]) {
+      const r = buildPjlSettings({ copies: 1, colorMode: "bw", duplex: false, jobName: "x", mediaType: bad as never });
+      expect(r).toMatchObject({ ok: false, reason: expect.stringMatching(/unknown paper type/) });
+    }
+  });
+
+  it("refuses any special paper with a booklet; only cardstock is held to Letter", () => {
+    for (const t of MEDIA_TYPES) {
+      expect(buildPjlSettings({ copies: 1, colorMode: "bw", duplex: true, jobName: "x", booklet: true, bindingSide: "left", mediaType: t })).toMatchObject({ ok: false, reason: expect.stringMatching(/booklet/) });
+    }
+    expect(buildPjlSettings({ copies: 1, colorMode: "bw", duplex: false, jobName: "x", paper: "ledger", mediaType: "labels" })).toEqual({ ok: true, settings: ["DUPLEX=OFF", "PAPER=LEDGER", "MEDIATYPE=LABELS", "QTY=1"] });
   });
 });
 

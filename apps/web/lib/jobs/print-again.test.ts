@@ -104,6 +104,12 @@ describe("formChoicesFromJob: every choice the job used", () => {
     expect(formChoicesFromJob(withCard).paper).toBe("cardstock");
     expect(pipelineSettingsFromJob(withCard).choices.paper).toBe("cardstock");
     expect(printAgainBanner(withCard)).toContain("cardstock");
+    const withLabels = job({ finishing: { staple: false, booklet: false, punch: false, paperType: "labels" } });
+    expect(formChoicesFromJob(withLabels).paper).toBe("labels");
+    expect(pipelineSettingsFromJob(withLabels).choices.paper).toBe("labels");
+    expect(printAgainBanner(withLabels)).toContain("labels (bypass tray)");
+    // A stored value outside the whitelist is read as plain paper.
+    expect(formChoicesFromJob(job({ finishing: { staple: false, booklet: false, punch: false, paperType: "__proto__" } })).paper).toBe("plain");
     expect(formChoicesFromJob(job({ finishing: { staple: false, booklet: false, punch: false, paperType: "plain" } })).paper).toBe("plain");
     expect(formChoicesFromJob(job({ finishing: null })).paper).toBe("plain");
     expect("paper" in pipelineSettingsFromJob(job()).choices).toBe(false);

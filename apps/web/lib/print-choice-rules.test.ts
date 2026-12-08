@@ -8,6 +8,7 @@ import {
   fitToPrinter,
   settleState,
   sizeFromPaperSize,
+  specialPaperWarning,
   type ChoiceState,
   type ChoiceTap,
 } from "./print-choice-rules";
@@ -213,7 +214,7 @@ const TABLE: Row[] = [
     from: { booklet: "left", sides: "two" },
     tap: { kind: "paper", value: "cardstock" },
     to: { sides: "two", paper: "cardstock" },
-    note: "Booklet turned off because cardstock comes from the bypass tray and can't be folded into a booklet.",
+    note: "Booklet turned off because a booklet can't be printed on cardstock.",
   },
   {
     name: "cardstock switches tabloid to Letter",
@@ -223,6 +224,46 @@ const TABLE: Row[] = [
     note: "Letter size because cardstock is only loaded in Letter.",
   },
   { name: "cardstock keeps double-sided, staple and punch (not known to conflict)", from: { sides: "two", punch: true }, tap: { kind: "paper", value: "cardstock" }, to: { sides: "two", punch: true, paper: "cardstock" }, note: null },
+  // --- special paper that takes print on one side only (labels, transparencies, envelopes, index tabs) ---
+  {
+    name: "labels switch double-sided, staple and punch off",
+    from: { sides: "two", edge: "short", staple: "top-left", punch: false },
+    tap: { kind: "paper", value: "labels" },
+    to: { paper: "labels" },
+    note: "Single-sided because labels can only be printed on one side. Staple turned off because labels can't be stapled.",
+  },
+  {
+    name: "envelopes switch hole punch off",
+    from: { punch: true },
+    tap: { kind: "paper", value: "envelope" },
+    to: { paper: "envelope" },
+    note: "Hole punch turned off because envelopes can't be hole punched.",
+  },
+  {
+    name: "transparencies turn a booklet off and go single-sided",
+    from: { booklet: "left", sides: "two" },
+    tap: { kind: "paper", value: "transparency" },
+    to: { paper: "transparency" },
+    note: "Booklet turned off because a booklet can't be printed on transparencies. Single-sided because transparencies can only be printed on one side.",
+  },
+  { name: "index tabs on Tabloid stay on Tabloid (only cardstock is Letter only)", from: { size: "tabloid" }, tap: { kind: "paper", value: "indextabs" }, to: { size: "tabloid", paper: "indextabs" }, note: null },
+  { name: "double-sided switches labels to plain", from: { paper: "labels" }, tap: { kind: "sides", value: "two" }, to: { sides: "two" }, note: "Plain paper because labels can only be printed on one side." },
+  { name: "a short-edge flip switches envelopes to plain", from: { paper: "envelope" }, tap: { kind: "edge", value: "short" }, to: { sides: "two", edge: "short" }, note: "Plain paper because envelopes can only be printed on one side." },
+  { name: "a staple switches labels to plain", from: { paper: "labels" }, tap: { kind: "staple", value: "top-left" }, to: { staple: "top-left" }, note: "Plain paper because labels can't be stapled." },
+  { name: "hole punch switches index tabs to plain", from: { paper: "indextabs" }, tap: { kind: "punch", value: true }, to: { punch: true }, note: "Plain paper because index tabs can't be hole punched." },
+  { name: "a booklet switches labels to plain", from: { paper: "labels" }, tap: { kind: "booklet", value: "right" }, to: { booklet: "right", sides: "two" }, note: "Double-sided for the booklet. Plain paper for the booklet." },
+  // --- other special paper behaves like cardstock, without the Letter-only rule ---
+  { name: "coated paper keeps double-sided and a staple", from: { sides: "two", staple: "top-left" }, tap: { kind: "paper", value: "coated" }, to: { sides: "two", staple: "top-left", paper: "coated" }, note: null },
+  { name: "colored paper turns a booklet off", from: { booklet: "left", sides: "two" }, tap: { kind: "paper", value: "color" }, to: { sides: "two", paper: "color" }, note: "Booklet turned off because a booklet can't be printed on colored paper." },
+  // --- the Labels preset ---
+  {
+    name: "the Labels preset sets everything labels need",
+    from: { sides: "two", edge: "short", booklet: "none", staple: "none", punch: true, size: "tabloid", paper: "plain" },
+    tap: { kind: "preset", value: "labels" },
+    to: { paper: "labels" },
+    note: "Labels: single-sided, Letter, no staple, no hole punch, no booklet, and no name stamp.",
+  },
+  { name: "the Labels preset from a booklet", from: { booklet: "left", sides: "two" }, tap: { kind: "preset", value: "labels" }, to: { paper: "labels" }, note: "Labels: single-sided, Letter, no staple, no hole punch, no booklet, and no name stamp." },
 ];
 
 describe("the rules table: one tap from a state gives a new state and a plain note", () => {
@@ -240,7 +281,8 @@ describe("every tap from every state (raw printer)", () => {
   const staples = ["none", "top-left", "top-right", "dual-left"] as const;
   const booklets = ["none", "left", "right"] as const;
   const sizes = ["letter", "tabloid"] as const;
-  const papers = ["plain", "cardstock"] as const;
+  // Plain, cardstock, every one-sided-only type, and two ordinary special types (the rest behave like those two).
+  const papers = ["plain", "cardstock", "labels", "transparency", "envelope", "indextabs", "coated", "custom1"] as const;
   const taps: ChoiceTap[] = [
     { kind: "sides", value: "one" },
     { kind: "sides", value: "two" },
@@ -254,6 +296,7 @@ describe("every tap from every state (raw printer)", () => {
     { kind: "punch", value: false },
     ...sizes.map((value) => ({ kind: "size", value }) as ChoiceTap),
     ...papers.map((value) => ({ kind: "paper", value }) as ChoiceTap),
+    { kind: "preset", value: "labels" },
   ];
   // Every SETTLED state (the ones the form can be in): the unsettled mixes are what settleState exists to repair.
   const states: ChoiceState[] = [];
@@ -264,7 +307,7 @@ describe("every tap from every state (raw printer)", () => {
 
   it("covers a meaningful number of states and taps", () => {
     expect(states.length).toBeGreaterThan(30);
-    expect(taps.length).toBe(17);
+    expect(taps.length).toBe(24);
   });
 
   it("the result is always consistent, the tap is honoured, and a note appears exactly when something else changed", () => {
@@ -282,6 +325,12 @@ describe("every tap from every state (raw printer)", () => {
         if (tap.kind === "punch") expect(r.state.punch, where).toBe(tap.value);
         if (tap.kind === "size") expect(r.state.size, where).toBe(tap.value);
         if (tap.kind === "paper") expect(r.state.paper, where).toBe(tap.value);
+        if (tap.kind === "preset") {
+          // The preset always explains itself, changed or not.
+          expect(r.state, where).toEqual(st({ paper: "labels" }));
+          expect(r.note, where).toMatch(/^Labels: single-sided/);
+          continue;
+        }
         // Never silent about a switch: a note appears exactly when a setting other than the tapped one changed.
         // (Implied by the tap itself: an edge tap means double-sided; single-sided resets the flip edge.)
         const implied = new Set<keyof ChoiceState>([tap.kind]);
@@ -310,7 +359,7 @@ describe("every tap from every state (raw printer)", () => {
         pageRange: "",
         ...(s.punch ? { punch: true } : {}),
         ...(s.sides === "two" && s.edge === "short" && s.booklet === "none" ? { flip: "short" as const } : {}),
-        ...(s.paper === "cardstock" ? { paper: "cardstock" as const } : {}),
+        ...(s.paper !== "plain" ? { paper: s.paper } : {}),
       };
       const mapped = mapRawChoices(choices, profile);
       expect(mapped.heldReason, JSON.stringify(s)).toBeNull();
@@ -333,6 +382,10 @@ describe("every tap from every state (raw printer)", () => {
     expect(held({ sides: "two", flip: "short", staple: "top-left" })).not.toBeNull();
     expect(held({ sides: "two", flip: "short", punch: true })).not.toBeNull();
     expect(held({ booklet: "left", paper: "cardstock" })).not.toBeNull();
+    expect(held({ booklet: "left", paper: "coated" })).not.toBeNull();
+    expect(held({ sides: "two", paper: "labels" })).not.toBeNull();
+    expect(held({ staple: "top-left", paper: "envelope" })).not.toBeNull();
+    expect(held({ punch: true, paper: "indextabs" })).not.toBeNull();
     expect(held({ booklet: "left", punch: true })).not.toBeNull();
     expect(held({ booklet: "left", staple: "top-left" })).not.toBeNull();
   });
@@ -358,6 +411,8 @@ describe("settleState: a starting mix (Print again, builder handoff, remembered)
   });
   it("cardstock on Tabloid becomes plain; two staples on double-sided become single-sided", () => {
     expect(settleState(st({ paper: "cardstock", size: "tabloid" }), RAW)).toEqual(st({ size: "tabloid" }));
+    expect(settleState(st({ paper: "labels", sides: "two", edge: "short", staple: "top-left", punch: true }), RAW)).toEqual(st({ paper: "labels" }));
+    expect(settleState(st({ paper: "labels", booklet: "left" }), RAW)).toEqual(st({ booklet: "left", sides: "two" }));
     expect(settleState(st({ staple: "dual-left", sides: "two" }), RAW)).toEqual(st({ staple: "dual-left" }));
   });
 });
@@ -386,7 +441,8 @@ describe("small helpers", () => {
     expect(sizeFromPaperSize("letter")).toBe("letter");
     expect(sizeFromPaperSize("a4")).toBe("letter");
   });
-  it("the cardstock warning says what to do and what happens otherwise", () => {
-    expect(CARDSTOCK_WARNING).toBe("Uses the bypass tray: load cardstock there first, or the printer will wait and hold up other jobs.");
+  it("the special paper warning says what to do and what happens otherwise", () => {
+    expect(CARDSTOCK_WARNING).toBe("Comes from the bypass tray: load cardstock there first, or the printer will wait and hold up every later job.");
+    expect(specialPaperWarning("labels")).toBe("Comes from the bypass tray: load labels there first, or the printer will wait and hold up every later job.");
   });
 });
