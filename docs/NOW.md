@@ -35,7 +35,7 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   1. **More file types: merged (#153; security review fixed, incl. the PC-wide file-sharing block the owner OK'd). Migration 0059
      APPLIED 2026-12-08.** Owner still to do: "Update server" -> run `tools/self-host/install-extras.ps1` once over Remote
      Desktop. Untested on Windows: the convert task, the Job Object cap, a real conversion. Then try a .docx, a .xlsx, an iPhone photo.
-  2. **More options: paper size merged (#155, searchable dropdown, Tabloid / Ledger); paper type in the PR after #155.** Every
+  2. **More options: paper size merged (#155, searchable dropdown, Tabloid / Ledger); paper type merged (#156).** Every
      MEDIATYPE except AUTO/NONE, each "New - untested", under a new "More options" (raw printers), plus a Labels preset
      (labels, single-sided, Letter, no staple/punch/booklet, no name stamp). Needs agent 0.2.3 (the website refuses special paper
      to an older agent). NO input-tray choice yet (capture a driver job with a tray chosen first); no new output trays. Owner test:
