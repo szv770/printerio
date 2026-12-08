@@ -105,6 +105,9 @@ describe("expectedRawPages (PAGE counts printed sides, measured 2026-11-01)", ()
     expect(expectedRawPages({ sourcePages: 6, copies: 3, booklet: true, bookletPaddingAdded: 2 })).toBe(12);
     expect(expectedRawPages({ sourcePages: 8, copies: 1, booklet: true, bookletPaddingAdded: 0 })).toBe(4);
   });
+  it("stamp-only backs are printed sides too: 3 single-sided pages + 3 stamp backs x 2 copies = 12", () => {
+    expect(expectedRawPages({ sourcePages: 3, copies: 2, booklet: false, bookletPaddingAdded: 0, stampBackPages: 3 })).toBe(12);
+  });
 });
 
 describe("JOB END", () => {

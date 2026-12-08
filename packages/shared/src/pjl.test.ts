@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPjlSettings, buildRawJob, MEDIATYPE_CARDSTOCK_UNPROVEN, PROVEN_FINISHING_COMBOS, sanitizePjlText, uniquePjlJobName } from "./pjl";
+import { buildPjlSettings, buildRawJob, isDuplexFinishingProven, MEDIATYPE_CARDSTOCK_UNPROVEN, PROVEN_FINISHING_COMBOS, sanitizePjlText, uniquePjlJobName } from "./pjl";
 
 const base = { copies: 1, colorMode: "color" as const, duplex: true, jobName: "Quiz 3" };
 
@@ -305,5 +305,20 @@ describe("buildPjlSettings: dual staple left and 3-hole punch", () => {
 
   it("existing corner staples are untouched", () => {
     expect(ok({ ...base, staple: "top-left" })).toContain("STAPLEOPTION=ONE");
+  });
+});
+
+describe("isDuplexFinishingProven (may a single-sided job be turned double-sided for the name stamp?)", () => {
+  it("no finishing and single corner staples: yes", () => {
+    expect(isDuplexFinishingProven({})).toBe(true);
+    expect(isDuplexFinishingProven({ staple: "top-left" })).toBe(true);
+    expect(isDuplexFinishingProven({ staple: "top-right" })).toBe(true);
+  });
+  it("punch alone: proven with duplex (P1)", () => {
+    expect(isDuplexFinishingProven({ punch: true })).toBe(true);
+  });
+  it("two staples, or a corner staple + punch: not proven with duplex", () => {
+    expect(isDuplexFinishingProven({ staple: "dual-left" })).toBe(false);
+    expect(isDuplexFinishingProven({ staple: "top-left", punch: true })).toBe(false);
   });
 });

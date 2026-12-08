@@ -28,6 +28,20 @@ export const PROVEN_FINISHING_COMBOS: FinishingCombo[] = [
   { duplex: true, staple: "dual-left", punch: false, proven: false, proof: "2026-11-01 labelled print P3 did NOT work: double-sided long edge with STAPLEOPTION=TWO gave ONE top-left staple, not two on the left. Held." },
 ];
 
+/**
+ * May a job with this staple/punch be sent double-sided LONG edge without picking an unproven finishing combination?
+ * No finishing and the single corner staples (top-left / top-right / bottom-left, mapped on duplex long-edge prints,
+ * see buildPjlSettings) are proven; two staples or a punch must be in PROVEN_FINISHING_COMBOS with duplex. Used to
+ * decide whether a single-sided job may be turned double-sided for the name stamp on the back.
+ */
+export function isDuplexFinishingProven(input: { staple?: StaplePosition | null; punch?: boolean }): boolean {
+  const staple = input.staple ?? "none";
+  const punch = !!input.punch;
+  if (staple !== "dual-left" && !punch) return true;
+  if (staple !== "none" && staple !== "top-left" && staple !== "dual-left") return false;
+  return PROVEN_FINISHING_COMBOS.some((c) => c.duplex && c.proven && c.staple === staple && c.punch === punch);
+}
+
 
 /**
  * UNPROVEN. The PJL line that asks for cardstock (so the printer picks the BYPASS tray, whose configured type is

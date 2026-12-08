@@ -85,6 +85,13 @@ describe("download-url: expectedPages (PAGE messages count printed sides: what t
     expect(pr.expectedPages).toBe(12);
     expect(pr.expectedSheets).toBeUndefined();
   });
+  it("name stamp on the backs: a single-sided job is sent double-sided and its stamp-only backs are counted", async () => {
+    job = { ...job, finishing: { staple: false, booklet: false, punch: false, stampBackPages: 3 }, source_pdf_pages: 3, booklet_padding_added: 0, copies: 2, duplex: false, derived_file_path: "d/x.pdf" };
+    const pr = (await (await get("?keepClaimed=1")).json()).printRequest;
+    expect(pr.duplex).toBe(true);
+    expect(pr.pageCount).toBe(6);
+    expect(pr.expectedPages).toBe(12);
+  });
 });
 
 describe("download-url: hole punch and two staples (left) reach the Agent", () => {

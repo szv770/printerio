@@ -1,5 +1,5 @@
 /**
- * The member "user code" stamped on page 1 of every printout, and the organization's stamp settings.
+ * The member "user code" stamped on every printout (on the back of each sheet: lib/pdf/stamp.ts stampPlacement), and the organization's stamp settings.
  * Pure helpers (no I/O) so the website, the IPP gateway pipeline and the admin pages agree on one meaning.
  * Design: docs/superpowers/specs/2026-10-20-printio-setup-design.md (Phase 3).
  */
