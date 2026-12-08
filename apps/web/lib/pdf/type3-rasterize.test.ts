@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PDFDocument, StandardFonts } from "pdf-lib";
-import { packPixels, rasterizePdf } from "./type3-rasterize";
+import { packPixels, rasterizePdf, rasterizeTimeBudgetMs } from "./type3-rasterize";
 import { hasType3Fonts, PICTURE_COPY_MAX_PAGES } from "./type3-fonts";
 
 async function textPdf(pages: number): Promise<Uint8Array> {
@@ -39,6 +39,13 @@ describe("rasterizePdf", () => {
   it("returns a failure (never throws) for bytes that are not a PDF", async () => {
     const r = await rasterizePdf(new Uint8Array([1, 2, 3]), { color: false });
     expect(r.ok).toBe(false);
+  });
+});
+
+describe("rasterizeTimeBudgetMs", () => {
+  it("grows with the page count and stays under the gateway's 60 s wait", () => {
+    expect(rasterizeTimeBudgetMs(2)).toBeLessThan(rasterizeTimeBudgetMs(30));
+    expect(rasterizeTimeBudgetMs(PICTURE_COPY_MAX_PAGES)).toBeLessThan(60_000);
   });
 });
 

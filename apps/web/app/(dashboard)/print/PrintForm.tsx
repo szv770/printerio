@@ -7,7 +7,7 @@ import { parsePageRange } from "@printio/shared";
 import { bookletBlankPagesNote } from "@/lib/booklet-note";
 import { PagePicker } from "@/components/print/PagePicker";
 import { Button, Card, Collapsible, FieldError, FieldLabel, FormError, Input, Segmented, Spinner, StatusDot, Switch } from "@/components/ui";
-import { hasType3Fonts, PICTURE_COPY_MAX_PAGES, TYPE3_HELD_MESSAGE, TYPE3_PICTURE_NOTICE } from "@/lib/pdf/type3-fonts";
+import { hasType3Fonts, PICTURE_COPY_MAX_PAGES, TYPE3_CHOICE_TITLE, TYPE3_HELD_MESSAGE, TYPE3_PICTURE_COPY_HINT } from "@/lib/pdf/type3-fonts";
 import { formatFileSize, precheckPdfHeader, precheckSelectedFile, shouldPreviewInBrowser } from "@/lib/pdf/client-precheck";
 import { renderPdfPageToCanvas } from "@/lib/pdf/render-page";
 import { MAX_COPIES, buildSummary } from "@/lib/print-choices";
@@ -118,7 +118,10 @@ export function PrintForm({
   const [fileName, setFileName] = useState<string | null>(null);
   const [fileSizeLabel, setFileSizeLabel] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
-  const [fileNotice, setFileNotice] = useState<string | null>(null);
+  /** Type 3 fonts (they can crash the printer): "ask" shows the yellow choice card, "agreed" = print a picture copy. */
+  const [type3, setType3] = useState<"none" | "ask" | "agreed">("none");
+  /** fileVersion when Print was last pressed: a server "needs the picture-copy choice" answer belongs to that file only. */
+  const [submittedFileVersion, setSubmittedFileVersion] = useState<number | null>(null);
   const [thumbnailReady, setThumbnailReady] = useState(false);
   const [thumbnailLoading, setThumbnailLoading] = useState(false);
   /** Set when a file is too large to parse/render safely in the browser (see shouldPreviewInBrowser) - the upload itself is unaffected. */
@@ -253,7 +256,8 @@ export function PrintForm({
   const formSignature = JSON.stringify([fileVersion, profileId, effBooklet, effSides, effStaple, copiesText.trim(), rangeText]);
   const needsBookletConfirm =
     state.needsBookletConfirm && askedSignature === formSignature && dismissedState !== state ? state.needsBookletConfirm : undefined;
-  const serverError = state.error && state.error !== state.fieldErrors?.pageRange ? state.error : null;
+  // The Type 3 answer is shown as the yellow choice card instead of a red error.
+  const serverError = state.error && !state.needsPictureCopy && state.error !== state.fieldErrors?.pageRange ? state.error : null;
 
   // The booklet padding question replaces the Submit button. On a phone the button the user just tapped is at
   // the bottom of the viewport and the question appears above it, so without this it reads as "nothing happened".
@@ -290,7 +294,7 @@ export function PrintForm({
     setEstimatedPages(null);
     setPickedBytes(null);
     setFileError(null);
-    setFileNotice(null);
+    setType3("none");
     setFileName(file?.name ?? null);
     setFileSizeLabel(file ? formatFileSize(file.size) : null);
     setThumbnailLoading(false);
@@ -335,12 +339,12 @@ export function PrintForm({
       const doc = await PDFDocument.load(bytes, { updateMetadata: false });
       if (superseded()) return;
       if (blockType3Fonts && hasType3Fonts(doc)) {
-        // Printio prints a picture copy of these (up to a page limit); longer ones are refused with the explanation.
+        // The member chooses: a picture copy (up to a page limit) or another file. Longer ones are refused with the explanation.
         if (doc.getPageCount() > PICTURE_COPY_MAX_PAGES) {
           rejectSelectedFile(input, TYPE3_HELD_MESSAGE);
           return;
         }
-        setFileNotice(TYPE3_PICTURE_NOTICE);
+        setType3("ask");
       }
       setEstimatedPages(doc.getPageCount());
       // Attachments/JavaScript are not rejected: the server strips them (lib/pdf/sanitize.ts) before printing.
@@ -383,7 +387,32 @@ export function PrintForm({
     return null;
   }
 
-  const canSubmit = hasPrinters && !rangeError && copiesValid && !fileError;
+  // The server can also ask (a file too large to check in the browser): then the same card shows for that file.
+  const serverAsksPictureCopy = !!state.needsPictureCopy && submittedFileVersion === fileVersion;
+  const type3Ask = type3 === "ask" || (serverAsksPictureCopy && type3 !== "agreed");
+  const canSubmit = hasPrinters && !rangeError && copiesValid && !fileError && !type3Ask;
+
+  /** "Choose another file" on the Type 3 card: clears the pick and opens the file picker again. */
+  function chooseAnotherFile() {
+    const input = formRef.current?.querySelector<HTMLInputElement>('input[name="file"]');
+    fileRun.current += 1;
+    setFileVersion((v) => v + 1);
+    fileSnapshots.current.clear();
+    staged.current = null;
+    setPickedBytes(null);
+    setType3("none");
+    setFileError(null);
+    setFileName(null);
+    setFileSizeLabel(null);
+    setEstimatedPages(null);
+    setThumbnailLoading(false);
+    setThumbnailReady(false);
+    setPreviewSkipped(false);
+    if (input) {
+      input.value = "";
+      input.click();
+    }
+  }
 
   /**
    * Submitted by hand (not `<form action>`): React 19 resets an uncontrolled form after an action finishes,
@@ -402,6 +431,8 @@ export function PrintForm({
           ? "No printer is connected yet."
           : fileError
             ? fileError
+            : type3Ask
+              ? TYPE3_CHOICE_TITLE
             : !copiesValid
               ? `Enter a number of copies from 1 to ${MAX_COPIES}.`
               : (rangeError ?? "Check the highlighted fields and try again."),
@@ -413,6 +444,7 @@ export function PrintForm({
     const data = new FormData(e.currentTarget);
     // No extra question for a booklet: blank pages are simply added at the end (the inline note says how many).
     if (confirming || effBooklet !== "none") data.set("confirmBookletPadding", "true");
+    if (type3 === "agreed") data.set("pictureCopy", "agreed");
     const picked = data.get("file");
     if (picked instanceof File && picked.size > 0) {
       try {
@@ -430,6 +462,7 @@ export function PrintForm({
       }
     }
     setAskedSignature(formSignature);
+    setSubmittedFileVersion(fileVersion);
     startTransition(() => formAction(data));
   }
 
@@ -644,10 +677,34 @@ export function PrintForm({
             </>
           )}
         </div>
-        {fileNotice && !fileError && (
+        {type3Ask && !fileError && (
+          <div
+            role="alert"
+            data-testid="type3-choice"
+            className="mt-2 rounded-[var(--radius-card)] border-2 border-[var(--color-warning)] bg-[var(--color-warning-soft)] p-4 text-sm"
+          >
+            <p className="flex items-start gap-1.5 text-[15px] font-semibold leading-6">
+              <AlertTriangle className="mt-1 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{TYPE3_CHOICE_TITLE}</span>
+            </p>
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              <Button type="button" size="lg" onClick={() => {
+                  setType3("agreed");
+                  setClientError(null);
+                }}>
+                Print as a picture copy
+              </Button>
+              <Button type="button" variant="outline" size="lg" onClick={chooseAnotherFile}>
+                Choose another file
+              </Button>
+            </div>
+            <p className="mt-2 text-[var(--color-text-2)]">A picture copy prints safely. {TYPE3_PICTURE_COPY_HINT}</p>
+          </div>
+        )}
+        {type3 === "agreed" && !fileError && (
           <p role="status" className="mt-2 flex items-start gap-1.5 text-sm text-[var(--color-muted)]">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{fileNotice}</span>
+            <span>Printing as a picture copy. {TYPE3_PICTURE_COPY_HINT}</span>
           </p>
         )}
         {fileError && (

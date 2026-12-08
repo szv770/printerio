@@ -19,6 +19,10 @@ experiment: `docs/kyocera-raw-print.md`. Throwaway IPP test server: `tools/ipp-s
 Next steps are listed at the bottom of `docs/ipp-printing.md` (Apple tests, Chromebook check, raw-print
 replay, then Phase 1 gateway).
 
+## Start here: `docs/NOW.md`
+The live handoff (what is live, what is half-built, what waits on the owner). The owner swaps between two Claude
+accounts, so update it and push before you stop.
+
 ## Where things stand (gateway build)
 Read `docs/STATE-2026-11-01.md` first (newest: where it runs now - the owner's own PC, not Vercel -, printer facts, what is built, what is next,
 how the owner likes to work, practical gotchas). Then `docs/HANDOFF.md` (older: the gateway build) for what was built, what is untested and the follow-ups.

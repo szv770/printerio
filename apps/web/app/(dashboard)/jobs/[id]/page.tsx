@@ -2,7 +2,7 @@ import { printerSaysLine } from "@/lib/printers/status-label";
 import { finishingLabel } from "@/lib/jobs/finishing-label";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronLeft, FileText, History } from "lucide-react";
+import { ChevronLeft, FileText, History, ImageIcon } from "lucide-react";
 import { routes } from "@/lib/routes";
 import { createClient } from "@/lib/supabase/server";
 import { requireSessionOrRedirect } from "@/lib/auth/session";
@@ -17,6 +17,7 @@ import { CancelJobButton } from "./CancelJobButton";
 import { RetryJobButton } from "./RetryJobButton";
 import { jobActionPlan } from "@/lib/jobs/action-plan";
 import { LocalTime } from "../LocalTime";
+import { PICTURE_COPY_JOB_NOTE } from "@/lib/pdf/type3-fonts";
 
 /** The approver's own words, recorded on the REJECTED event alongside the
  *  approval_actions row (app/admin/approvals/actions.ts). Read from the
@@ -41,6 +42,11 @@ function printerConfirmationFrom(events: { event_type: string; metadata: unknown
     return typeof message === "string" && /^Printer confirmed [0-9]+ of [0-9]+ pages?$/.test(message.trim()) ? message.trim() : null;
   }
   return null;
+}
+
+/** The job printed as a picture copy (Type 3 fonts, lib/jobs/create-print-job.ts): recorded on its PDF_UPLOADED event. */
+function printedAsPicturesFrom(events: { event_type: string; metadata: unknown }[]): boolean {
+  return events.some((e) => e.event_type === "PDF_UPLOADED" && (e.metadata as { printedAsPictures?: unknown } | null)?.printedAsPictures === true);
 }
 
 export default async function JobDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -136,6 +142,13 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
         printerNote={printerNote}
         actions={actions}
       />
+
+      {printedAsPicturesFrom(eventRows) && (
+        <p data-testid="picture-copy-note" className="mt-3 flex items-start gap-1.5 text-sm text-[var(--color-muted)]">
+          <ImageIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{PICTURE_COPY_JOB_NOTE}</span>
+        </p>
+      )}
 
       <div className="mt-4 flex flex-col gap-3">
         <Collapsible

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { preflightPdf } from "@/lib/pdf/preflight";
-import { TYPE3_HELD_MESSAGE } from "@/lib/pdf/type3-fonts";
+import { TYPE3_HELD_MESSAGE, TYPE3_NEEDS_CHOICE_MESSAGE } from "@/lib/pdf/type3-fonts";
 import { withSizeAliases } from "@/lib/paper-sizes";
 import { rasterizePdf } from "@/lib/pdf/type3-rasterize";
 import { bookletSheetChoice, padAndImposeBooklet, type BookletSheet } from "@/lib/pdf/booklet-build";
@@ -48,6 +48,12 @@ export interface JobOptions {
   bookletSheet?: BookletSheet;
   /** Create the job as held with this plain-language reason (wins over the printer's own held reason). */
   forcedHeldReason?: string;
+  /**
+   * Website jobs only: the member chose "Print as a picture copy" for a PDF with Type 3 fonts. Without it such a web
+   * job is refused (code "needs_picture_copy_choice"), never sent raw. Print-dialog (IPP) jobs always get the
+   * picture copy: the member is not on the site to choose.
+   */
+  pictureCopyConsent?: boolean;
   /** Where the job came from. Default "web". */
   source?: "web" | "ipp";
   /** member_devices.id, for source "ipp". */
@@ -65,6 +71,7 @@ const OPEN_JOB_STATUSES = ["held", "pending_approval", "approved", "claimed", "d
 
 export type CreatePrintJobErrorCode =
   | "invalid_request"
+  | "needs_picture_copy_choice"
   | "rate_limited"
   | "printer_unavailable"
   | "unsupported_option"
@@ -267,10 +274,14 @@ export async function createPrintJob(
   const preflight = await preflightPdf(originalBytes, { maxSizeBytes: maxUploadBytes });
   if (!preflight.ok) return fail(preflight.reason, "bad_pdf");
   // Type 3 fonts have crashed the printer's PDF reader (2026-11-15). Printio draws such a file page by page into a
-  // picture copy (lib/pdf/type3-rasterize.ts) and prints that instead; if it cannot (too many pages, too slow), the job
-  // is held with a plain message. PRINTIO_ALLOW_TYPE3_FONTS=1 sends them as they are again.
+  // picture copy (lib/pdf/type3-rasterize.ts) and prints that instead. Owner's decision (2026-12-08): a website job
+  // needs the member's explicit "Print as a picture copy" (otherwise refused, nothing stored); a print-dialog job
+  // gets it automatically and the job page says so. Only if the conversion fails (too many pages, too slow, too
+  // big) is the job held with a plain message. PRINTIO_ALLOW_TYPE3_FONTS=1 sends them as they are again.
+  const type3Guarded = !!preflight.hasType3Fonts && process.env.PRINTIO_ALLOW_TYPE3_FONTS !== "1";
+  if (type3Guarded && source === "web" && !opts.pictureCopyConsent) return fail(TYPE3_NEEDS_CHOICE_MESSAGE, "needs_picture_copy_choice");
   let pictureCopy: Uint8Array | null = null;
-  if (preflight.hasType3Fonts && process.env.PRINTIO_ALLOW_TYPE3_FONTS !== "1" && !heldReason) {
+  if (type3Guarded && !heldReason) {
     const drawn = await rasterizePdf(preflight.sanitizedBytes ?? originalBytes, { color: colorMode === "color" });
     if (drawn.ok) {
       pictureCopy = drawn.bytes;

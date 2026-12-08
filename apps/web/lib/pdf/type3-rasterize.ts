@@ -9,13 +9,29 @@ import { PDFDocument, PDFRawStream, concatTransformationMatrix, drawObject, popG
  * pictures: every page is drawn by pdf.js on the server and stored as one grey (or colour) image at the same page
  * size. The printer then never sees the fonts. It printed fine when the owner did this by hand on 2026-11-15.
  *
- * Limits keep one upload from hogging the server: at most MAX_PAGES pages and a total time budget. Over either, the
- * caller falls back to holding the job with the plain message. Text is no longer selectable in the converted copy
+ * Limits keep one upload from hogging the server: at most PICTURE_COPY_MAX_PAGES pages, a time budget that grows
+ * with the page count, and a cap on the size of the result. Over any of them, the caller falls back to holding the
+ * job with the plain message (the last resort). Text is no longer selectable in the converted copy
  * (the stored original is untouched); that does not matter on paper.
  */
 
 
-const TIME_BUDGET_MS = 90_000;
+/**
+ * Time budget: a fixed start plus a share per page, never more than the cap. A page takes about 0.1-0.2 s here
+ * (measured 2026-12-08), so this leaves several times that. The cap stays under the IPP gateway's 60 s wait for
+ * the finalize answer (apps/gateway/src/web-client.ts), leaving room for the upload that follows.
+ */
+const TIME_BUDGET_BASE_MS = 10_000;
+const TIME_BUDGET_PER_PAGE_MS = 500;
+const TIME_BUDGET_MAX_MS = 40_000;
+export function rasterizeTimeBudgetMs(pages: number): number {
+  return Math.min(TIME_BUDGET_MAX_MS, TIME_BUDGET_BASE_MS + TIME_BUDGET_PER_PAGE_MS * Math.max(0, pages));
+}
+/**
+ * Largest picture copy kept (compressed image bytes). A dense grey text page is about 0.5 MB, so this is roughly
+ * 80+ pages of dense text and far more for ordinary pages; it keeps the stored derived file under the storage limit.
+ */
+const MAX_OUTPUT_BYTES = 45 * 1024 * 1024;
 const GRAY_DPI = 300;
 const COLOR_DPI = 200;
 /** Largest pixel count per page (guards a huge page size). Letter at 300 dpi is about 8.4 million. */
@@ -92,7 +108,8 @@ export async function rasterizePdf(bytes: Uint8Array, opts: { color: boolean }):
     if (!factory) return { ok: false, reason: "no drawing surface on this server" };
 
     const out = await PDFDocument.create();
-    const deadline = Date.now() + TIME_BUDGET_MS;
+    const deadline = Date.now() + rasterizeTimeBudgetMs(doc.numPages);
+    let outputBytes = 0;
     const dpi = opts.color ? COLOR_DPI : GRAY_DPI;
     for (let n = 1; n <= doc.numPages; n++) {
       if (Date.now() > deadline) return { ok: false, reason: "took too long" };
@@ -115,6 +132,9 @@ export async function rasterizePdf(bytes: Uint8Array, opts: { color: boolean }):
           await page.render({ canvasContext: target.context, canvas: target.canvas, viewport, background: "rgb(255,255,255)" }).promise;
           const { data } = target.context.getImageData(0, 0, pxW, pxH);
           const packed = packPixels(data, pxW * pxH, opts.color);
+          const compressed = deflateSync(packed, { level: 6 });
+          outputBytes += compressed.byteLength;
+          if (outputBytes > MAX_OUTPUT_BYTES) return { ok: false, reason: "picture copy too large" };
           const stream = PDFRawStream.of(
             out.context.obj({
               Type: "XObject",
@@ -125,7 +145,7 @@ export async function rasterizePdf(bytes: Uint8Array, opts: { color: boolean }):
               BitsPerComponent: 8,
               Filter: "FlateDecode",
             }),
-            deflateSync(packed, { level: 6 }),
+            compressed,
           );
           const ref = out.context.register(stream);
           const pdfPage = out.addPage([pageW, pageH]);
