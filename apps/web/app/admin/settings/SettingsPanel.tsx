@@ -290,8 +290,8 @@ export function SettingsPanel({
       >
         <div className="flex flex-col gap-5">
           <Switch
-            label="Stamp a code on page 1 of every print"
-            description="A small, faint code in the bottom-right corner, so you can tell at the printer whose pile is whose. Booklet covers and every copy carry it. Each person's code is set on the Users page. Applies to new jobs only."
+            label="Stamp a code on the back of every sheet"
+            description="A small, faint code in the bottom-right corner of each sheet's back, so you can tell at the printer whose pile is whose. One-sided jobs print double-sided with only the code on the back. Booklet covers and every copy carry it. Each person's code is set on the Users page. Applies to new jobs only."
             checked={v.stampEnabled}
             onChange={(e) => change("stampEnabled", e.target.checked)}
             disabled={dis}

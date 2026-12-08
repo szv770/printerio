@@ -158,7 +158,7 @@ export interface UserCodeChangeState {
   error?: string;
 }
 
-/** Sets organization_members.user_code - the short code stamped on page 1 of this member's printouts. Blank
+/** Sets organization_members.user_code - the short code stamped on the back of every sheet of this member's printouts. Blank
  *  clears it (a new unique code is generated and saved the next time one is needed). Letters and digits only, unique per organization. */
 export async function changeMemberUserCodeAction(
   _prev: UserCodeChangeState,

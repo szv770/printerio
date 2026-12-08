@@ -108,7 +108,7 @@ export async function updateAdminsBypassRestrictionsAction(
   };
 }
 
-/** Updates the organization-level print stamp: whether every job gets its sender's user code stamped on page 1,
+/** Updates the organization-level print stamp: whether every job gets its sender's user code stamped on the back of every sheet,
  *  what it shows, and how dark it is (organization_settings.stamp_*, supabase/migrations/0033_print_stamp.sql).
  *  Applies to jobs created from now on; a job already created keeps the file it was created with. A checked
  *  checkbox submits "on"; an unchecked one submits nothing, so its absence means off. */

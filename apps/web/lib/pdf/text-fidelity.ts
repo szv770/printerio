@@ -97,6 +97,8 @@ export interface TextFidelityInput {
   sourcePages: readonly number[] | null;
   /** The derived file is an imposed booklet (two source pages per sheet side). */
   booklet: boolean;
+  /** Not for booklets: the stamp-only backs stampBacks added ("single": a blank after every page; "duplex": one blank at the end of an odd count). */
+  stampBacks?: "single" | "duplex" | null;
   budgetMs?: number;
 }
 
@@ -118,6 +120,10 @@ export async function checkTextFidelity(input: TextFidelityInput): Promise<TextF
       expected = bookletPageOrder(padded.length)
         .flatMap((s) => [s.front, s.back])
         .map(([l, r]) => [...(padded[l - 1]! + padded[r - 1]!)].sort().join(""));
+    } else if (input.stampBacks === "single") {
+      expected = sources.flatMap((c) => [c, ""]);
+    } else if (input.stampBacks === "duplex" && sources.length % 2 === 1) {
+      expected = [...sources, ""];
     } else {
       expected = sources;
     }
