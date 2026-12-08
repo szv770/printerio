@@ -7,7 +7,8 @@ import { PRINTER_NOT_ALLOWED_MESSAGE } from "@/lib/printers/access";
 import { parsePageRange } from "@printio/shared";
 import { bookletBlankPagesNote } from "@/lib/booklet-note";
 import { PagePicker } from "@/components/print/PagePicker";
-import { Button, Card, Collapsible, FieldError, FieldLabel, FormError, Input, Segmented, Spinner, StatusDot, Switch } from "@/components/ui";
+import { Button, Card, Collapsible, FieldError, FieldLabel, FormError, Input, SearchSelect, Segmented, Spinner, StatusDot, Switch, type SearchSelectOption } from "@/components/ui";
+import { paperSizeById, paperSizeMatches } from "@/lib/paper-catalog";
 import { hasType3Fonts, PICTURE_COPY_MAX_PAGES, TYPE3_CHOICE_TITLE, TYPE3_HELD_MESSAGE, TYPE3_PICTURE_COPY_HINT } from "@/lib/pdf/type3-fonts";
 import { formatFileSize, precheckPdfHeader, precheckSelectedFile, shouldPreviewInBrowser } from "@/lib/pdf/client-precheck";
 import { renderPdfPageToCanvas } from "@/lib/pdf/render-page";
@@ -98,6 +99,12 @@ function clampCopies(n: number): number {
  * Every visible control must do something: colour and paper size are only shown for printers that honour them
  * (Windows-queue printers); a raw-port printer's colour/paper settings are unverified, so they are hidden.
  */
+/** The two sizes the Print page offers today, from the paper catalog (names, measurements, other names for the search). */
+const PAPER_SIZE_OPTIONS: SearchSelectOption<SizeValue>[] = (["letter", "tabloid"] as const).map((id) => {
+  const p = paperSizeById(id)!;
+  return { value: id, label: p.label, detail: p.detail };
+});
+
 export function PrintForm({
   printerProfiles,
   maxUploadBytes,
@@ -997,14 +1004,14 @@ export function PrintForm({
         {/* The hidden input carries the printer's own spelling of the size (a raw printer asks for "11x17"). */}
         <input type="hidden" name="paperSize" value={eff.size === "tabloid" ? tabloidValue : letterValue} />
         {offersTabloid && (
-          <Segmented<SizeValue>
-            label="Page size"
+          <SearchSelect<SizeValue>
+            label="Paper size"
             value={eff.size}
             onChange={(v) => tap({ kind: "size", value: v })}
-            options={[
-              { value: "letter", label: "Letter" },
-              { value: "tabloid", label: "Tabloid (11x17)" },
-            ]}
+            options={PAPER_SIZE_OPTIONS}
+            matches={(q, o) => paperSizeMatches(q, paperSizeById(o.value)!)}
+            placeholder="Search: tabloid, ledger, 11x17..."
+            emptyText="No paper size on this printer matches"
           />
         )}
 

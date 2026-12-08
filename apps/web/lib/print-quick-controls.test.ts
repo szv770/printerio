@@ -67,15 +67,15 @@ describe("live summary wording", () => {
   it("says the short edge, Tabloid and cardstock out loud", () => {
     expect(liveSummaryLine({ ...c, sides: "two", edge: "short" })).toBe("4 pages · 1 copy · double-sided, short edge");
     expect(liveSummaryLine({ ...c, sides: "two", edge: "long" })).toBe("4 pages · 1 copy · double-sided");
-    expect(liveSummaryLine({ ...c, size: "tabloid" })).toBe("4 pages · 1 copy · single-sided · Tabloid (11x17)");
+    expect(liveSummaryLine({ ...c, size: "tabloid" })).toBe("4 pages · 1 copy · single-sided · Tabloid / Ledger (11x17)");
     expect(liveSummaryLine({ ...c, paper: "cardstock" })).toBe("4 pages · 1 copy · single-sided · cardstock");
     expect(liveSummaryLine({ ...c, sides: "two", staple: "top-left", punch: false, size: "tabloid", paper: "cardstock" })).toBe(
-      "4 pages · 1 copy · double-sided · stapled · Tabloid (11x17) · cardstock",
+      "4 pages · 1 copy · double-sided · stapled · Tabloid / Ledger (11x17) · cardstock",
     );
   });
   it("a booklet is a booklet whatever the edge was (and a Tabloid booklet says so)", () => {
     expect(liveSummaryLine({ ...c, sides: "two", booklet: "left", edge: "short" })).toBe("4 pages · 1 copy · booklet");
-    expect(liveSummaryLine({ ...c, sides: "two", booklet: "left", size: "tabloid" })).toBe("4 pages · 1 copy · booklet · Tabloid (11x17)");
+    expect(liveSummaryLine({ ...c, sides: "two", booklet: "left", size: "tabloid" })).toBe("4 pages · 1 copy · booklet · Tabloid / Ledger (11x17)");
   });
   it("the Color section's line", () => {
     expect(summarizeColor({ colorMode: "bw" })).toBe("Black & white");
