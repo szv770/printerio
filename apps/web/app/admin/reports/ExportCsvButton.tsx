@@ -5,8 +5,11 @@ import { Download } from "lucide-react";
 /** RFC 4180-ish escaping - wrap in quotes and double any embedded quote
  *  whenever a cell contains a comma, quote, or newline; otherwise leave it
  *  bare (keeps the common case - plain numbers/names - readable unquoted). */
-function csvCell(value: string): string {
-  if (/[",\n]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
+export function csvCell(value: string): string {
+  // A cell starting with = + - @ (or tab / CR) runs as a formula in Excel or Sheets (a member's name could be "=HYPERLINK(...)").
+  // A leading ' makes it text. Plain numbers such as -3 or -1.50 are left alone.
+  if (/^[=+\-@\t\r]/.test(value) && !/^-?\d+(\.\d+)?$/.test(value)) value = `'${value}`;
+  if (/[",\n\r]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
   return value;
 }
 

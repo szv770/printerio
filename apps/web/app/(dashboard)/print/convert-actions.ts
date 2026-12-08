@@ -9,8 +9,10 @@ import {
   AGENT_ONLINE_MS,
   CONVERSION_MESSAGES,
   conversionSourcePath,
+  expireStaleConversions,
   isOfficeExt,
   isOwnConversionSource,
+  officeUploadLimit,
   viewConversion,
   type ConversionView,
 } from "@/lib/convert/conversions";
@@ -36,7 +38,7 @@ async function guard() {
     .select("max_upload_size_bytes")
     .eq("organization_id", session.membership.organization_id)
     .maybeSingle();
-  const maxBytes = settings?.max_upload_size_bytes ?? DEFAULT_MAX_UPLOAD_BYTES;
+  const maxBytes = officeUploadLimit(settings?.max_upload_size_bytes ?? DEFAULT_MAX_UPLOAD_BYTES);
   return { session, membership: session.membership, db, maxBytes } as const;
 }
 
@@ -88,13 +90,19 @@ export async function startConversionAction(path: string, ext: string): Promise<
     return { ok: false, error: tooLarge(g.maxBytes) };
   }
 
+  await expireStaleConversions(g.db, g.session.userId);
   const { data: row, error } = await g.db
     .from("file_conversions")
     .insert({ organization_id: g.membership.organization_id, requested_by: g.session.userId, ext, source_path: path, source_bytes: size })
     .select("id")
     .single();
+  if (error?.code === "23505") {
+    // One queued or claimed conversion per member (and each upload once): migration 0059's unique indexes.
+    await g.db.storage.from(PRINT_JOBS_BUCKET).remove([path]);
+    return { ok: false, error: CONVERSION_MESSAGES.busy! };
+  }
   if (error || !row) {
-    // Most likely before migration 0058 is applied: the converter is not set up yet, which is what the member is told.
+    // Most likely before migration 0059 is applied: the converter is not set up yet, which is what the member is told.
     logger.error("could not queue a conversion", { userId: g.session.userId, error: error?.message });
     await g.db.storage.from(PRINT_JOBS_BUCKET).remove([path]);
     return { ok: false, error: CONVERSION_MESSAGES.not_installed! };

@@ -2,7 +2,7 @@ import { apiError } from "@/lib/api-errors";
 import { loadLeasedConversion, requireAgent } from "@/lib/convert/agent-conversions";
 import { conversionResultPath, MAX_CONVERTED_PDF_BYTES } from "@/lib/convert/conversions";
 import { PRINT_JOBS_BUCKET } from "@/lib/storage";
-
+import { readBodyCapped } from "@/lib/http/read-capped";
 /**
  * See docs/agent-api.md. The lease holder sends the PDF (body: application/pdf, at most 100 MB, must start with %PDF-). Stored
  * at gateway-intake/<member>/<conversion id>.pdf; the member's file is deleted. The PDF is not trusted: the print action runs
@@ -17,13 +17,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   const declared = Number(request.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > MAX_CONVERTED_PDF_BYTES) return apiError(413, "too_large", "The PDF is too large.");
-  let pdf: Uint8Array;
+  let pdf: Uint8Array | null;
   try {
-    pdf = new Uint8Array(await request.arrayBuffer());
+    pdf = await readBodyCapped(request, MAX_CONVERTED_PDF_BYTES);
   } catch {
     return apiError(400, "invalid_body", "The PDF did not arrive.");
   }
-  if (pdf.length > MAX_CONVERTED_PDF_BYTES) return apiError(413, "too_large", "The PDF is too large.");
+  if (!pdf) return apiError(413, "too_large", "The PDF is too large.");
   if (new TextDecoder().decode(pdf.subarray(0, 5)) !== "%PDF-") return apiError(400, "invalid_body", "The body is not a PDF.");
 
   const resultPath = conversionResultPath(conversion.requested_by, conversion.id);

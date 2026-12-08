@@ -34,7 +34,10 @@ export default async function PrinterAccessPage({ params }: { params: Promise<{ 
   const nameOf = new Map(
     (people ?? []).map((p) => {
       const prof = p.profiles as { display_name?: string | null; email?: string | null } | null;
-      return [p.user_id, prof?.display_name || prof?.email || "Unnamed"] as const;
+      // A printer manager who is not an admin sees names, not everyone's email (security review L3): a member with no name
+      // shows as a masked address, enough to tell people apart.
+      const email = prof?.email ? (rights.isAdmin ? prof.email : maskEmail(prof.email)) : null;
+      return [p.user_id, prof?.display_name || email || "Unnamed"] as const;
     }),
   );
   const onList = (list ?? []).map((r) => ({ userId: r.user_id, name: nameOf.get(r.user_id) ?? "Former member", isManager: r.is_manager }));
@@ -57,4 +60,11 @@ export default async function PrinterAccessPage({ params }: { params: Promise<{ 
       />
     </div>
   );
+}
+
+/** "anna.lee@school.org" -> "an***@school.org". */
+function maskEmail(email: string): string {
+  const at = email.lastIndexOf("@");
+  if (at <= 0) return "***";
+  return `${email.slice(0, Math.min(2, at))}***${email.slice(at)}`;
 }

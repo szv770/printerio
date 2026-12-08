@@ -25,6 +25,9 @@ export const CLAIMED_GRACE_MS = 30_000;
 /** A print server counts as on when it reported in within this time (agents.last_seen_at is its heartbeat). */
 export const AGENT_ONLINE_MS = 3 * 60_000;
 export const MAX_CONVERTED_PDF_BYTES = 100 * 1024 * 1024;
+/** Office files are opened by LibreOffice on the print server, so they get a lower cap than PDFs (the school's limit if lower). */
+export const MAX_OFFICE_BYTES = 25 * 1024 * 1024;
+export const officeUploadLimit = (schoolMaxBytes: number) => Math.min(schoolMaxBytes, MAX_OFFICE_BYTES);
 
 export const CONVERSION_MESSAGES: Record<string, string> = {
   not_installed: OFFICE_NOT_INSTALLED_MESSAGE,
@@ -34,6 +37,7 @@ export const CONVERSION_MESSAGES: Record<string, string> = {
   too_large: "This file is too large for the print server to convert. Save it as PDF and print that instead.",
   expired:
     "The print server did not pick up the file. It may be off, or need the latest update. Save the file as PDF and print that for now.",
+  busy: "You already have a file being turned into a PDF. Wait for it to finish, then try again.",
   offline: "The print server is not on right now, so Word, Excel and PowerPoint files cannot be converted. Save the file as PDF and print that.",
 };
 
@@ -94,4 +98,29 @@ export async function viewConversion(db: Db, userId: string, id: string, now = D
     return { status: "failed", message: CONVERSION_MESSAGES.expired! };
   }
   return { status: "pending" };
+}
+
+/**
+ * Gives up this member's conversions that waited too long (the same rule as viewConversion), so a tab closed mid-conversion
+ * does not block the member's next one: the database allows one queued or claimed conversion per member.
+ */
+export async function expireStaleConversions(db: Db, userId: string, now = Date.now()): Promise<void> {
+  const stale = [
+    db
+      .from("file_conversions")
+      .update({ status: "failed", error_code: "expired", lease_until: null })
+      .eq("requested_by", userId)
+      .eq("status", "queued")
+      .lt("created_at", new Date(now - QUEUED_GIVE_UP_MS).toISOString())
+      .select("source_path"),
+    db
+      .from("file_conversions")
+      .update({ status: "failed", error_code: "expired", lease_until: null })
+      .eq("requested_by", userId)
+      .eq("status", "claimed")
+      .lt("lease_until", new Date(now - CLAIMED_GRACE_MS).toISOString())
+      .select("source_path"),
+  ];
+  const paths = (await Promise.all(stale)).flatMap((r) => (r.data ?? []).map((row) => row.source_path));
+  if (paths.length) await db.storage.from(PRINT_JOBS_BUCKET).remove(paths);
 }

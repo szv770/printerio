@@ -28,6 +28,11 @@ create table if not exists public.file_conversions (
 
 create index if not exists file_conversions_claim_idx on public.file_conversions (organization_id, status, created_at);
 create index if not exists file_conversions_requested_by_idx on public.file_conversions (requested_by, created_at);
+-- Each upload is converted once, and a member has at most one conversion waiting or running: nobody can fill the print
+-- server's queue (the website says "busy" on the unique violation; it gives up the member's stale rows first).
+create unique index if not exists file_conversions_source_path_key on public.file_conversions (source_path);
+create unique index if not exists file_conversions_one_active_per_member
+  on public.file_conversions (requested_by) where status in ('queued', 'claimed');
 
 drop trigger if exists file_conversions_set_updated_at on public.file_conversions;
 create trigger file_conversions_set_updated_at

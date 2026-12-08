@@ -3718,6 +3718,8 @@ create table file_conversions (
 );
 create index file_conversions_claim_idx on file_conversions (organization_id, status, created_at);
 create index file_conversions_requested_by_idx on file_conversions (requested_by, created_at);
+create unique index file_conversions_source_path_key on file_conversions (source_path);
+create unique index file_conversions_one_active_per_member on file_conversions (requested_by) where status in ('queued', 'claimed');
 create trigger file_conversions_set_updated_at before update on file_conversions for each row execute function private.set_updated_at();
 alter table file_conversions enable row level security; -- no policy on purpose: service role only
 revoke all on public.file_conversions from authenticated;
