@@ -36,11 +36,13 @@ Last updated: 2026-12-08 (session on branch `claude/pensive-mccarthy-0g9v76`).
   "Save as PDF" from the website (card shows, prints) and one from a phone (prints, job page line shows).
 - **Batch 1 = PR szv770/printerio#145: MERGED 2026-12-08.** Owner to click "Update server", then test one Chrome "Save as PDF" from
   the website and one from a phone.
-- **Batch 2 (building 2026-12-08, in separate worktrees of the session that wrote this; if that session is gone, rebuild from
-  PLAN):** (a) more file types: pictures/text/Office, Office via LibreOffice + `tools/self-host/install-extras.ps1`; (b) name stamp on
-  the back of every sheet - DONE, merged into `claude/pensive-mccarthy-0g9v76` (not printed yet); (c) Shluchim colour printer (restricted, printer managers, switch on print page) + "More options" (paper
-  type, trays, output tray, actual size, Labels preset). Merge all three into one PR, then one "Update server" click, then ONE
-  Remote Desktop run of `install-extras.ps1` for everything that needs installing.
+- **Batch 2 = all three parts merged on `claude/pensive-mccarthy-0g9v76`** (commit 9e86756; full typecheck/lint/tests green
+  locally): more file types (pictures/text in the browser, Office via the agent + LibreOffice), name stamp on the back, Shluchim
+  printer (restricted, managers, colour, billing report) + "More options". Not printed or run on the PC yet.
+  Before merging: (1) security review (running), (2) apply migrations `0058_printer_access` and `0059_file_conversions` to Supabase
+  (the Update button does NOT apply migrations), (3) PR + CI, (4) owner clicks Update, (5) owner runs ONE Remote Desktop script.
+  Shluchim printer is web-upload only for now (a second print-dialog printer is several days of gateway work; in PLAN).
+  Admin steps to add it and the one-sheet printer tests: `docs/kyocera-raw-print.md` "Advanced options: one-sheet tests".
 - **The one Remote Desktop script for batch 2 must also:** add the Shluchim printer 192.168.100.169 to the printio-svc firewall
   allowlist (`docs/hardening/firewall-printio-svc.ps1 -AddPrinter 192.168.100.169`), and move the `Printio Web` task off SYSTEM onto
   a limited account (open security follow-up; the biggest remaining risk). Office conversion runs in the agent (printio-svc), never
