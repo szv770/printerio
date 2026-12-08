@@ -55,14 +55,19 @@ export function lastChoicesFromSubmit(c: {
   punch: boolean;
   bookletFit: string;
   bookletSheet: string;
+  /** The job went to a restricted printer (e.g. the Shluchim office printer, paid per page): it is NEVER remembered, nor its colour choice. */
+  restrictedPrinter?: boolean;
 }): RememberedChoices {
+  const restricted = c.restrictedPrinter !== false;
   return parseRememberedChoices({
-    profileId: c.printerProfileId,
+    // Unknown (undefined) counts as restricted: forgetting a printer is safe, remembering the paid one is not.
+    profileId: restricted ? undefined : c.printerProfileId,
     sides: c.sides,
     staple: c.staple,
     booklet: c.booklet,
     copies: c.copies,
-    colorMode: c.colorMode,
+    colorMode: restricted ? undefined : c.colorMode,
+
     paperSize: c.paperSize,
     punch: c.punch,
     bookletFit: c.bookletFit,

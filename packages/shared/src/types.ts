@@ -81,7 +81,13 @@ export interface RawTarget {
   /** "ledger" for an 11x17 job (PAPER=LEDGER); absent = the printer's default paper. */
   paper?: "ledger";
   /** "cardstock" = MEDIATYPE for the bypass tray (UNPROVEN, see MEDIATYPE_CARDSTOCK_UNPROVEN in pjl.ts); absent = plain, nothing sent. Older Agents ignore it, see CARDSTOCK_MIN_AGENT_VERSION. */
-  mediaType?: "cardstock";
+  mediaType?: "cardstock" | "labels" | "transparency";
+  /** Input tray (UNPROVEN, INPUT_TRAY_PJL_UNPROVEN in pjl.ts); absent = automatic. Older Agents ignore it, see ADVANCED_OPTIONS_MIN_AGENT_VERSION. */
+  inputTray?: "bypass" | "tray1" | "tray2" | "tray3" | "tray4";
+  /** Output tray (OUTPUT_TRAY_PJL in pjl.ts); absent = automatic. Older Agents ignore it, see ADVANCED_OPTIONS_MIN_AGENT_VERSION. */
+  outputTray?: "finisher" | "finisher-sub" | "separator" | "left";
+  /** Colour printers only (UNPROVEN, COLOR_PJL_UNPROVEN in pjl.ts); absent = nothing sent. Older Agents ignore it, see ADVANCED_OPTIONS_MIN_AGENT_VERSION. */
+  colorOutput?: "color" | "mono";
   /** "dual-left" = two staples on the left edge (request.finishing.staple is then true; staplePosition is ignored). Older Agents ignore it, see FINISHING_MIN_AGENT_VERSION. */
   stapleStyle?: "dual-left";
   /** 3-hole punch on the left edge. Older Agents ignore it, see FINISHING_MIN_AGENT_VERSION. */
@@ -132,7 +138,7 @@ export interface RemoteCommandPayload {
  * apps/agent/test/version.test.ts fails the build if the two ever drift, so
  * this cannot silently go stale.
  */
-export const LATEST_AGENT_VERSION = "0.2.2";
+export const LATEST_AGENT_VERSION = "0.2.3";
 
 /**
  * First Agent version that understands CHECK_FOR_UPDATE with payload { mode: "check_only" }. Older Agents ignore
@@ -154,6 +160,13 @@ export const FINISHING_MIN_AGENT_VERSION = "0.2.1";
  * The Agent's own package.json version must be raised to this when the change ships.
  */
 export const CARDSTOCK_MIN_AGENT_VERSION = "0.2.2";
+
+/**
+ * First Agent version that sends labels / transparency, an input or output tray, and the colour lines of a colour
+ * printer (raw.mediaType labels|transparency, raw.inputTray, raw.outputTray, raw.colorOutput). An older Agent ignores
+ * them and would print on the wrong paper / in the wrong colour, so the download-url route refuses such a job to it.
+ */
+export const ADVANCED_OPTIONS_MIN_AGENT_VERSION = "0.2.3";
 
 /**
  * Compares two dot-separated version strings numerically (not

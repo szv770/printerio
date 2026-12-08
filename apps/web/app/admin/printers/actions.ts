@@ -15,7 +15,9 @@ import { jobFilePath, PRINT_JOBS_BUCKET } from "@/lib/storage";
 import { logger } from "@/lib/logger";
 import { parseOutputTarget, type OutputTarget } from "@/lib/printers/raw-target";
 import { computeCostCents, computePrintMath, type PricingConfig } from "@printio/shared";
-import type { TablesInsert } from "@/lib/database.types";
+import type { Json, TablesInsert } from "@/lib/database.types";
+import { parsePricingFields } from "@/lib/printers/pricing-form";
+
 
 export interface PrinterActionState {
   error?: string;
@@ -74,6 +76,8 @@ export async function updatePrinterAction(_prev: PrinterActionState, formData: F
       vendor: String(formData.get("vendor") ?? "").trim() || null,
       model: String(formData.get("model") ?? "").trim() || null,
       location: String(formData.get("location") ?? "").trim() || null,
+      // 0058: "Only chosen people". The list itself is managed on the printer's access page.
+      restricted: formData.get("restricted") === "on",
     })
     .eq("id", printerId)
     .eq("organization_id", session.membership.organization_id)
@@ -101,6 +105,8 @@ interface ParsedProfileForm {
   declaredCapabilities: { duplex: boolean; color: boolean; staple: boolean; booklet: boolean; punch: boolean };
   bookletBindingSide: "left" | "right";
   isDefault: boolean;
+  /** printer_profiles.pricing: null when no price is entered (no cost tracking, no amount on the print page). */
+  pricing: Json | null;
 }
 
 /**
@@ -136,6 +142,12 @@ function parsePrinterProfileForm(formData: FormData): { ok: true; value: ParsedP
   if (!/^[a-z0-9_]+$/.test(key)) {
     return { ok: false, error: "Key must be lowercase letters, numbers, underscores only." };
   }
+  const pricing = parsePricingFields({
+    bw: String(formData.get("pricingBw") ?? ""),
+    color: String(formData.get("pricingColor") ?? ""),
+    chargedTo: String(formData.get("chargedTo") ?? ""),
+  });
+  if (!pricing.ok) return { ok: false, error: pricing.error };
 
   const iconKeyRaw = String(formData.get("iconKey") ?? "").trim();
   if (iconKeyRaw && !isPrinterProfileIconKey(iconKeyRaw)) {
@@ -164,6 +176,7 @@ function parsePrinterProfileForm(formData: FormData): { ok: true; value: ParsedP
       },
       bookletBindingSide: formData.get("bookletBindingSide") === "right" ? "right" : "left",
       isDefault: formData.get("isDefault") === "on",
+      pricing: pricing.value as Json | null,
     },
   };
 }
@@ -211,6 +224,7 @@ export async function createPrinterProfileAction(_prev: PrinterActionState, form
     declared_capabilities: profile.declaredCapabilities,
     booklet_binding_side: profile.bookletBindingSide,
     is_default: profile.isDefault,
+    pricing: profile.pricing,
   });
   if (error) return { error: describeDatabaseError(error, "Couldn't save that printer profile.") };
 
@@ -286,6 +300,7 @@ export async function updatePrinterProfileAction(_prev: PrinterActionState, form
       declared_capabilities: profile.declaredCapabilities,
       booklet_binding_side: profile.bookletBindingSide,
       is_default: profile.isDefault,
+      pricing: profile.pricing,
     })
     .eq("id", printerProfileId)
     .select("id")

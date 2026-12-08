@@ -93,8 +93,14 @@ export function rawTargetFromProfile(
     duplexEdge?: "short" | null;
     /** "ledger" for an 11x17 job (the row's paper size is tabloid); null/absent = the printer's default paper. */
     paper?: "ledger" | null;
-    /** "cardstock" (the job's finishing.paperType): the printer is asked for the bypass tray's paper type. Null/absent = plain, nothing is sent. */
-    mediaType?: "cardstock" | null;
+    /** Special paper (the job's finishing.mediaType, or the older finishing.paperType cardstock). Null/absent = plain, nothing is sent. */
+    mediaType?: "cardstock" | "labels" | "transparency" | null;
+    /** The job's finishing.inputTray. Null/absent = automatic, nothing is sent. */
+    inputTray?: "bypass" | "tray1" | "tray2" | "tray3" | "tray4" | null;
+    /** The job's finishing.outputTray. Null/absent = automatic, nothing is sent. */
+    outputTray?: "finisher" | "finisher-sub" | "separator" | "left" | null;
+    /** Colour printers only: "color" / "mono" from the job's color_mode. Null/absent (every other printer) = nothing sent. */
+    colorOutput?: "color" | "mono" | null;
     /** Two staples on the left edge (the job's finishing.stapleStyle); absent = a corner staple or none. */
     stapleStyle?: "dual-left" | null;
     /** The job's finishing.punch. */
@@ -112,7 +118,11 @@ export function rawTargetFromProfile(
     bindingSide: side,
     ...(opts.duplexEdge === "short" ? { duplexEdge: "short" as const } : {}),
     ...(opts.paper === "ledger" ? { paper: "ledger" as const } : {}),
-    ...(opts.mediaType === "cardstock" ? { mediaType: "cardstock" as const } : {}),
+    ...(opts.mediaType === "cardstock" || opts.mediaType === "labels" || opts.mediaType === "transparency" ? { mediaType: opts.mediaType } : {}),
+    ...(opts.inputTray ? { inputTray: opts.inputTray } : {}),
+    ...(opts.outputTray ? { outputTray: opts.outputTray } : {}),
+    ...(opts.colorOutput ? { colorOutput: opts.colorOutput } : {}),
+
     ...(opts.stapleStyle === "dual-left" ? { stapleStyle: "dual-left" as const } : {}),
     ...(opts.punch ? { punch: true } : {}),
     jobName: printerJobName(opts.jobTitle, opts.senderCode),

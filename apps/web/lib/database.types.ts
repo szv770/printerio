@@ -1425,6 +1425,7 @@ export type Database = {
           model: string | null
           name: string
           organization_id: string
+          restricted: boolean
           snmp_config: Json
           status: string
           status_detail: string | null
@@ -1439,6 +1440,7 @@ export type Database = {
           model?: string | null
           name: string
           organization_id: string
+          restricted?: boolean
           snmp_config?: Json
           status?: string
           status_detail?: string | null
@@ -1453,6 +1455,7 @@ export type Database = {
           model?: string | null
           name?: string
           organization_id?: string
+          restricted?: boolean
           snmp_config?: Json
           status?: string
           status_detail?: string | null
@@ -1462,6 +1465,55 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "printers_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      printer_access: {
+        Row: {
+          added_by: string | null
+          created_at: string
+          organization_id: string
+          printer_id: string
+          role: string
+          user_id: string
+        }
+        Insert: {
+          added_by?: string | null
+          created_at?: string
+          organization_id: string
+          printer_id: string
+          role?: string
+          user_id: string
+        }
+        Update: {
+          added_by?: string | null
+          created_at?: string
+          organization_id?: string
+          printer_id?: string
+          role?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "printer_access_printer_id_fkey"
+            columns: ["printer_id"]
+            isOneToOne: false
+            referencedRelation: "printers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "printer_access_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "printer_access_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: false
             referencedRelation: "organizations"

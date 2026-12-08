@@ -41,6 +41,8 @@ const raw = (port: number) => ({
   jobName: "My Job",
 });
 const req = { copies: 2, colorMode: "bw" as const, duplex: true, finishing: { staple: true, booklet: false, punch: false } };
+// Special paper (cardstock / labels / transparency) is single-sided with no finishing.
+const plainOne = { ...req, duplex: false, finishing: { staple: false, booklet: false, punch: false } };
 
 describe("constants", () => {
   it("uses 15s connect and 120s write timeouts", () => {
@@ -140,7 +142,7 @@ describe("executeRawPrint", () => {
 
   it("a cardstock job reaches the printer with MEDIATYPE=CARDSTOCK (unproven value), and a plain job sends no MEDIATYPE at all", async () => {
     const card = await listen(() => {});
-    const res = await executeRawPrint({ raw: { ...raw(card.port), mediaType: "cardstock" as const }, request: req, pdf });
+    const res = await executeRawPrint({ raw: { ...raw(card.port), mediaType: "cardstock" as const }, request: plainOne, pdf });
     await card.closed;
     expect(res.ok).toBe(true);
     expect(Buffer.concat(card.received).toString("latin1")).toContain("@PJL SET MEDIATYPE=CARDSTOCK");
@@ -148,6 +150,19 @@ describe("executeRawPrint", () => {
     await executeRawPrint({ raw: raw(plain.port), request: req, pdf });
     await plain.closed;
     expect(Buffer.concat(plain.received).toString("latin1")).not.toContain("MEDIATYPE");
+  });
+
+  it("labels from the bypass, an output tray and colour lines reach the printer (all unproven values)", async () => {
+    const lab = await listen(() => {});
+    const res = await executeRawPrint({ raw: { ...raw(lab.port), mediaType: "labels" as const, inputTray: "bypass" as const, colorOutput: "mono" as const }, request: plainOne, pdf });
+    await lab.closed;
+    expect(res.ok).toBe(true);
+    const sent = Buffer.concat(lab.received).toString("latin1");
+    expect(sent).toContain("@PJL SET MEDIATYPE=LABELS\r\n@PJL SET MEDIASOURCE=BYPASS\r\n@PJL SET RENDERMODE=GRAYSCALE\r\n@PJL SET KCOLORMODE=MONO");
+    const out = await listen(() => {});
+    await executeRawPrint({ raw: { ...raw(out.port), outputTray: "left" as const }, request: plainOne, pdf });
+    await out.closed;
+    expect(Buffer.concat(out.received).toString("latin1")).toContain("@PJL SET OUTBIN=KLEFTTRAYFACEUP");
   });
 
   it("a cardstock booklet is refused as invalid_job and nothing is sent", async () => {

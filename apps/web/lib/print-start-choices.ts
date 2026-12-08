@@ -1,6 +1,7 @@
 import { readBuilderParams, readPagesParam } from "@/lib/booklet/builder-params";
 import { paperSizeForForm, type PrintAgainFormChoices } from "@/lib/jobs/print-again";
-import { sizeFromPaperSize, type PaperValue, type SizeValue } from "@/lib/print-choice-rules";
+import { sizeFromPaperSize, type InputTrayValue, type OutputTrayValue, type PaperValue, type ScalingValue, type SizeValue } from "@/lib/print-choice-rules";
+
 import { MAX_COPIES, type BookletChoice, type SidesChoice, type StapleChoice } from "@/lib/print-choices";
 
 /**
@@ -86,6 +87,10 @@ export interface StartChoices {
   size: SizeValue;
   /** Paper type. Never remembered (a stuck cardstock choice would make the printer wait for the bypass tray): clean = plain. */
   paper: PaperValue;
+  /** "More options" trays and scaling: never remembered either, only "Print again" brings them back. */
+  inputTray: InputTrayValue;
+  outputTray: OutputTrayValue;
+  scaling: ScalingValue;
   punch: boolean;
   bookletFit: "fill" | "keep";
   bookletSheet: "letter" | "tabloid";
@@ -97,7 +102,8 @@ export interface StartChoices {
 }
 
 export function resolveStartChoices(input: {
-  printers: { id: string; declaredPaperSizes: readonly string[] }[];
+  /** restricted = a printer only some members may use (the Shluchim office printer): it is never started from a remembered choice. */
+  printers: { id: string; declaredPaperSizes: readonly string[]; restricted?: boolean }[];
   /** Already passed through rememberedForForm on the server; only present when the member's setting is on. */
   remembered?: RememberedChoices | null;
   again?: PrintAgainFormChoices | null;
@@ -107,7 +113,8 @@ export function resolveStartChoices(input: {
   const { printers, remembered, again, search } = input;
   const r = remembered ?? {};
   const out: StartChoices = {
-    profileId: r.profileId && printers.some((p) => p.id === r.profileId) ? r.profileId : null,
+    // A remembered printer only if it is an ordinary one: the restricted (paid) printer is never remembered.
+    profileId: r.profileId && printers.some((p) => p.id === r.profileId && !p.restricted) ? r.profileId : null,
     sides: r.sides ?? CLEAN_START.sides,
     staple: r.staple ?? CLEAN_START.staple,
     booklet: CLEAN_START.booklet, // never remembered
@@ -116,6 +123,9 @@ export function resolveStartChoices(input: {
     paperSize: r.paperSize ?? CLEAN_START.paperSize,
     size: sizeFromPaperSize(r.paperSize ?? CLEAN_START.paperSize),
     paper: "plain",
+    inputTray: "auto",
+    outputTray: "auto",
+    scaling: "fit",
     punch: r.punch ?? CLEAN_START.punch,
     bookletFit: r.bookletFit ?? CLEAN_START.bookletFit,
     bookletSheet: r.bookletSheet ?? CLEAN_START.bookletSheet,
@@ -137,6 +147,9 @@ export function resolveStartChoices(input: {
     out.paperSize = paperSizeForForm(again.paperSize, againProfile?.declaredPaperSizes ?? []);
     out.size = sizeFromPaperSize(again.paperSize);
     out.paper = again.paper;
+    out.inputTray = again.inputTray ?? "auto";
+    out.outputTray = again.outputTray ?? "auto";
+    out.scaling = again.scaling ?? "fit";
     out.punch = again.punch;
     out.bookletFit = again.bookletFit;
     out.bookletSheet = again.bookletSheet;

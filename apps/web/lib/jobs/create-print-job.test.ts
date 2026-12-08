@@ -782,7 +782,7 @@ describe("createPrintJob: cardstock (finishing.paperType, no migration)", () => 
   it("a Windows-queue printer holds a cardstock job (it cannot be told the paper type)", async () => {
     use({ profile: profileRow({ output_mode: "queue", windows_queue_name: "Q", declared_capabilities: caps }) });
     const res = await run(pdf3, baseOpts({ choices: choicesOf({ paper: "cardstock" }) }));
-    expect(res).toMatchObject({ ok: true, status: "held", heldReason: expect.stringMatching(/cardstock/) });
+    expect(res).toMatchObject({ ok: true, status: "held", heldReason: expect.stringMatching(/paper type/) });
   });
 
   it("Print again: a stored cardstock job re-created from its row stores cardstock again", async () => {
@@ -918,5 +918,79 @@ describe("createPrintJob: PDFs with Type 3 fonts are printed as a picture copy (
     const res = await run(type3);
     expect(res).toMatchObject({ ok: true });
     expect(Buffer.from(uploads().derived ?? new Uint8Array()).toString("latin1")).not.toContain("DeviceGray");
+  });
+});
+
+describe("createPrintJob: a restricted printer (0058, the Shluchim office printer)", () => {
+  const paid = (over: Record<string, unknown> = {}) =>
+    profileRow({ printers: { id: "printer-2", organization_id: ORG, restricted: true }, declared_capabilities: { duplex: true, staple: true, booklet: false, color: true }, ...over });
+  function setAccessListed(listed: boolean) {
+    respond = (call: FakeCall): FakeResult => {
+      if (call.table === "printer_access") return ok(listed ? { user_id: USER } : null);
+      return defaults({ profile: paid() })(call);
+    };
+    fake = fakeSupabase((c) => respond(c));
+  }
+
+  it("a member who is not listed cannot print to it, from the website or the print dialog: nothing is stored", async () => {
+    for (const source of ["web", "ipp"] as const) {
+      setAccessListed(false);
+      const res = await run(pdf3, baseOpts({ source, ...(source === "ipp" ? { deviceId: "dev-1" } : {}) }));
+      expect(res).toMatchObject({ ok: false, code: "printer_unavailable", error: expect.stringMatching(/not on the list/) });
+      expect(fake.calls.some((c) => c.table === "print_jobs" && c.op === "insert")).toBe(false);
+      expect(fake.calls.some((c) => c.op === "upload")).toBe(false);
+      const access = fake.calls.find((c) => c.table === "printer_access")!;
+      expect(access.filters).toEqual(expect.arrayContaining([["eq", "printer_id", "printer-2"], ["eq", "user_id", USER], ["eq", "organization_id", ORG]]));
+    }
+  });
+
+  it("a listed member prints; colour is honoured on a colour printer and the row says so", async () => {
+    setAccessListed(true);
+    const res = await run(pdf3, baseOpts({ colorMode: "color" }));
+    expect(res).toMatchObject({ ok: true, status: "approved" });
+    expect(insertedJob()).toMatchObject({ printer_id: "printer-2", color_mode: "color" });
+  });
+
+  it("an unrestricted printer never looks at printer_access", async () => {
+    use();
+    await run();
+    expect(fake.calls.some((c) => c.table === "printer_access")).toBe(false);
+  });
+});
+
+describe("createPrintJob: colour and More options", () => {
+  it("the main (black-and-white) printer forces B&W whatever the form sent", async () => {
+    use({ profile: profileRow({ declared_capabilities: { duplex: true, staple: true, booklet: true, color: false } }) });
+    await run(pdf3, baseOpts({ colorMode: "color" }));
+    expect(insertedJob()).toMatchObject({ color_mode: "bw" });
+  });
+
+  it("labels: stored as finishing.mediaType with the bypass tray and actual size (Print again keeps them)", async () => {
+    use();
+    const res = await run(pdf3, baseOpts({ choices: { sides: "one", staple: "none", booklet: "none", copies: 1, pageRange: "", paper: "labels", inputTray: "bypass", scaling: "actual" } }));
+    expect(res).toMatchObject({ ok: true, status: "approved" });
+    const row = insertedJob();
+    expect(row.finishing).toEqual({ staple: false, booklet: false, punch: false, mediaType: "labels", inputTray: "bypass", scaling: "actual" });
+    const again = pipelineSettingsFromJob({ ...(row as object), finishing: row.finishing, printer_profile_id: "profile-1" } as never);
+    expect(again.choices).toMatchObject({ paper: "labels", inputTray: "bypass", scaling: "actual", sides: "one" });
+  });
+
+  it("labels asked for double-sided or stapled are held, never printed double-sided", async () => {
+    use();
+    const res = await run(pdf3, baseOpts({ choices: { sides: "two", staple: "none", booklet: "none", copies: 1, pageRange: "", paper: "labels" } }));
+    expect(res).toMatchObject({ ok: true, status: "held", heldReason: expect.stringMatching(/single-sided/) });
+  });
+
+  it("actual size places a non-Letter page at 100% on a Letter sheet (A5 stays A5-sized)", async () => {
+    use();
+    const doc = await PDFDocument.create();
+    doc.addPage([420, 595]).drawText("Label", { x: 20, y: 500 });
+    const a5 = await doc.save();
+    const res = await run(a5, baseOpts({ choices: { sides: "one", staple: "none", booklet: "none", copies: 1, pageRange: "", scaling: "actual" } }));
+    expect(res).toMatchObject({ ok: true });
+    const derived = fake.calls.find((c) => c.op === "upload" && (c.values as { path: string }).path.endsWith("derived.pdf"));
+    expect(derived).toBeTruthy();
+    const out = await PDFDocument.load((derived!.values as { bytes: Uint8Array }).bytes);
+    expect([out.getPage(0).getWidth(), out.getPage(0).getHeight()]).toEqual([612, 792]);
   });
 });
