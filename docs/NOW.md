@@ -39,8 +39,7 @@ Last updated: 2026-12-08 (session on branch `claude/pensive-mccarthy-0g9v76`).
 - **Batch 2 = all three parts merged on `claude/pensive-mccarthy-0g9v76`** (commit 9e86756; full typecheck/lint/tests green
   locally): more file types (pictures/text in the browser, Office via the agent + LibreOffice), name stamp on the back, Shluchim
   printer (restricted, managers, colour, billing report) + "More options". Not printed or run on the PC yet.
-  Before merging: (1) security review (was running when the 2026-12-08 session ran low; if its result is not in NOW,
-  re-run a security review of `git diff origin/claude/upcoming-large-project-3d2j9p...HEAD`), (2) apply migrations `0058_printer_access` and `0059_file_conversions` to Supabase
+  Before merging: (1) **fix the security review's findings: `docs/SECURITY-REVIEW-2026-12-08.md`** (done review, fixes NOT started), (2) apply migrations `0058_printer_access` and `0059_file_conversions` to Supabase
   (the Update button does NOT apply migrations), (3) PR + CI, (4) owner clicks Update, (5) owner runs ONE Remote Desktop script.
   Shluchim printer is web-upload only for now (a second print-dialog printer is several days of gateway work; in PLAN).
   Admin steps to add it and the one-sheet printer tests: `docs/kyocera-raw-print.md` "Advanced options: one-sheet tests".
