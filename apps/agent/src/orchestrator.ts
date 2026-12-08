@@ -250,7 +250,7 @@ export function createOrchestrator(deps: OrchestratorDeps) {
   let restartRequested = false;
   /** printerProfileId -> epoch ms until which its queued jobs are left alone (see PROFILE_COOLDOWN_MS). */
   const profileCooldownUntil = new Map<string, number>();
-  /** jobId -> printerProfileId of raw jobs that are being confirmed by polling the printer. Their final report waits for the verdict, and the same printer's next job waits too (one job at a time per printer, and the printer's queued messages must not mix between jobs). */
+  /** jobId -> printerProfileId of raw jobs that are being confirmed by polling the printer. Their final report waits for the verdict. The same printer's next job does NOT wait: it is sent at once and confirmed after this one (see PrinterWatch). */
   const listening = new Map<string, string>();
   /** Raw printers whose last job was not confirmed are checked once before the next raw job is sent to them. */
   const printerGate = createPrinterHealthGate({ logger, now, ...deps.printerGate });
@@ -432,7 +432,11 @@ export function createOrchestrator(deps: OrchestratorDeps) {
     let holdsClaim = false;
     try {
       // --- Download ---
+      const dlStarted = now();
       const dl = await cloudClient.getDownloadUrl(claimable.jobId, { keepClaimed: true });
+      // How long the website took to hand over the link (incl. retries): stored with the "downloading" event, so slow jobs
+      // can be explained from the database (2026-12-08: 13% of jobs lost 15+ s here, cause not yet known).
+      const downloadUrlMs = Math.max(0, Math.round(now() - dlStarted));
       holdsClaim = dl.jobStatus === "claimed";
       if (!dl.printRequest.raw) {
         jobQueue.rememberQueueForProfile(dl.printRequest.printerProfileId, dl.printRequest.windowsQueueName);
@@ -442,7 +446,7 @@ export function createOrchestrator(deps: OrchestratorDeps) {
       const deferRawReports = holdsClaim && !!dl.printRequest.raw;
       if (!deferRawReports) {
         jobQueue.upsertJob(claimable.jobId, { state: "downloading", windowsQueueName: dl.printRequest.windowsQueueName });
-        if (holdsClaim) await safeReportStatus(claimable.jobId, "downloading");
+        if (holdsClaim) await safeReportStatus(claimable.jobId, "downloading", undefined, { downloadUrlMs });
       } else {
         jobQueue.upsertJob(claimable.jobId, { windowsQueueName: dl.printRequest.windowsQueueName });
       }
@@ -793,12 +797,10 @@ export function createOrchestrator(deps: OrchestratorDeps) {
         commandsOk = await pollCommands();
       }
     }
-    // The cloud lists jobs oldest first and we keep that order, one at a time.
+    // The cloud lists jobs oldest first and we keep that order, one at a time. A job whose printer is still confirming an
+    // earlier job is sent right away: the printer prints them in order, and one watcher per printer confirms each in turn
+    // (PrinterWatch in raw-print-executor.ts), so nobody waits for the previous job's last page before theirs is sent.
     for (const job of jobs) {
-      if ([...listening.values()].includes(job.printerProfileId)) {
-        logger.debug("a job for this printer is still being confirmed by the printer - leaving its queued jobs alone for now", { jobId: job.jobId, printerProfileId: job.printerProfileId });
-        continue;
-      }
       const until = profileCooldownUntil.get(job.printerProfileId);
       if (until !== undefined) {
         if (now() < until) {

@@ -665,14 +665,40 @@ describe("printer feedback in the orchestrator", () => {
     expect(Buffer.concat(printer.received).toString("latin1")).not.toContain("USTATUS");
   });
 
-  it("while a job is being confirmed the same printer's next job is left alone", async () => {
-    const printer = await pollingPrinter(() => "");
-    const { client, calls } = fakeCloud({ rawPort: printer.port, expectedPages: 3 });
-    const { orch } = makeOrchestrator(client, { config: fbConfig(true), rawFeedbackTimings: { ...fbTimings, capMs: 1000 } }, [job(1), job(2)]);
-    await orch.pollClaimableJobs();
-    await orch.pollClaimableJobs(); // job-1 is still being confirmed: job-2 must not even be claimed
-    expect(calls.filter((c) => c.fn === "claimJob").map((c) => c.args[0])).toEqual(["job-1"]);
-    await vi.waitFor(() => expect(statuses(calls).at(-1)).toBe("completed"), { timeout: 6000 });
+  it("while a job is being confirmed the same printer's next job is sent at once, and each is confirmed in turn by the page counter", async () => {
+    // A printer that prints in order: every job adds 3 pages to its counter a moment after it arrives.
+    let counter = 1000;
+    let jobs = 0;
+    const p = await startPrinter((s) => {
+      let isJob = false;
+      s.on("data", (d) => {
+        const t = d.toString("latin1");
+        if (t.includes("@PJL JOB NAME")) {
+          if (!isJob) jobs++;
+          isJob = true;
+          return;
+        }
+        if (!isJob && t.includes("INFO PAGECOUNT")) s.write(`@PJL INFO PAGECOUNT\r\n${counter}\r\n\f`, "latin1");
+      });
+      s.on("end", () => {
+        if (isJob) {
+          const n = jobs;
+          setTimeout(() => (counter += 3), 150 * n); // job 2 finishes after job 1
+        }
+        s.end();
+      });
+    });
+    const { client, calls } = fakeCloud({ rawPort: p.port, expectedPages: 3 });
+    const { orch } = makeOrchestrator(client, { config: fbConfig(true), rawFeedbackTimings: { ...fbTimings, capMs: 3000 } }, [job(1), job(2)]);
+    await orch.pollClaimableJobs(); // both are claimed and sent in the same poll: no waiting for job-1's last page
+    expect(calls.filter((c) => c.fn === "claimJob").map((c) => c.args[0])).toEqual(["job-1", "job-2"]);
+    expect(jobs).toBe(2);
+    await vi.waitFor(() => expect(completedIds(calls)).toEqual(["job-1", "job-2"]), { timeout: 6000 });
+    // Each needed its OWN 3 pages: job-2 started counting where job-1 ends (1003), so it was confirmed only at 1006.
+    for (const id of ["job-1", "job-2"]) {
+      const done = calls.filter((c) => c.fn === "reportStatus" && c.args[0] === id && c.args[1] === "completed").pop()!;
+      expect(String(done.args[2])).toContain("Printer confirmed 3 of 3 pages");
+    }
   });
 });
 
@@ -775,10 +801,11 @@ describe("printer health gate after an unconfirmed raw job", () => {
     now += 25_000;
     await orch.pollClaimableJobs();
     expect(probe).toHaveBeenCalledTimes(2);
-    expect(calls.filter((c) => c.fn === "claimJob").map((c) => c.args[0])).toEqual(["job-1", "job-2", "job-2"]); // job-3 now waits for job-2's own verdict
-    expect(printer.jobsReceived()).toBe(2); // job-1, then job-2 (once, after the release) - never into the dead printer
+    // The printer read ready: job-2 is sent, and job-3 right behind it (it no longer waits for job-2's verdict).
+    expect(calls.filter((c) => c.fn === "claimJob").map((c) => c.args[0])).toEqual(["job-1", "job-2", "job-2", "job-3"]);
+    expect(printer.jobsReceived()).toBe(3); // job-1, job-2 (once, after the release), job-3 - never into the dead printer
     expect(calls.filter((c) => c.fn === "releaseJob")).toHaveLength(1);
-    await vi.waitFor(() => expect(completedIds(calls)).toEqual(["job-1", "job-2"]), { timeout: 6000 });
+    await vi.waitFor(() => expect(completedIds(calls)).toEqual(["job-1", "job-2", "job-3"]), { timeout: 6000 });
   });
 
   it("the status read itself is unusable (it throws): fails open, the job is sent", async () => {
