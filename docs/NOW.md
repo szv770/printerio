@@ -35,9 +35,11 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   1. **More file types: merged (#153; security review fixed, incl. the PC-wide file-sharing block the owner OK'd). Migration 0059
      APPLIED 2026-12-08.** Owner still to do: "Update server" -> run `tools/self-host/install-extras.ps1` once over Remote
      Desktop. Untested on Windows: the convert task, the Job Object cap, a real conversion. Then try a .docx, a .xlsx, an iPhone photo.
-  2. **More options**, redone per the owner's decisions: all MEDIATYPE values in plain words, each "New - untested"; NO input-tray
-     choice yet (no MEDIASOURCE variable; capture a driver job with a tray chosen first); no new output trays; Labels preset
-     (Letter, single-sided, no staple/punch/stamp). File map: commit 8ebe8cf's NOW.md.
+  2. **More options: paper size merged (#155, searchable dropdown, Tabloid / Ledger); paper type in the PR after #155.** Every
+     MEDIATYPE except AUTO/NONE, each "New - untested", under a new "More options" (raw printers), plus a Labels preset
+     (labels, single-sided, Letter, no staple/punch/booklet, no name stamp). Needs agent 0.2.3 (the website refuses special paper
+     to an older agent). NO input-tray choice yet (capture a driver job with a tray chosen first); no new output trays. Owner test:
+     one sheet per paper type that matters, starting with Labels from the bypass tray.
 - **Speed fix part 1: merged (#150), live after the owner's next "Update server"; not tried on the printer yet** (test: two jobs
   sent close together both print in order and both say "Printer confirmed N of N pages"). A printer's next job no longer waits for the
   previous job's page-counter confirmation (PLAN "Speed, measured and fixed"). Part 2 (13% of jobs hang 15+ s fetching the

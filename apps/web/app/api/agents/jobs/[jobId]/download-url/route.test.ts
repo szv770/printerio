@@ -141,4 +141,32 @@ describe("download-url: hole punch and two staples (left) reach the Agent", () =
     const plain = await (await get("?keepClaimed=1")).json();
     expect(plain.printRequest.raw.mediaType).toBeUndefined();
   });
+
+  it("any other special paper reaches a new enough Agent as raw.mediaType; an older or unknown Agent is refused (409) by name", async () => {
+    job.finishing = { staple: false, booklet: false, punch: false, paperType: "labels" };
+    agentVersion = "0.2.3";
+    const j = await (await get("?keepClaimed=1")).json();
+    expect(j.printRequest.raw).toMatchObject({ mediaType: "labels" });
+    for (const v of ["0.2.2", null]) {
+      job.status = "claimed";
+      agentVersion = v;
+      const res = await get("?keepClaimed=1");
+      expect(res.status).toBe(409);
+      const body = await res.json();
+      expect(JSON.stringify(body)).toMatch(/agent_outdated/);
+      expect(JSON.stringify(body)).toMatch(/asks for labels,/);
+    }
+    // Cardstock still only needs 0.2.2.
+    job.status = "claimed";
+    job.finishing = { staple: false, booklet: false, punch: false, paperType: "cardstock" };
+    agentVersion = "0.2.2";
+    expect((await get("?keepClaimed=1")).status).toBe(200);
+  });
+
+  it("an unknown stored paper type is never sent to the printer", async () => {
+    job.finishing = { staple: false, booklet: false, punch: false, paperType: "constructor" };
+    agentVersion = "0.2.3";
+    const j = await (await get("?keepClaimed=1")).json();
+    expect(j.printRequest.raw.mediaType).toBeUndefined();
+  });
 });

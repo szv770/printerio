@@ -6,6 +6,7 @@
  */
 
 import type { JobState } from "./job-state";
+import type { MediaType } from "./pjl";
 import type { OrgRole, PolicyAction } from "./policy-engine";
 
 export type { OrgRole, PolicyAction, JobState };
@@ -80,8 +81,8 @@ export interface RawTarget {
   duplexEdge?: "long" | "short";
   /** "ledger" for an 11x17 job (PAPER=LEDGER); absent = the printer's default paper. */
   paper?: "ledger";
-  /** "cardstock" = MEDIATYPE for the bypass tray (UNPROVEN, see MEDIATYPE_CARDSTOCK_UNPROVEN in pjl.ts); absent = plain, nothing sent. Older Agents ignore it, see CARDSTOCK_MIN_AGENT_VERSION. */
-  mediaType?: "cardstock";
+  /** A special paper type (MEDIA_TYPES in pjl.ts; MEDIATYPE for the bypass tray, all UNPROVEN); absent = plain, nothing sent. Older Agents ignore it: see CARDSTOCK_MIN_AGENT_VERSION and MEDIA_TYPES_MIN_AGENT_VERSION. */
+  mediaType?: MediaType;
   /** "dual-left" = two staples on the left edge (request.finishing.staple is then true; staplePosition is ignored). Older Agents ignore it, see FINISHING_MIN_AGENT_VERSION. */
   stapleStyle?: "dual-left";
   /** 3-hole punch on the left edge. Older Agents ignore it, see FINISHING_MIN_AGENT_VERSION. */
@@ -132,7 +133,7 @@ export interface RemoteCommandPayload {
  * apps/agent/test/version.test.ts fails the build if the two ever drift, so
  * this cannot silently go stale.
  */
-export const LATEST_AGENT_VERSION = "0.2.2";
+export const LATEST_AGENT_VERSION = "0.2.3";
 
 /**
  * First Agent version that understands CHECK_FOR_UPDATE with payload { mode: "check_only" }. Older Agents ignore
@@ -154,6 +155,14 @@ export const FINISHING_MIN_AGENT_VERSION = "0.2.1";
  * The Agent's own package.json version must be raised to this when the change ships.
  */
 export const CARDSTOCK_MIN_AGENT_VERSION = "0.2.2";
+
+/**
+ * First Agent version that sends every special paper type (raw.mediaType other than cardstock, see MEDIA_TYPES in pjl.ts).
+ * An older Agent passes only cardstock to the printer and would print any other type on plain paper from the normal trays,
+ * so the download-url route refuses to hand such a job to an older Agent (or one that has not reported its version).
+ * The Agent's own package.json version is raised to this with the change.
+ */
+export const MEDIA_TYPES_MIN_AGENT_VERSION = "0.2.3";
 
 /**
  * Compares two dot-separated version strings numerically (not

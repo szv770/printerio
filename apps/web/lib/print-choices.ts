@@ -10,7 +10,8 @@
  * source of truth) or that the printer does not offer comes back as a
  * `heldReason`, and the caller holds the job instead of printing something else.
  */
-import { buildPjlSettings, computeBookletPadding, computePrintMath, parsePageRange, type RawPrintOptions } from "@printio/shared";
+import { buildPjlSettings, computeBookletPadding, computePrintMath, isMediaType, parsePageRange, type MediaType, type RawPrintOptions } from "@printio/shared";
+import { isOneSidedOnlyPaper, paperTypeNoun } from "./paper-types";
 
 export type SidesChoice = "one" | "two";
 /** "profile" is internal only (re-printing an old job that never stored a corner): use the printer's own default. */
@@ -30,8 +31,8 @@ export interface PrintChoices {
   punch?: boolean;
   /** Double-sided only: "short" flips on the short edge (like a notepad). Absent = the usual long edge. */
   flip?: "short";
-  /** "cardstock" = the bypass tray's paper (stored as finishing.paperType). Absent = plain paper from the normal trays. */
-  paper?: "cardstock";
+  /** A special paper type from the bypass tray (stored as finishing.paperType; all untested on the printer). Absent = plain paper from the normal trays. */
+  paper?: MediaType;
   /** Raw text as typed ("1-5, 8"); empty = the whole document. Parsed with parsePageRange. */
   pageRange: string;
 }
@@ -72,8 +73,9 @@ export function parseChoices(get: (name: string) => FormDataEntryValue | null): 
   const n = parseInt(str("copies"), 10);
   const copies = Number.isFinite(n) && n >= 1 ? Math.min(n, MAX_COPIES) : 1;
   const flip = sides === "two" && booklet === "none" && str("flip") === "short" ? ({ flip: "short" } as const) : {};
-  // Only "cardstock" means anything; absent, "plain" or junk is plain paper (older forms never sent it).
-  const paper = str("paperType") === "cardstock" ? ({ paper: "cardstock" } as const) : {};
+  // Only a whitelisted special paper type means anything; absent, "plain" or junk is plain paper (older forms never sent it).
+  const paperValue = str("paperType");
+  const paper = isMediaType(paperValue) ? { paper: paperValue } : {};
   return { ok: true, choices: { sides, staple, booklet, copies, ...punch, ...flip, ...paper, pageRange: str("pageRange").trim() } };
 }
 
@@ -132,8 +134,8 @@ export interface MappedRawOptions {
   copies: number;
   /** "short" when the sheet flips on the short edge (double-sided, not a booklet); null = the usual long edge. */
   duplexEdge: "short" | null;
-  /** "cardstock" when the job asks for the bypass tray's paper (stored as finishing.paperType); null = plain. */
-  paperType: "cardstock" | null;
+  /** The special paper type the job asks for (stored as finishing.paperType); null = plain. */
+  paperType: MediaType | null;
   /** What the Agent will hand to buildPjlSettings, minus the job name. */
   pjl: Omit<RawPrintOptions, "jobName">;
   /** Plain-language reason the job must be held instead of printed, or null. */
@@ -156,7 +158,10 @@ export function mapRawChoices(c: PrintChoices, profile: RawProfileContext): Mapp
   const stapled = c.staple !== "none";
   const dual = c.staple === "dual-left";
   const punch = !!c.punch;
-  const paperType: "cardstock" | null = c.paper === "cardstock" ? "cardstock" : null;
+  const paperType: MediaType | null = isMediaType(c.paper) ? c.paper : null;
+  const paperName = paperType ? paperTypeNoun(paperType) : "";
+  const PaperName = paperName.charAt(0).toUpperCase() + paperName.slice(1);
+  const oneSidedOnly = isOneSidedOnlyPaper(paperType);
   const staplePosition: StaplePosition | null =
     c.staple === "top-left" || c.staple === "top-right" ? c.staple : c.staple === "profile" ? profile.stapleDefault : null;
   const paperSize = profile.declaredPaperSizes.includes("letter") ? "letter" : (profile.declaredPaperSizes[0] ?? "letter");
@@ -175,7 +180,12 @@ export function mapRawChoices(c: PrintChoices, profile: RawProfileContext): Mapp
 
   let heldReason: string | null = null;
   if (isBooklet && paperType) {
-    heldReason = "A booklet cannot be printed on cardstock, so nothing was printed. Choose either a booklet or cardstock.";
+    heldReason = `A booklet cannot be printed on ${paperName}, so nothing was printed. Choose either a booklet or ${paperName}.`;
+  } else if (oneSidedOnly && duplex) {
+    // The form switches these off by itself; this is defence in depth for a hand-made request.
+    heldReason = `${PaperName} can only be printed on one side, so nothing was printed. Choose single-sided.`;
+  } else if (oneSidedOnly && (stapled || punch)) {
+    heldReason = `${PaperName} cannot be stapled or hole punched, so nothing was printed. Choose no staple and no hole punch.`;
   } else if (isBooklet && stapled) {
     heldReason = "A booklet is stapled for you, so it cannot also be stapled in a corner. Choose either a booklet or a staple.";
   } else if (isBooklet && punch) {

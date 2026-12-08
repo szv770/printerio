@@ -496,7 +496,9 @@ export async function executeRawPrint(args: {
         jobName: jobName,
         ...(raw.duplexEdge ? { duplexEdge: raw.duplexEdge } : {}),
         ...(raw.paper ? { paper: raw.paper } : {}),
-        ...(raw.mediaType === "cardstock" ? { mediaType: "cardstock" as const } : {}),
+        // Any special paper type is passed on; buildPjlSettings sends only whitelisted ones (MEDIA_TYPES) and refuses
+        // anything else, so an unknown value is held as invalid_job instead of printing on plain paper.
+        ...(raw.mediaType != null ? { mediaType: raw.mediaType } : {}),
         staple: request.finishing.staple ? (raw.stapleStyle === "dual-left" ? "dual-left" : raw.staplePosition) : undefined,
         ...(raw.punch ? { punch: true } : {}),
         booklet: request.finishing.booklet,

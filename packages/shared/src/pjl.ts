@@ -39,6 +39,54 @@ export const PROVEN_FINISHING_COMBOS: FinishingCombo[] = [
  */
 export const MEDIATYPE_CARDSTOCK_UNPROVEN = "MEDIATYPE=CARDSTOCK";
 
+/**
+ * Every special paper type a member may ask for: the printer's accepted MEDIATYPE values
+ * (docs/kyocera-raw-print.md, "MEDIATYPE values") in lower case, minus PLAIN (= nothing sent), AUTO and NONE.
+ * ALL UNPROVEN except that MEDIATYPE=PLAIN itself is proven: none of these has printed yet. The line sent is
+ * `MEDIATYPE=<ID IN UPPER CASE>` (cardstock: MEDIATYPE_CARDSTOCK_UNPROVEN).
+ */
+export const MEDIA_TYPES = [
+  "transparency",
+  "preprinted",
+  "labels",
+  "bond",
+  "recycled",
+  "vellum",
+  "rough",
+  "letterhead",
+  "color",
+  "prepunched",
+  "envelope",
+  "cardstock",
+  "coated",
+  "thick",
+  "fine",
+  "indextabs",
+  "custom1",
+  "custom2",
+  "custom3",
+  "custom4",
+  "custom5",
+  "custom6",
+  "custom7",
+  "custom8",
+  "thinpaper",
+] as const;
+
+export type MediaType = (typeof MEDIA_TYPES)[number];
+
+const MEDIA_TYPE_SET: ReadonlySet<string> = new Set(MEDIA_TYPES);
+
+/** Whitelist check (a Set, not the `in` operator: "constructor" or "__proto__" must not pass; security review L5). */
+export function isMediaType(x: unknown): x is MediaType {
+  return typeof x === "string" && MEDIA_TYPE_SET.has(x);
+}
+
+/** The PJL line for a special paper type. */
+export function mediaTypeLine(t: MediaType): string {
+  return t === "cardstock" ? MEDIATYPE_CARDSTOCK_UNPROVEN : `MEDIATYPE=${t.toUpperCase()}`;
+}
+
 export interface RawPrintOptions {
   copies: number;
   colorMode: "bw" | "color";
@@ -54,8 +102,8 @@ export interface RawPrintOptions {
   bindingSide?: "left" | "right";
   /** "ledger" = 11x17 sheets (an 11x17 booklet). Without it the printer uses its default paper (letter) and shrinks the pages. Proven by a real booklet print 2026-10-26: PAPER=LEDGER with the booklet settings. */
   paper?: "ledger";
-  /** "cardstock" = ask for cardstock (the bypass tray); see MEDIATYPE_CARDSTOCK_UNPROVEN. Absent = plain: nothing about the paper type is sent (byte-identical to before). Letter only, never with a booklet. */
-  mediaType?: "cardstock";
+  /** A special paper type (MEDIA_TYPES; UNPROVEN, the printer takes it from the bypass tray). Absent = plain: nothing about the paper type is sent (byte-identical to before). Never with a booklet; cardstock is Letter only. A value outside MEDIA_TYPES is refused. */
+  mediaType?: MediaType;
   /** Printer feedback: state the printer's default reporting (@PJL USTATUS JOB=ON / DEVICE=ON; see pjl-ustatus.ts). Off by default: the bytes are then identical to before. */
   ustatus?: boolean;
 }
@@ -102,9 +150,12 @@ export function buildPjlSettings(o: RawPrintOptions): PjlSettingsResult {
   }
   const settings: string[] = [];
 
-  if (o.mediaType === "cardstock") {
-    if (o.booklet) return { ok: false, reason: "booklet together with cardstock is not supported" };
-    if (o.paper === "ledger") return { ok: false, reason: "cardstock is only loaded in Letter size" };
+  if (o.mediaType !== undefined) {
+    if (!isMediaType(o.mediaType)) return { ok: false, reason: `unknown paper type: ${String(o.mediaType)}` };
+    if (o.booklet) return { ok: false, reason: `booklet together with ${o.mediaType} is not supported` };
+    if (o.mediaType === "cardstock" && o.paper === "ledger") {
+      return { ok: false, reason: "cardstock is only loaded in Letter size" };
+    }
   }
 
   if (o.booklet) {
@@ -152,7 +203,7 @@ export function buildPjlSettings(o: RawPrintOptions): PjlSettingsResult {
   }
 
   if (o.paper === "ledger") settings.push("PAPER=LEDGER");
-  if (o.mediaType === "cardstock") settings.push(MEDIATYPE_CARDSTOCK_UNPROVEN);
+  if (o.mediaType !== undefined) settings.push(mediaTypeLine(o.mediaType));
   settings.push(`QTY=${o.copies}`);
   // KCOLORMODE=MONO is deliberately NOT sent: unverified on the printer, and the web form stores colour as
   // "bw" by default, which would turn staff prints grey. Add it back only after a labelled test proves it.

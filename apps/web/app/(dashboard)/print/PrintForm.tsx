@@ -9,6 +9,7 @@ import { bookletBlankPagesNote } from "@/lib/booklet-note";
 import { PagePicker } from "@/components/print/PagePicker";
 import { Button, Card, Collapsible, FieldError, FieldLabel, FormError, Input, SearchSelect, Segmented, Spinner, StatusDot, Switch, type SearchSelectOption } from "@/components/ui";
 import { paperSizeById, paperSizeMatches } from "@/lib/paper-catalog";
+import { PAPER_TYPES, paperTypeById, paperTypeMatches } from "@/lib/paper-types";
 import { hasType3Fonts, PICTURE_COPY_MAX_PAGES, TYPE3_CHOICE_TITLE, TYPE3_HELD_MESSAGE, TYPE3_PICTURE_COPY_HINT } from "@/lib/pdf/type3-fonts";
 import { formatFileSize, precheckPdfHeader, precheckSelectedFile, shouldPreviewInBrowser } from "@/lib/pdf/client-precheck";
 import { renderPdfPageToCanvas } from "@/lib/pdf/render-page";
@@ -17,8 +18,8 @@ import { DEFAULT_PICTURE_OPTIONS, type PictureFit, type PictureOptions } from "@
 import { convertingLabel, drawablePicture, officeFileToPdf, pictureFileToPdf, textFileToPdf, type ConvertResult } from "@/lib/convert/client";
 import { MAX_COPIES, buildSummary } from "@/lib/print-choices";
 import {
-  CARDSTOCK_WARNING,
   CLEAN_CHOICES,
+  specialPaperWarning,
   applyTap,
   fitToPrinter,
   settleState,
@@ -104,6 +105,18 @@ const PAPER_SIZE_OPTIONS: SearchSelectOption<SizeValue>[] = (["letter", "tabloid
   const p = paperSizeById(id)!;
   return { value: id, label: p.label, detail: p.detail };
 });
+
+/** Every paper type, in plain words; all but Plain are new and untested on the printer (lib/paper-types.ts). */
+const PAPER_TYPE_OPTIONS: SearchSelectOption<PaperValue>[] = PAPER_TYPES.map((p) => ({
+  value: p.id,
+  label: p.label,
+  detail: p.detail,
+  ...(p.proven ? {} : { tag: <UntestedTag /> }),
+}));
+
+function UntestedTag() {
+  return <span className="rounded-full bg-[var(--color-warning-soft)] px-2 py-0.5 text-xs font-medium text-[var(--color-warning-ink)]">New - untested</span>;
+}
 
 export function PrintForm({
   printerProfiles,
@@ -1015,27 +1028,6 @@ export function PrintForm({
           />
         )}
 
-        {isRaw && (
-          <div>
-            <Segmented<PaperValue>
-              name="paperType"
-              label="Paper type"
-              value={eff.paper}
-              onChange={(v) => tap({ kind: "paper", value: v })}
-              options={[
-                { value: "plain", label: "Plain" },
-                { value: "cardstock", label: "Cardstock" },
-              ]}
-            />
-            {eff.paper === "cardstock" && (
-              <p role="status" className="mt-2 flex items-start gap-1.5 rounded-xl bg-[var(--color-warning-soft)] px-3 py-2 text-sm text-[var(--color-warning-ink)]">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{CARDSTOCK_WARNING}</span>
-              </p>
-            )}
-          </div>
-        )}
-
         {caps.booklet && caps.duplex && (
           <div>
             <Segmented<BookletValue>
@@ -1229,6 +1221,46 @@ export function PrintForm({
             )}
           </div>
         </Collapsible>
+
+        {isRaw && (
+          <Collapsible
+            id="print-more"
+            title="More options"
+            icon={<FileText className="h-4 w-4" aria-hidden="true" />}
+            summary={eff.paper === "plain" ? "Plain paper" : `${paperTypeById(eff.paper)?.label ?? eff.paper}${paperTypeById(eff.paper)?.proven ? "" : " · New - untested"}`}
+            forceOpen={eff.paper !== "plain"}
+          >
+            <div className="flex flex-col gap-4">
+              <div>
+                <SearchSelect<PaperValue>
+                  name="paperType"
+                  label="Paper type"
+                  value={eff.paper}
+                  onChange={(v) => tap({ kind: "paper", value: v })}
+                  options={PAPER_TYPE_OPTIONS}
+                  matches={(q, o) => paperTypeMatches(q, paperTypeById(o.value)!)}
+                  placeholder="Search: labels, glossy, envelope..."
+                  emptyText="No paper type matches"
+                />
+                {eff.paper !== "plain" && (
+                  <p role="status" className="mt-2 flex items-start gap-1.5 rounded-xl bg-[var(--color-warning-soft)] px-3 py-2 text-sm text-[var(--color-warning-ink)]">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      {specialPaperWarning(eff.paper)}
+                      {!paperTypeById(eff.paper)?.proven && " New - untested: it has not been tried on this printer yet."}
+                    </span>
+                  </p>
+                )}
+              </div>
+              <div>
+                <p className="mb-2 text-[13px] text-[var(--color-muted)]">Printing on label sheets? One tap sets single-sided, Letter, no staple, no hole punch and no name stamp. New - untested.</p>
+                <Button type="button" variant="secondary" size="sm" onClick={() => tap({ kind: "preset", value: "labels" })}>
+                  Labels
+                </Button>
+              </div>
+            </div>
+          </Collapsible>
+        )}
 
         {showColor && (
           <Collapsible

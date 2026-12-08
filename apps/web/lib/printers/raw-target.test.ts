@@ -123,5 +123,7 @@ describe("duplex edge on the raw target", () => {
     expect(rawTargetFromProfile(base, { jobTitle: "A", mediaType: "cardstock" })?.mediaType).toBe("cardstock");
     expect(rawTargetFromProfile(base, { jobTitle: "A" })).not.toHaveProperty("mediaType");
     expect(rawTargetFromProfile(base, { jobTitle: "A", mediaType: null })).not.toHaveProperty("mediaType");
+    expect(rawTargetFromProfile(base, { jobTitle: "A", mediaType: "labels" })?.mediaType).toBe("labels");
+    expect(rawTargetFromProfile(base, { jobTitle: "A", mediaType: "constructor" as never })).not.toHaveProperty("mediaType");
   });
 });

@@ -9,14 +9,18 @@
  * The rules mirror what the PRINTER genuinely cannot do, as the server already decides it (print-choices.ts mapRawChoices
  * and packages/shared/src/pjl.ts PROVEN_FINISHING_COMBOS). A test runs every settled state through mapRawChoices and
  * expects no held reason, so the two can not drift apart. The conflicts, for a raw-port (Kyocera) printer:
- *   - A booklet is double-sided, staples itself, and cannot be punched or printed on cardstock. Choosing the booklet
- *     overrides all of that in one go; choosing sides / a staple / punch / cardstock turns the booklet off.
+ *   - A booklet is double-sided, staples itself, and cannot be punched or printed on special paper (anything but plain).
+ *     Choosing the booklet overrides all of that in one go; choosing sides / a staple / punch / special paper turns the
+ *     booklet off.
  *   - Two staples (left) need single-sided (double-sided gave one staple, labelled print P3) and cannot be punched.
  *   - Hole punch + a corner staple is proven single-sided only (P2). Hole punch + a top-right staple is not offered.
  *     Hole punch alone is proven double-sided too (P1).
  *   - A short-edge flip cannot be combined with a corner staple (the corner is unknown) or with hole punch: the server
  *     would hold the job, so the form switches instead.
- *   - Cardstock is loaded only in the bypass tray, in Letter: not with Tabloid, not with a booklet.
+ *   - Special paper comes from the bypass tray. Cardstock is loaded there only in Letter: not with Tabloid.
+ *   - Labels, transparencies, envelopes and index tabs take print on ONE side only (paper-types.ts oneSidedOnly): no
+ *     double-sided, no staple, no hole punch. Choosing one switches those off; choosing them switches to plain paper.
+ *   - The Labels preset sets everything labels need in one tap (and labels get no name stamp, see skipsNameStamp).
  * A Windows-queue printer (ctx.raw false) has none of the staple / punch / edge combinations (it never offers them);
  * only the booklet override applies there.
  *
@@ -24,6 +28,8 @@
  * size pages on an 11x17 sheet). They are ONE value here, so the "Booklet size" control under Booklet and the main row can
  * never disagree: changing either changes both.
  */
+import type { MediaType } from "@printio/shared";
+import { isOneSidedOnlyPaper, paperTypeNoun } from "./paper-types";
 import type { StapleChoice } from "./print-choices";
 
 export type SidesValue = "one" | "two";
@@ -31,7 +37,7 @@ export type EdgeValue = "long" | "short";
 export type StapleValue = Exclude<StapleChoice, "profile">;
 export type BookletValue = "none" | "left" | "right";
 export type SizeValue = "letter" | "tabloid";
-export type PaperValue = "plain" | "cardstock";
+export type PaperValue = "plain" | MediaType;
 
 export interface ChoiceState {
   sides: SidesValue;
@@ -54,7 +60,9 @@ export type ChoiceTap =
   | { kind: "staple"; value: StapleValue }
   | { kind: "punch"; value: boolean }
   | { kind: "size"; value: SizeValue }
-  | { kind: "paper"; value: PaperValue };
+  | { kind: "paper"; value: PaperValue }
+  /** One tap for label sheets: labels, single-sided, Letter, no staple, no hole punch, no booklet. */
+  | { kind: "preset"; value: "labels" };
 
 export interface RuleContext {
   /** A raw-port printer (the Kyocera): the staple / punch / flip-edge combinations apply. A Windows queue has none of them. */
@@ -67,8 +75,13 @@ export interface TapResult {
   note: string | null;
 }
 
-/** Shown on the form whenever Cardstock is chosen (it comes from the bypass tray, which must be loaded first). */
-export const CARDSTOCK_WARNING = "Uses the bypass tray: load cardstock there first, or the printer will wait and hold up other jobs.";
+/** Shown on the form whenever special paper is chosen (it comes from the bypass tray, which must be loaded first). */
+export function specialPaperWarning(paper: PaperValue): string {
+  return `Comes from the bypass tray: load ${paperTypeNoun(paper)} there first, or the printer will wait and hold up every later job.`;
+}
+
+/** Cardstock's warning (kept for callers that only know cardstock). */
+export const CARDSTOCK_WARNING = specialPaperWarning("cardstock");
 
 export function sizeFromPaperSize(paperSize: string): SizeValue {
   return paperSize === "tabloid" || paperSize === "11x17" ? "tabloid" : "letter";
@@ -95,6 +108,13 @@ export function applyTap(prev: ChoiceState, tap: ChoiceTap, ctx: RuleContext): T
       notes.push(`Single-sided because ${why}.`);
     }
   };
+  /** Paper that takes print on one side only gives way to plain paper (the tap wins). */
+  const plainBecause = (why: string) => {
+    if (isOneSidedOnlyPaper(s.paper)) {
+      notes.push(`Plain paper because ${paperTypeNoun(s.paper)} ${why}.`);
+      s.paper = "plain";
+    }
+  };
   const goLongEdge = (why: string) => {
     if (s.sides === "two" && s.edge === "short") {
       s.edge = "long";
@@ -110,6 +130,7 @@ export function applyTap(prev: ChoiceState, tap: ChoiceTap, ctx: RuleContext): T
         s.edge = "long";
       } else {
         s.sides = "two";
+        plainBecause("can only be printed on one side");
         if (raw) {
           if (s.staple === "dual-left") {
             s.staple = "top-left";
@@ -163,7 +184,7 @@ export function applyTap(prev: ChoiceState, tap: ChoiceTap, ctx: RuleContext): T
         s.punch = false;
         notes.push("Hole punch turned off for the booklet.");
       }
-      if (s.paper === "cardstock") {
+      if (s.paper !== "plain") {
         s.paper = "plain";
         notes.push("Plain paper for the booklet.");
       }
@@ -172,6 +193,7 @@ export function applyTap(prev: ChoiceState, tap: ChoiceTap, ctx: RuleContext): T
     case "staple": {
       bookletOff();
       s.staple = tap.value;
+      if (tap.value !== "none") plainBecause("can't be stapled");
       if (!raw || tap.value === "none") break;
       if (tap.value === "dual-left") {
         if (s.punch) {
@@ -196,6 +218,7 @@ export function applyTap(prev: ChoiceState, tap: ChoiceTap, ctx: RuleContext): T
       }
       bookletOff();
       s.punch = true;
+      plainBecause("can't be hole punched");
       if (!raw) break;
       if (s.staple === "dual-left") {
         s.staple = "none";
@@ -219,16 +242,33 @@ export function applyTap(prev: ChoiceState, tap: ChoiceTap, ctx: RuleContext): T
     }
     case "paper": {
       s.paper = tap.value;
-      if (tap.value === "cardstock") {
-        if (s.booklet !== "none") {
-          s.booklet = "none";
-          notes.push("Booklet turned off because cardstock comes from the bypass tray and can't be folded into a booklet.");
+      if (tap.value === "plain") break;
+      const noun = paperTypeNoun(tap.value);
+      if (s.booklet !== "none") {
+        s.booklet = "none";
+        notes.push(`Booklet turned off because a booklet can't be printed on ${noun}.`);
+      }
+      if (tap.value === "cardstock" && s.size === "tabloid") {
+        s.size = "letter";
+        notes.push("Letter size because cardstock is only loaded in Letter.");
+      }
+      if (isOneSidedOnlyPaper(tap.value)) {
+        goSingle(`${noun} can only be printed on one side`);
+        if (s.staple !== "none") {
+          s.staple = "none";
+          notes.push(`Staple turned off because ${noun} can't be stapled.`);
         }
-        if (s.size === "tabloid") {
-          s.size = "letter";
-          notes.push("Letter size because cardstock is only loaded in Letter.");
+        if (s.punch) {
+          s.punch = false;
+          notes.push(`Hole punch turned off because ${noun} can't be hole punched.`);
         }
       }
+      break;
+    }
+    case "preset": {
+      // Labels: everything label sheets need, in one tap. The note says all of it, changed or not, so the summary explains.
+      Object.assign(s, { sides: "one", edge: "long", staple: "none", punch: false, booklet: "none", size: "letter", paper: "labels" } satisfies ChoiceState);
+      notes.push("Labels: single-sided, Letter, no staple, no hole punch, no booklet, and no name stamp.");
       break;
     }
   }
@@ -249,6 +289,11 @@ export function settleState(state: ChoiceState, ctx: RuleContext): ChoiceState {
     s.paper = "plain";
   }
   if (s.paper === "cardstock" && s.size === "tabloid") s.paper = "plain";
+  if (isOneSidedOnlyPaper(s.paper)) {
+    s.sides = "one";
+    s.staple = "none";
+    s.punch = false;
+  }
   if (s.sides === "one") s.edge = "long";
   if (ctx.raw && s.booklet === "none") {
     if (s.staple === "dual-left") {
@@ -275,7 +320,7 @@ export interface PrinterFit {
 /**
  * What the form will really submit for the selected printer: whatever the printer does not offer drops out (the raw picks
  * stay in the form's state, so switching back to a printer that does restores them). A Windows queue only ever has a
- * plain corner staple, no flip edge, no cardstock.
+ * plain corner staple, no flip edge, no special paper.
  */
 export function fitToPrinter(state: ChoiceState, p: PrinterFit): ChoiceState {
   const s: ChoiceState = { ...state };
@@ -301,10 +346,15 @@ export function findConflict(s: ChoiceState, ctx: RuleContext): string | null {
     if (s.sides !== "two") return "booklet must be double-sided";
     if (s.staple !== "none") return "booklet cannot be stapled";
     if (s.punch) return "booklet cannot be punched";
-    if (s.paper === "cardstock") return "booklet cannot be cardstock";
+    if (s.paper !== "plain") return "booklet cannot be special paper";
   }
   if (s.sides === "one" && s.edge !== "long") return "single-sided has no flip edge";
   if (s.paper === "cardstock" && s.size === "tabloid") return "cardstock is Letter only";
+  if (isOneSidedOnlyPaper(s.paper)) {
+    if (s.sides === "two") return "one-sided paper cannot be double-sided";
+    if (s.staple !== "none") return "one-sided paper cannot be stapled";
+    if (s.punch) return "one-sided paper cannot be punched";
+  }
   if (ctx.raw && s.booklet === "none") {
     if (s.staple === "dual-left" && s.sides === "two") return "two staples need single-sided";
     if (s.staple === "dual-left" && s.punch) return "two staples cannot be punched";

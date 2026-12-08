@@ -8,6 +8,8 @@
  */
 import type { BookletChoice, PrintChoices, SidesChoice, StapleChoice } from "@/lib/print-choices";
 import { liveSummaryLine } from "@/lib/print-form-summary";
+import { paperTypeNoun } from "@/lib/paper-types";
+import { isMediaType, type MediaType } from "@printio/shared";
 import { canViewJobFile, jobFilePath } from "@/lib/jobs/file-access";
 
 export const PRINT_AGAIN_PURGED_MESSAGE = "The file was removed after a few days, upload it again.";
@@ -42,8 +44,8 @@ export interface JobFinishing {
   bookletFit: "fill" | "keep";
   bookletSheet: "letter" | "tabloid";
   duplexEdge?: "short";
-  /** Absent = plain paper (every older job). */
-  paperType?: "cardstock";
+  /** Absent = plain paper (every older job). Only whitelisted types (MEDIA_TYPES) are read back. */
+  paperType?: MediaType;
 }
 
 /** print_jobs.finishing is JSON written by createPrintJob; read it defensively (older rows lack the newer keys). */
@@ -57,7 +59,7 @@ export function readFinishing(value: unknown): JobFinishing {
     bookletFit: f.bookletFit === "keep" ? "keep" : "fill",
     bookletSheet: f.bookletSheet === "tabloid" ? "tabloid" : "letter",
     ...(f.duplexEdge === "short" ? { duplexEdge: "short" as const } : {}),
-    ...(f.paperType === "cardstock" ? { paperType: "cardstock" as const } : {}),
+    ...(isMediaType(f.paperType) ? { paperType: f.paperType } : {}),
   };
 }
 
@@ -102,7 +104,7 @@ export function pipelineSettingsFromJob(job: PrintAgainJob): {
     copies: job.copies,
     ...(f.punch ? { punch: true } : {}),
     ...(f.duplexEdge === "short" && job.duplex && !f.booklet ? { flip: "short" as const } : {}),
-    ...(f.paperType === "cardstock" && !f.booklet ? { paper: "cardstock" as const } : {}),
+    ...(f.paperType && !f.booklet ? { paper: f.paperType } : {}),
     pageRange: job.page_range ?? "",
   };
   return {
@@ -120,8 +122,8 @@ export interface PrintAgainFormChoices {
   profileId: string | null;
   sides: SidesChoice;
   flip: "short" | null;
-  /** "cardstock" when the earlier job asked for it; "plain" for every older job. */
-  paper: "plain" | "cardstock";
+  /** The special paper the earlier job asked for; "plain" for every older job. */
+  paper: "plain" | MediaType;
   staple: Exclude<StapleChoice, "profile">;
   booklet: Exclude<BookletChoice, "profile">;
   copies: number;
@@ -141,7 +143,7 @@ export function formChoicesFromJob(job: PrintAgainJob): PrintAgainFormChoices {
     profileId: job.printer_profile_id,
     sides: c.booklet !== "none" ? "two" : c.sides,
     flip: c.flip ?? null,
-    paper: c.paper === "cardstock" ? "cardstock" : "plain",
+    paper: c.paper ?? "plain",
     staple: c.staple === "profile" ? "top-left" : c.staple,
     booklet: c.booklet === "profile" ? "left" : c.booklet,
     copies: c.copies,
@@ -174,7 +176,7 @@ export function printAgainSummary(job: PrintAgainJob): string {
     parts.push("flips on the short edge");
   }
   if (c.pageRange.trim()) parts.push(`only pages ${c.pageRange.trim()}`);
-  if (c.paper === "cardstock") parts.push("cardstock (bypass tray)");
+  if (c.paper !== "plain") parts.push(`${paperTypeNoun(c.paper)} (bypass tray)`);
   if (c.colorMode === "color") parts.push("color");
   if (c.paperSize !== "letter") parts.push(c.paperSize === "tabloid" ? "11x17 paper" : `${c.paperSize} paper`);
   return parts.join(" · ");
