@@ -88,10 +88,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ jobI
   // padded portrait pages that went into imposition. For a non-booklet job,
   // `derived_file_path` (when present) is still just the padded page count.
   const paddedPageCount = job.source_pdf_pages + job.booklet_padding_added;
+  // Stamp-only back pages (create-print-job stampBacks): in the derived file, and a one-sided job then prints duplexed.
+  const rawStampBackPages = (job.finishing as { stampBackPages?: unknown } | null)?.stampBackPages;
+  const stampBackPages = job.derived_file_path && !finishing.booklet && typeof rawStampBackPages === "number" && Number.isInteger(rawStampBackPages) && rawStampBackPages > 0 ? rawStampBackPages : 0;
   const pageCount = job.derived_file_path
     ? finishing.booklet
       ? paddedPageCount / 2
-      : paddedPageCount
+      : paddedPageCount + stampBackPages
     : job.source_pdf_pages;
 
   // Raw (direct-to-printer) profiles carry no Windows queue; the Agent sends
@@ -127,11 +130,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ jobI
     pageCount,
     copies: job.copies,
     colorMode: job.color_mode as "bw" | "color",
-    duplex: job.duplex,
+    duplex: job.duplex || stampBackPages > 0,
     paperSize: job.paper_size,
     finishing,
     // PAGE messages the printer should report (they count printed sides; printer feedback on a raw port); older Agents ignore it.
-    expectedPages: expectedRawPages({ sourcePages: job.source_pdf_pages, bookletPaddingAdded: job.booklet_padding_added, copies: job.copies, booklet: !!finishing.booklet }),
+    expectedPages: expectedRawPages({ sourcePages: job.source_pdf_pages + stampBackPages, bookletPaddingAdded: job.booklet_padding_added, copies: job.copies, booklet: !!finishing.booklet }),
     // Printio has already imposed and independently scaled a booklet job's
     // pages to the exact target sheet size - request the driver print it at
     // 100%, never fit/shrink (which would re-scale an already-correct page

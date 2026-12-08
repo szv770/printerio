@@ -79,6 +79,13 @@ describe("download-url: expectedPages (PAGE messages count printed sides: what t
     job = { ...job, source_pdf_pages: 3, copies: 2, duplex: false };
     expect((await (await get("?keepClaimed=1")).json()).printRequest.expectedPages).toBe(6);
   });
+  it("stamp-only backs on a one-sided job: printed duplexed, the added pages counted", async () => {
+    job = { ...job, source_pdf_pages: 3, copies: 2, duplex: false, derived_file_path: "o/derived.pdf", finishing: { staple: false, booklet: false, punch: false, stampBackPages: 3 } };
+    const req = (await (await get("?keepClaimed=1")).json()).printRequest;
+    expect(req.duplex).toBe(true);
+    expect(req.pageCount).toBe(6);
+    expect(req.expectedPages).toBe(12);
+  });
   it("booklet: ceil((pages + padding) / 2) x copies, and the old expectedSheets field is gone", async () => {
     job = { ...job, finishing: { staple: false, booklet: true, punch: false }, source_pdf_pages: 6, booklet_padding_added: 2, copies: 3, duplex: true, derived_file_path: "d/x.pdf", booklet_binding_side: "left" };
     const pr = (await (await get("?keepClaimed=1")).json()).printRequest;

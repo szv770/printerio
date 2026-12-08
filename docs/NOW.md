@@ -9,7 +9,7 @@ fresh one with no memory. This file is the baton. Keep it short and current; his
    last commit on every in-progress item, so the next session can `git fetch` and continue.
 3. Move finished items to `docs/FEATURES.md` / the dated docs. Do not let this file grow past about 100 lines.
 
-Last updated: 2026-12-08 (session on branch `claude/pensive-mccarthy-0g9v76`).
+Last updated: 2026-12-08 (session on branch `ccr-2f3f2519-9vjyut`; batch 1 PR #145 is merged).
 
 ## How the owner deploys (do not break this)
 - Only the website's **Update server** button (pulls `claude/upcoming-large-project-3d2j9p`, installs, restarts, rebuilds the website).
@@ -36,15 +36,17 @@ Last updated: 2026-12-08 (session on branch `claude/pensive-mccarthy-0g9v76`).
   "Save as PDF" from the website (card shows, prints) and one from a phone (prints, job page line shows).
 - **Batch 1 = PR szv770/printerio#145** (Type 3 fix + choice + these docs) into the default branch. When merged and green: owner clicks
   "Update server" on the website (no Remote Desktop needed).
-- **Batch 2 (building 2026-12-08, in separate worktrees of the session that wrote this; if that session is gone, rebuild from
-  PLAN):** (a) more file types: pictures/text/Office, Office via LibreOffice + `tools/self-host/install-extras.ps1`; (b) name stamp on
+- **Batch 2: NOT started (no branch exists). Build one item per session (owner's usage is tight), details in PLAN "round 5":** (a) more file types: pictures/text/Office, Office via LibreOffice + `tools/self-host/install-extras.ps1`; (b) name stamp on
   the back of every sheet; (c) Shluchim colour printer (restricted, printer managers, switch on print page) + "More options" (paper
   type, trays, output tray, actual size, Labels preset). Merge all three into one PR, then one "Update server" click, then ONE
   Remote Desktop run of `install-extras.ps1` for everything that needs installing.
+- **Batch 2 item 1, name stamp on the back: built** on branch `ccr-2f3f2519-9vjyut` (PR #146), all tests green, **not printed yet**.
+  After "Update server": print one 2-page one-sided job and one 3-page double-sided job from the website; check each back corner.
+  Next item: Shluchim printer + access (PLAN round 5).
 - Next after batch 2: uploads to the PC in resumable chunks with specific errors (PLAN, owner decision).
 - Plan for the owner's 2026-12-08 asks: `docs/PLAN-2026-12-08.md`.
 
 ## Waiting on the owner
-- Answers to the questions at the end of `docs/PLAN-2026-12-08.md`.
+- Shluchim printer: allowed members and price per page. (Batch 2 details answered: PLAN "round 5".)
 - Migration 0054 (tenant isolation) was merged but not applied as of 2026-11-15 - check `docs/STATE-2026-11-01.md` section 6.
 - Weekly database backup script written 2026-11-29, not yet set up on the PC.

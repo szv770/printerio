@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PDFDocument, StandardFonts, degrees } from "pdf-lib";
 import { pageContent, readStamp } from "@/test/read-stamp";
-import { stampFirstPage, STAMP_FONT_SIZE_PT, STAMP_INSET_PT, STAMP_GREY } from "./stamp";
+import { stampBacks, stampFirstPage, STAMP_FONT_SIZE_PT, STAMP_INSET_PT, STAMP_GREY } from "./stamp";
 import { imposeBookletPdf, resolvePaperSizePoints } from "./imposition";
 import { createBookletPaddedPdf } from "./booklet";
 
@@ -168,5 +168,60 @@ describe("stampFirstPage", () => {
   it("returns the input unchanged for empty text", async () => {
     const src = await makePdf([{ size: [612, 792] }]);
     expect(await stampFirstPage(src, { text: "   " })).toBe(src);
+  });
+});
+
+describe("stampBacks", () => {
+  const letter = { size: [612, 792] as [number, number] };
+
+  it("single-sided: a stamp-only blank back after every page, fronts unstamped", async () => {
+    const r = await stampBacks(await makePdf([letter, letter, letter]), { text: "SV42", mode: "single" });
+    expect(r.pagesAdded).toBe(3);
+    const out = await load(r.bytes);
+    expect(out.getPageCount()).toBe(6);
+    for (const i of [0, 2, 4]) {
+      expect(readStamp(out, i)).toBeNull();
+      expect(pageContent(out, i)).toContain(" 12 Tf");
+    }
+    for (const i of [1, 3, 5]) {
+      expect(readStamp(out, i)?.text).toBe("SV42");
+      expect(pageContent(out, i)).not.toContain(" 12 Tf");
+    }
+  });
+
+  it("single-sided: the blank back has the size the front SHOWS as (rotation applied)", async () => {
+    const r = await stampBacks(await makePdf([{ size: [612, 792], rotate: 90 }]), { text: "SV42", mode: "single" });
+    const out = await load(r.bytes);
+    expect(out.getPage(1).getSize()).toEqual({ width: 792, height: 612 });
+    expect(out.getPage(1).getRotation().angle).toBe(0);
+  });
+
+  it("double-sided, even count: stamps pages 2, 4 on top of their content, adds nothing", async () => {
+    const r = await stampBacks(await makePdf([letter, letter, letter, letter]), { text: "SV42", mode: "duplex" });
+    expect(r.pagesAdded).toBe(0);
+    const out = await load(r.bytes);
+    expect(out.getPageCount()).toBe(4);
+    expect(readStamp(out, 0)).toBeNull();
+    expect(readStamp(out, 1)?.text).toBe("SV42");
+    expect(pageContent(out, 1)).toContain(" 12 Tf");
+    expect(readStamp(out, 2)).toBeNull();
+    expect(readStamp(out, 3)?.text).toBe("SV42");
+  });
+
+  it("double-sided, odd count: one blank stamped last page so the last sheet's back has it", async () => {
+    const r = await stampBacks(await makePdf([letter, letter, letter]), { text: "SV42", mode: "duplex" });
+    expect(r.pagesAdded).toBe(1);
+    const out = await load(r.bytes);
+    expect(out.getPageCount()).toBe(4);
+    expect(readStamp(out, 1)?.text).toBe("SV42");
+    expect(readStamp(out, 2)).toBeNull();
+    expect(readStamp(out, 3)?.text).toBe("SV42");
+    expect(pageContent(out, 3)).not.toContain(" 12 Tf");
+  });
+
+  it("nothing to stamp: input untouched", async () => {
+    const src = await makePdf([letter]);
+    const r = await stampBacks(src, { text: "\u05d0", mode: "single" });
+    expect(r).toEqual({ bytes: src, pagesAdded: 0 });
   });
 });
