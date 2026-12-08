@@ -24,6 +24,7 @@ import { checkRawTarget } from "./raw-host-policy.js";
 import { createHealthMonitor } from "./health-monitor.js";
 import { createOrchestrator } from "./orchestrator.js";
 import { startLibraryWorker } from "./library-worker.js";
+import { startConvertWorker } from "./convert-worker.js";
 import { installService, uninstallService } from "./windows-service.js";
 import { verifyStartupDependencies } from "./dependency-check.js";
 import { ConfigError } from "./errors.js";
@@ -162,12 +163,16 @@ async function runStart(): Promise<void> {
   // The optional library worker (PRINTIO_LIBRARY_WORKER=1; the owner's own server only). Off by default: then nothing is
   // created. It runs on its own timer, is never awaited here and cannot throw into the loops below; see library-worker.ts.
   const libraryWorker = startLibraryWorker({ enabled: config.libraryWorker, cloud: cloudClient, logger });
+  // The convert worker (Word, Excel, PowerPoint -> PDF for this school; LibreOffice runs here as printio-svc, never in the
+  // SYSTEM website). On unless PRINTIO_CONVERT_WORKER=0; same isolation rules as the library worker. See convert-worker.ts.
+  const convertWorker = startConvertWorker({ enabled: config.convertWorker !== false, cloud: cloudClient, logger });
 
   const shutdown = (signal: string) => {
     logger.info(`received ${signal} - shutting down`);
     orchestrator.stop();
     try {
       libraryWorker?.stop();
+      convertWorker?.stop();
     } catch {
       /* never let the optional worker get in the way of shutting down */
     }

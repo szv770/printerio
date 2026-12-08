@@ -20,13 +20,28 @@ export const SHARE_TARGET_PATH = "/share-target";
 export type ShareFailure = "notpdf" | "toolarge" | "empty" | "many" | "nofile" | "storage" | "notready";
 export type ShareOutcome = { ok: true; id: string } | { ok: false; reason: ShareFailure };
 
-/** Accept by mime type OR a .pdf name (Android often labels a Drive/Files PDF "application/octet-stream" or ""). */
+/**
+ * Accept by mime type OR by name (Android often labels a Drive/Files PDF "application/octet-stream" or ""): PDFs, pictures,
+ * text and Office files, the kinds the print form converts (lib/convert/file-kind.ts; share.test.ts checks the two agree).
+ * The reason code stays "notpdf" for anything else, so old links keep working.
+ */
 export function checkSharedFile(
   file: { name: string; size: number; type: string },
   maxBytes: number,
 ): { ok: true } | { ok: false; reason: "notpdf" | "empty" | "toolarge" } {
-  const byType = String(file.type || "").toLowerCase() === "application/pdf";
-  const byName = /\.pdf$/i.test(String(file.name || ""));
+  const type = String(file.type || "").toLowerCase();
+  const byType =
+    type === "application/pdf" ||
+    /^image\/(jpeg|png|webp|heic|heif)$/.test(type) ||
+    type === "text/plain" ||
+    type === "application/msword" ||
+    type === "application/rtf" ||
+    type === "text/rtf" ||
+    type === "application/vnd.ms-excel" ||
+    type === "application/vnd.ms-powerpoint" ||
+    type.indexOf("application/vnd.openxmlformats-officedocument.") === 0 ||
+    type.indexOf("application/vnd.oasis.opendocument.") === 0;
+  const byName = /\.(pdf|jpe?g|png|webp|heic|heif|txt|docx?|xlsx?|pptx?|odt|ods|odp|rtf)$/i.test(String(file.name || ""));
   if (!byType && !byName) return { ok: false, reason: "notpdf" };
   if (!(file.size > 0)) return { ok: false, reason: "empty" };
   if (file.size > maxBytes) return { ok: false, reason: "toolarge" };
@@ -83,13 +98,13 @@ export function shareNotice(code: string | null, limitBytes: number): string | n
     case "toolarge":
       return `That file is too big to share into Printio (limit ${Math.round(limitBytes / (1024 * 1024))} MB). Choose it on this page instead.`;
     case "notpdf":
-      return "Printio only prints PDFs. Open it and choose Print > Save as PDF first.";
+      return "Printio prints PDFs, pictures, text files, and Word, Excel and PowerPoint files. Save this one as a PDF first.";
     case "notready":
       return "Open Printio once, then share again.";
     case "empty":
-      return "That file is empty. Share a different PDF.";
+      return "That file is empty. Share a different file.";
     case "many":
-      return "Printio prints one PDF at a time. Share just one file.";
+      return "Printio prints one file at a time. Share just one.";
     case "nofile":
       return "Printio did not receive a file. Try sharing it again.";
     case "storage":

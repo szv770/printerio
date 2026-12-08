@@ -142,6 +142,12 @@ export interface RemoteCommandEnvelope {
   payload: Record<string, unknown>;
 }
 
+/** What `conversions/claim` hands out: an id and the Office extension (never a file name or an address). */
+export interface ConversionEnvelope {
+  conversionId: string;
+  ext: string;
+}
+
 /** What `server-jobs/claim` hands out: structured params only, never an address (docs/agent-api.md). */
 export interface LibraryJobEnvelope {
   jobId: string;
@@ -459,6 +465,86 @@ export class CloudClient {
   /** POST /api/agents/server-jobs/:jobId/fail with `{ error }` (a short plain-English reason; the website shows it to people). */
   async failLibraryJob(jobId: string, error: string): Promise<void> {
     await this.request<{ ok: true }>("POST", `/api/agents/server-jobs/${encodeURIComponent(jobId)}/fail`, { error }, { auth: true, retry: false });
+  }
+
+  /**
+   * POST /api/agents/conversions/claim - the convert worker's poll: the oldest Office file of THIS agent's school waiting to be
+   * made into a PDF, leased to this agent. `null` = 204, nothing to do. Like the library calls it does not feed
+   * `consecutiveAuthFailures` and is not retried here (the worker has its own backoff).
+   */
+  async claimConversion(): Promise<ConversionEnvelope | null> {
+    const { status, json } = await this.sendWithRetry("POST", "/api/agents/conversions/claim", undefined, { auth: true, retry: false });
+    if (status === 204) return null;
+    if (status === 200) {
+      const body = (json ?? {}) as Partial<ConversionEnvelope>;
+      if (typeof body.conversionId === "string" && typeof body.ext === "string") return { conversionId: body.conversionId, ext: body.ext };
+      throw new CloudApiError("conversions/claim answered 200 without a conversion", "BAD_RESPONSE", 200);
+    }
+    const errBody = (json ?? {}) as ApiErrorBody;
+    throw new CloudApiError(errBody.error?.message ?? `claim failed with status ${status}`, errBody.error?.code ?? `HTTP_${status}`, status);
+  }
+
+  /** GET /api/agents/conversions/:id/source - the member's file, as bytes (at most `maxBytes`; more is refused). */
+  async downloadConversionSource(conversionId: string, maxBytes: number): Promise<Uint8Array> {
+    return this.binaryRequest("GET", `/api/agents/conversions/${encodeURIComponent(conversionId)}/source`, undefined, 60_000, maxBytes);
+  }
+
+  /** POST /api/agents/conversions/:id/complete with the PDF as the body (application/pdf). */
+  async completeConversion(conversionId: string, pdf: Uint8Array): Promise<void> {
+    await this.binaryRequest("POST", `/api/agents/conversions/${encodeURIComponent(conversionId)}/complete`, pdf, 120_000, 64 * 1024);
+  }
+
+  /** POST /api/agents/conversions/:id/fail with `{ code }` (the website words the message for the member). */
+  async failConversion(conversionId: string, code: string): Promise<void> {
+    await this.request<{ ok: true }>("POST", `/api/agents/conversions/${encodeURIComponent(conversionId)}/fail`, { code }, { auth: true, retry: false });
+  }
+
+  /**
+   * One authenticated request with a binary body or answer; the answer is read (at most `maxBytes`) inside the time limit.
+   * Throws CloudNetworkError (no answer, or the time ran out), or CloudApiError for any non-2xx or an answer over `maxBytes`.
+   */
+  private async binaryRequest(
+    method: "GET" | "POST",
+    urlPath: string,
+    body: Uint8Array | undefined,
+    timeoutMs: number,
+    maxBytes: number,
+  ): Promise<Uint8Array> {
+    const auth = this.authHeader();
+    if (!auth) throw new CloudApiError("no credentials configured - run `register` first", "NOT_REGISTERED", 401);
+    const headers: Record<string, string> = { Authorization: auth };
+    if (body) headers["Content-Type"] = "application/pdf";
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      let res: Response;
+      try {
+        res = await this.fetchImpl(`${this.apiUrl}${urlPath}`, { method, headers, body: body as unknown as RequestInit["body"], signal: controller.signal });
+      } catch (err) {
+        throw new CloudNetworkError(`network error calling ${urlPath}: ${err instanceof Error ? err.message : String(err)}`, err);
+      }
+      if (res.status < 200 || res.status >= 300) {
+        let errBody: ApiErrorBody = {};
+        try {
+          errBody = (await res.json()) as ApiErrorBody;
+        } catch {
+          // not JSON
+        }
+        throw new CloudApiError(errBody.error?.message ?? `request failed with status ${res.status}`, errBody.error?.code ?? `HTTP_${res.status}`, res.status);
+      }
+      const declared = Number(res.headers.get("content-length"));
+      if (Number.isFinite(declared) && declared > maxBytes) throw new CloudApiError("the answer is too large", "TOO_LARGE", 413);
+      let bytes: Uint8Array;
+      try {
+        bytes = new Uint8Array(await res.arrayBuffer());
+      } catch (err) {
+        throw new CloudNetworkError(`network error reading ${urlPath}: ${err instanceof Error ? err.message : String(err)}`, err);
+      }
+      if (bytes.length > maxBytes) throw new CloudApiError("the answer is too large", "TOO_LARGE", 413);
+      return bytes;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**

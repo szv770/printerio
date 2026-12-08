@@ -21,6 +21,19 @@ at it and restarts their services (backups: `.env.bak`). Logs: `tools\self-host\
 
 The IPP gateway stays on `szvtech.org` (devices already use it); moving it means everyone re-adds the printer.
 
+## Extra programs (one script, run once over Remote Desktop)
+Some features need a program on the PC. They all go into `tools\self-host\install-extras.ps1` (one `# --- section ---` each),
+run once in an admin PowerShell in the repo folder, and safe to run again:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\self-host\install-extras.ps1 -WhatIf   # preview, changes nothing
+powershell -ExecutionPolicy Bypass -File .\tools\self-host\install-extras.ps1
+```
+Today: LibreOffice, so the Print page takes Word, Excel and PowerPoint files. It is run by the print **agent** (account
+`printio-svc`), never by the website (`Printio Web` runs as SYSTEM), and the script blocks `soffice.exe`/`soffice.bin` in Windows
+Firewall. Also needs migration `0059_file_conversions.sql` applied and the updated agent (the "Update server" button). Before the
+migration or without LibreOffice the form says the converter is not installed yet; with an old agent it says after about a
+minute that the print server did not pick the file up. Pictures and text files need nothing on the PC (the browser converts them).
+
 ## Weekly database copy
 Separate one-time setup (needs the PostgreSQL tools and the Supabase database password): `docs/backup-restore.md`.
 It adds the task `Printio weekly backup` (Sundays 02:30) and a restore drill. Not yet run on the PC.
