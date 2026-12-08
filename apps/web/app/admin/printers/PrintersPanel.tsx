@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { printerSaysLine } from "@/lib/printers/status-label";
 import { useActionState, useState } from "react";
 import { FileCheck2, Info, Pause, Pencil, Plus, Printer as PrinterIcon, Trash2, Wand2, Wifi, WifiOff } from "lucide-react";
@@ -255,6 +256,9 @@ function PrinterCard({
                 <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                 {editingPrinter ? "Close" : "Edit printer"}
               </Button>
+              <Link href={routes.printerAccess(printer.id)} className="text-sm font-medium text-[var(--color-primary)] underline-offset-2 hover:underline">
+                Who can print
+              </Link>
               <Button type="button" variant="secondary" size="sm" onClick={() => setShowNewProfile((v) => !v)}>
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 {showNewProfile ? "Close" : "Add a print queue"}

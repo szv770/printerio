@@ -1416,8 +1416,37 @@ export type Database = {
           },
         ]
       }
+      printer_members: {
+        Row: {
+          added_by: string | null
+          created_at: string
+          is_manager: boolean
+          organization_id: string
+          printer_id: string
+          user_id: string
+        }
+        Insert: {
+          added_by?: string | null
+          created_at?: string
+          is_manager?: boolean
+          organization_id: string
+          printer_id: string
+          user_id: string
+        }
+        Update: {
+          added_by?: string | null
+          created_at?: string
+          is_manager?: boolean
+          organization_id?: string
+          printer_id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       printers: {
         Row: {
+          access_mode: string
+          visible_to_all: boolean
           created_at: string
           id: string
           last_status_at: string | null
@@ -1432,6 +1461,8 @@ export type Database = {
           vendor: string | null
         }
         Insert: {
+          access_mode?: string
+          visible_to_all?: boolean
           created_at?: string
           id?: string
           last_status_at?: string | null
@@ -1446,6 +1477,8 @@ export type Database = {
           vendor?: string | null
         }
         Update: {
+          access_mode?: string
+          visible_to_all?: boolean
           created_at?: string
           id?: string
           last_status_at?: string | null

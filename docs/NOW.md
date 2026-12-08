@@ -40,9 +40,14 @@ Last updated: 2026-12-08 (session on branch `ccr-2f3f2519-9vjyut`; batch 1 PR #1
   the back of every sheet; (c) Shluchim colour printer (restricted, printer managers, switch on print page) + "More options" (paper
   type, trays, output tray, actual size, Labels preset). Merge all three into one PR, then one "Update server" click, then ONE
   Remote Desktop run of `install-extras.ps1` for everything that needs installing.
-- **Batch 2 item 1, name stamp on the back: built** on branch `ccr-2f3f2519-9vjyut` (PR #146), all tests green, **not printed yet**.
-  After "Update server": print one 2-page one-sided job and one 3-page double-sided job from the website; check each back corner.
-  Next item: Shluchim printer + access (PLAN round 5).
+- **Batch 2 item 1, name stamp on the back: merged** (PR #146), live after "Update server". Not printed yet: print one 2-page
+  one-sided job and one 3-page double-sided job from the website; check each back corner.
+- **Batch 2 item 2, printer access: built** on branch `ccr-2f3f2519-9vjyut` (migration 0058, "Who can print" page per printer at
+  `/printers/<id>/access`, linked from Admin > Printers). Needs migration 0058 applied in Supabase before the update. Then: add the
+  Shluchim printer (Admin > Printers > set up, raw, 192.168.100.169, colour on), set it Restricted + "Everyone else can see it" for our
+  school, add the allowed people. Follow-ups: print dialog should only offer it to allowed members; request-and-approve; one-time links;
+  price per page + monthly usage report (owner still to give price and the list).
+  Next item: More options (PLAN round 5), then file types.
 - Next after batch 2: uploads to the PC in resumable chunks with specific errors (PLAN, owner decision).
 - Plan for the owner's 2026-12-08 asks: `docs/PLAN-2026-12-08.md`.
 

@@ -220,6 +220,10 @@ async function seed(db: Db) {
     ]) {
       await q(`insert into printers (id, organization_id, name) values ($1,$2,$3)`, [pid, I.org, name]);
     }
+    // Everyone is on the main printer's list (0058), so a leak of another person's or school's row has something to leak.
+    for (const k of ["admin", "approver", "member"] as RoleKey[]) {
+      await q(`insert into printer_members (printer_id, user_id, organization_id) values ($1,$2,$3)`, [I.printer, I.users[k], I.org]);
+    }
     await q(`insert into printer_profiles (id, printer_id, agent_id, key, label, windows_queue_name) values ($1,$2,$3,'main','Main','Queue')`, [I.profile, I.printer, I.agent]);
     await q(`insert into printer_profiles (id, printer_id, agent_id, key, label, windows_queue_name) values ($1,$2,$3,'spare','Spare','Queue2')`, [
       I.spareProfile,

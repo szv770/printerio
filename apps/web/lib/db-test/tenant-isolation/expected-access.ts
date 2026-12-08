@@ -365,6 +365,21 @@ export const EXPECTED: Record<string, TableAccess> = {
       params: [T.printer, T.agent],
     }),
   },
+  printer_members: {
+    why: "Who may print to a restricted printer (0058). A member reads only their own row; admins (and that printer's managers) read the list. Nobody signed in writes it: every change goes through a server action with the service role after the app's check.",
+    school: ORG,
+    owner: "t.user_id",
+    select: OWN_OR_ADMIN,
+    insert: "none",
+    update: "none",
+    delete: "none",
+    makeInsert: (c) => ({
+      sql: `insert into printer_members (printer_id, user_id, organization_id) values ($1, $2, $3)`,
+      params: [c.T.printer, who(c), c.T.org],
+      // The fixture puts everyone on the main printer's list: make room so only RLS (not the primary key) can say no.
+      pre: [{ sql: `delete from printer_members where printer_id = $1 and user_id = $2`, params: [c.T.printer, who(c)] }],
+    }),
+  },
   printers: {
     why: "Printers. Members read their school's; admins manage.",
     school: ORG,
