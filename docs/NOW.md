@@ -35,18 +35,25 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   1. **More file types: merged (#153; security review fixed, incl. the PC-wide file-sharing block the owner OK'd). Migration 0059
      APPLIED 2026-12-08.** Owner still to do: "Update server" -> run `tools/self-host/install-extras.ps1` once over Remote
      Desktop. Untested on Windows: the convert task, the Job Object cap, a real conversion. Then try a .docx, a .xlsx, an iPhone photo.
-  2. **More options: paper size merged (#155, searchable dropdown, Tabloid / Ledger); paper type in the PR after #155.** Every
+  2. **More options: paper size merged (#155, searchable dropdown, Tabloid / Ledger); paper type merged (#156).** Every
      MEDIATYPE except AUTO/NONE, each "New - untested", under a new "More options" (raw printers), plus a Labels preset
      (labels, single-sided, Letter, no staple/punch/booklet, no name stamp). Needs agent 0.2.3 (the website refuses special paper
      to an older agent). NO input-tray choice yet (capture a driver job with a tray chosen first); no new output trays. Owner test:
      one sheet per paper type that matters, starting with Labels from the bypass tray.
+- **Printer status on home + trays/toner over SNMP (build order item 3): merged, live after the owner's next "Update server"; untested on the real printer** (agent 0.2.4: SNMP reader `apps/agent/src/snmp.ts`, `printer-supplies-reader.ts`). Website: migration
+  `0060_printer_supplies.sql` (printers.supplies / supplies_at / tray_labels; APPLIED 2026-12-08), heartbeat stores the agent's
+  snapshot (`lib/printers/probe-report.ts`), pill on member home (`lib/printers/home-status.ts`, `components/home/PrinterStatusPill.tsx`),
+  tray names under Admin > Printers > Edit printer (`app/admin/printers/TrayNamesForm.tsx`), preview `/dev/preview?section=printerstatus`.
+  Owner test once 0060 is applied and the new agent runs: (1) home shows green "Printer ready"; (2) Admin > Printers > Kyocera >
+  Edit printer lists the trays about a minute later -> "Use suggestions" -> check them -> Save; (3) empty Cassette 2 -> home
+  says "Ledger (11x17) is empty" within ~2 min; (4) stop the agent -> grey "not known" after ~7 min. Toner shows only to admins.
 - **Speed fix part 1: merged (#150), live after the owner's next "Update server"; not tried on the printer yet** (test: two jobs
   sent close together both print in order and both say "Printer confirmed N of N pages"). A printer's next job no longer waits for the
   previous job's page-counter confirmation (PLAN "Speed, measured and fixed"). Part 2 (13% of jobs hang 15+ s fetching the
   download link) needs a week of `downloadUrlMs` data first.
 - **Security update: merged (#152), live** (Next 16.4.6, zod 4, source-map-js override).
 - **Build order (owner-confirmed, PLAN rounds 4-9):** (1) speed fix (above);
-  (2) batch 2 above; (3) printer status on home; (4) duplicate guard + big-job check; (5) uploads to the PC (resumable, clear errors);
+  (2) batch 2 above; (3) printer status on home (built, above); (4) duplicate guard + big-job check; (5) uploads to the PC (resumable, clear errors);
   (6) design polish with mockups (PLAN "Design direction" + "Front-end answers").
 - **Migration 0055 (library cache) is NOT applied** in Supabase. Check what uses it before applying. 0054 and 0058 ARE applied.
 - All owner answers (11 grilling rounds, design, security): `docs/PLAN-2026-12-08.md`.

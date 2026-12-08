@@ -23,7 +23,7 @@
  *   they catch is always one of ours.
  */
 
-import type { JobState, RawTarget } from "@printio/shared";
+import type { JobState, RawTarget, SuppliesSnapshot } from "@printio/shared";
 import type { Logger } from "./logger.js";
 import { redactBearerHeader } from "./logger.js";
 import { CloudApiError, CloudNetworkError } from "./errors.js";
@@ -63,6 +63,8 @@ export interface HeartbeatRawPrinter {
   online?: boolean;
   code?: number;
   display?: string;
+  /** Paper trays and supplies read over SNMP (printer-supplies-reader.ts); absent when they could not be read. */
+  supplies?: SuppliesSnapshot;
 }
 
 export interface HeartbeatResponse {

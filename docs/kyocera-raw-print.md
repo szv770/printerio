@@ -323,3 +323,34 @@ that copy is the derived file that prints, the upload stays as the stored origin
 `PDF_UPLOADED` event says `printedAsPictures`. The upload form tells the person when a picked file will be printed as a picture copy. Over 30 pages, or if drawing
 fails, the job is held with a plain message that includes a note to copy to whatever made the PDF. `PRINTIO_ALLOW_TYPE3_FONTS=1` on the website turns all of this off.
 **Not tested on the printer**: the automatic copy (the hand-made copy is what printed). Check one real Type 3 upload prints. A later phase moves the drawing to the school server.
+
+## SNMP trays and supplies (built 2026-12-08, UNTESTED on the real printer)
+
+The Agent reads paper-tray levels and supplies (toner, staples, waste toner box) over **SNMP v2c, UDP 161, community `public`**,
+READ-ONLY (GetNext only, never Set), from the same allowed host it already asks `@PJL INFO STATUS` (about once a minute, in
+parallel with that question, 3 s budget; a failure or timeout just leaves the data out). Code: `apps/agent/src/snmp.ts` (tiny
+dependency-free client) and `apps/agent/src/printer-supplies-reader.ts`; the result goes into the heartbeat probe report as
+`supplies` (`SuppliesSnapshot` in `packages/shared/src/printer-supplies.ts`). Display-only: it never decides anything about a job.
+
+Columns read (standard Printer MIB, RFC 3805; rows are `.<hrDeviceIndex>.<row>`, the row number is the tray/supply key):
+
+| Table | Column | OID |
+|---|---|---|
+| prtInputTable | maxCapacity, currentLevel, mediaName, name, description | `1.3.6.1.2.1.43.8.2.1` `.9` `.10` `.12` `.13` `.18` |
+| prtMarkerSuppliesTable | class, description, maxCapacity, level | `1.3.6.1.2.1.43.11.1.1` `.4` `.6` `.8` `.9` |
+
+Level -3 means "some remaining" (shown as ok, no percent); -2/-1 unknown; at or below 15 % is low. Tray name = the printer's
+name, else its description, else `Tray <row>`. **The SNMP tray names and row numbers may not match the owner's tray table above**
+(PJL calls them BYPASS/TRAY1..4 and INTRAY1..6; SNMP may say "MP Tray", "Cassette 1"...): check the mapping once by hand.
+
+Check by hand from the PC (Windows has no `snmpwalk`; the Net-SNMP tools or a Linux box/Pi do):
+
+```
+snmpwalk -v2c -c public <printer-ip> 1.3.6.1.2.1.43.8.2.1.13    # tray names
+snmpwalk -v2c -c public <printer-ip> 1.3.6.1.2.1.43.8.2.1.10    # tray levels
+snmpwalk -v2c -c public <printer-ip> 1.3.6.1.2.1.43.11.1.1.6    # supply names
+snmpwalk -v2c -c public <printer-ip> 1.3.6.1.2.1.43.11.1.1.9    # supply levels
+```
+
+If nothing answers, SNMP may be off or the community changed on the printer's web page (Command Center RX, network/SNMP settings).
+Record the real output here.

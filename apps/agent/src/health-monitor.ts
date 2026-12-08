@@ -20,6 +20,8 @@ import { AGENT_VERSION } from "./version.js";
 import { collectMachineInfo } from "./machine-info.js";
 import type { HeartbeatRawPrinter } from "./cloud-client.js";
 import { probePrinter } from "./printer-probe.js";
+import { readPrinterSupplies, SUPPLIES_BUDGET_MS } from "./printer-supplies-reader.js";
+import type { SuppliesSnapshot } from "@printio/shared";
 import { isSending } from "./send-activity.js";
 import type { RawTargetCheck } from "./raw-host-policy.js";
 import { readWebUpdateStatus, type WebUpdateStatus } from "./web-update-status.js";
@@ -27,6 +29,8 @@ import { readWebUpdateStatus, type WebUpdateStatus } from "./web-update-status.j
 export interface HealthMonitorOptions {
   /** Asks one printer how it is. Injectable for tests. */
   probe?: typeof probePrinter;
+  /** Reads one printer's trays and supplies over SNMP (UDP 161), or null. Injectable for tests. */
+  readSupplies?: (host: string) => Promise<SuppliesSnapshot | null>;
   /** The private-network rule every printer address must pass before anything is sent to it. */
   checkTarget?: (target: { host: string; port: number }) => Promise<RawTargetCheck>;
   /** True while a job is being sent (the printer's port may take only one connection). */
@@ -79,6 +83,7 @@ export function createHealthMonitor(
   // The direct-port printers to ask about: learned from the cloud's last answer, never invented here.
   let printerTargets: Array<{ printerId: string; host: string; port: number }> = [];
   const probe = options.probe ?? probePrinter;
+  const readSupplies = options.readSupplies ?? ((host: string) => readPrinterSupplies(host));
   const checkTarget = options.checkTarget ?? (async (t: { host: string; port: number }) => ({ ok: true as const, host: t.host, port: t.port }));
   const sendingNow = options.isSending ?? isSending;
   const probeIntervalMs = options.probeIntervalMs ?? 60_000;
@@ -108,6 +113,21 @@ export function createHealthMonitor(
     }
   }
 
+  /** Trays and supplies for one printer, or null on failure or after the budget. Never throws. */
+  async function suppliesWithin(host: string): Promise<SuppliesSnapshot | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        readSupplies(host).catch(() => null),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), SUPPLIES_BUDGET_MS + 500);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /** Asks each known printer how it is, unless a job is being sent. Never throws. */
   async function askPrinters(): Promise<HeartbeatRawPrinter[]> {
     if (printerTargets.length === 0 || sendingNow()) return [];
@@ -117,11 +137,17 @@ export function createHealthMonitor(
       printerTargets.slice(0, MAX_PROBED_PRINTERS).map(async (t): Promise<HeartbeatRawPrinter | null> => {
         const allowed = await checkTarget({ host: t.host, port: t.port }).catch(() => ({ ok: false as const, reason: "check failed" }));
         if (!allowed.ok) return null; // not an allowed address: never contacted, nothing reported
+        // Trays/supplies are read alongside the status question (separate UDP port, own short budget), so a slow or
+        // silent SNMP never adds to the wait; they are attached only when the printer answered on its port.
+        const supplies = suppliesWithin(allowed.host);
+        let facts: Awaited<ReturnType<typeof probe>>;
         try {
-          return { printerId: t.printerId, ...(await probe({ host: allowed.host, port: allowed.port })) };
+          facts = await probe({ host: allowed.host, port: allowed.port });
         } catch {
           return { printerId: t.printerId, reachable: false, answered: false };
         }
+        const snapshot = facts.reachable ? await supplies : null;
+        return { printerId: t.printerId, ...facts, ...(snapshot ? { supplies: snapshot } : {}) };
       }),
     );
     return reports.filter((r): r is HeartbeatRawPrinter => r !== null);

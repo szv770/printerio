@@ -14,7 +14,8 @@ import { preflightPdf } from "@/lib/pdf/preflight";
 import { jobFilePath, PRINT_JOBS_BUCKET } from "@/lib/storage";
 import { logger } from "@/lib/logger";
 import { parseOutputTarget, type OutputTarget } from "@/lib/printers/raw-target";
-import { computeCostCents, computePrintMath, type PricingConfig } from "@printio/shared";
+import { isTrayKey, mergeTrayLabels } from "@/lib/printers/tray-labels";
+import { computeCostCents, computePrintMath, narrowSuppliesSnapshot, type PricingConfig } from "@printio/shared";
 import type { TablesInsert } from "@/lib/database.types";
 
 export interface PrinterActionState {
@@ -84,6 +85,50 @@ export async function updatePrinterAction(_prev: PrinterActionState, formData: F
 
   revalidatePath(routes.adminPrinters);
   return { success: "Printer saved." };
+}
+
+/**
+ * Saves the admin's names for a printer's paper trays (printers.tray_labels, migration 0060). Display only. Org admin only,
+ * and the printer id is only used together with the caller's own organization. Only trays in the printer's latest snapshot
+ * can be named (lib/printers/tray-labels.ts); fields are named `tray_<key>`.
+ */
+export async function saveTrayLabelsAction(_prev: PrinterActionState, formData: FormData): Promise<PrinterActionState> {
+  const session = await requireOrgRole(["org_admin"]);
+  const printerId = String(formData.get("printerId") ?? "");
+  if (!printerId) return { error: "Missing printer." };
+
+  const supabase = await createClient();
+  const { data: printer, error: readError } = await supabase
+    .from("printers")
+    .select("id, supplies, tray_labels")
+    .eq("id", printerId)
+    .eq("organization_id", session.membership.organization_id)
+    .maybeSingle();
+  if (readError) return { error: describeDatabaseError(readError, "Couldn't read that printer.") };
+  if (!printer) return { error: "Printer not found in your organization." };
+  const snapshot = narrowSuppliesSnapshot(printer.supplies);
+  if (!snapshot || snapshot.trays.length === 0) return { error: "The print server has not read this printer's trays yet." };
+
+  const submitted = new Map<string, unknown>();
+  for (const [name, value] of formData.entries()) {
+    const key = name.startsWith("tray_") ? name.slice("tray_".length) : "";
+    if (isTrayKey(key)) submitted.set(key, value);
+  }
+  const trayLabels = mergeTrayLabels(printer.tray_labels, snapshot.trays.map((t) => t.key), submitted);
+
+  const { data: updated, error } = await supabase
+    .from("printers")
+    .update({ tray_labels: trayLabels })
+    .eq("id", printerId)
+    .eq("organization_id", session.membership.organization_id)
+    .select("id")
+    .maybeSingle();
+  if (error) return { error: describeDatabaseError(error, "Couldn't save the tray names.") };
+  if (!updated) return { error: "Printer not found in your organization." };
+
+  revalidatePath(routes.adminPrinters);
+  revalidatePath(routes.dashboard);
+  return { success: "Tray names saved." };
 }
 
 /** The administrator-declared shape of a printer_profile, as read off either

@@ -8,6 +8,7 @@ import { PwaPreviewSection } from "./pwa";
 import { DailyStudyPreview } from "./daily";
 import { BookletPreviewSection } from "./booklet";
 import { AdminHomeSection, TeacherHomeSection } from "./homes";
+import { PrinterStatusPreview } from "./printer-status";
 import {
   AdminSection,
   JobsSection,
@@ -20,7 +21,7 @@ import {
  * DEV-ONLY visual preview: every shell/page-chrome piece with hard-coded
  * sample data and no auth or database calls, so the UI can be looked at (and
  * screenshotted) without signing in. 404s everywhere except `next dev`.
- * Pick a section with ?section=admin|adminhome|teacher|member|settings|primitives|jobs|print|job|joblist|devices|usage|profile|users|groups|invites|printers|servers|serverdetail|updatebanner|userdevices|rules|limits|reports|activity|approvals|files|alljobs (+ &shell=admin, &variant=...).
+ * Pick a section with ?section=admin|adminhome|teacher|printerstatus|member|settings|primitives|jobs|print|job|joblist|devices|usage|profile|users|groups|invites|printers|servers|serverdetail|updatebanner|userdevices|rules|limits|reports|activity|approvals|files|alljobs (+ &shell=admin, &variant=...).
  * Admin/member accept ?path=/admin/reports to pretend to be on that page.
  */
 export default async function PreviewPage({
@@ -99,6 +100,8 @@ export default async function PreviewPage({
       return <AdminHomeSection variant="setup" />;
     case "teacher":
       return <TeacherHomeSection />;
+    case "printerstatus":
+      return <PrinterStatusPreview />;
     case "teachernoquota":
       return <TeacherHomeSection variant="noquota" />;
     case "teacherempty":
