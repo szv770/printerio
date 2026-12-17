@@ -3755,3 +3755,11 @@ comment on column organization_settings.big_job_bw_sheets is
   'Black-and-white jobs over this many physical sheets ask "Print anyway?" first (print-dialog jobs are held). Default 1000.';
 comment on column organization_settings.big_job_color_sheets is
   'Colour jobs over this many physical sheets ask "Print anyway?" first (print-dialog jobs are held). Default 150.';
+
+-- 0062_org_timezone.sql
+alter table organization_settings
+  add column if not exists timezone text not null default 'America/New_York'
+    check (char_length(timezone) between 1 and 64);
+
+comment on column organization_settings.timezone is
+  'IANA time zone of the organization (e.g. America/New_York). Held big print-dialog jobs expire at the next local midnight.';

@@ -18,5 +18,54 @@ export function bigJobLimit(
 }
 
 export function bigJobHeldReason(sheets: number, limit: number): string {
-  return `This is a big job: about ${sheets} sheets of paper (more than ${limit}), so nothing was printed yet. To print it, send it from the Printio website, where you can confirm it.`;
+  return `This is a big job: about ${sheets} sheets of paper (more than ${limit}), so nothing was printed yet. To print it, send it from the Printio website, where you can confirm it. It is removed at the end of the day.`;
+}
+
+export const DEFAULT_TIMEZONE = "America/New_York";
+
+/** A valid IANA time zone name (as the server's Intl knows it). */
+export function isValidTimeZone(tz: unknown): tz is string {
+  if (typeof tz !== "string" || tz.length === 0 || tz.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The organization's time zone (organization_settings.timezone, migration 0062), else America/New_York. */
+export function orgTimeZone(settings: { timezone?: string | null } | null | undefined): string {
+  return isValidTimeZone(settings?.timezone) ? settings.timezone : DEFAULT_TIMEZONE;
+}
+
+/** Milliseconds the wall clock in `tz` is ahead of UTC at instant `ms`. */
+function tzOffsetMs(ms: number, tz: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(new Date(ms));
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value);
+  const wall = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
+  return wall - Math.floor(ms / 1000) * 1000;
+}
+
+/**
+ * The next local midnight in `tz` after `now`: when a held big print-dialog job stops waiting (owner: "cancelled at end
+ * of day"). The daily sweep then marks it expired, the same as every held job past its expiry.
+ */
+export function endOfLocalDay(now: Date, tz: string): Date {
+  const offset = tzOffsetMs(now.getTime(), tz);
+  const local = new Date(now.getTime() + offset);
+  const nextMidnightWall = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + 1);
+  // First guess with today's offset, then correct once for a daylight-saving change before midnight.
+  let guess = nextMidnightWall - offset;
+  guess = nextMidnightWall - tzOffsetMs(guess, tz);
+  return new Date(guess);
 }

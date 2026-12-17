@@ -21,6 +21,7 @@ import {
   updateStampSettingsAction,
   updateAutoRetryFailedPrintsAction,
   updateBigJobLimitsAction,
+  updateTimezoneAction,
   type SettingsActionState,
 } from "./actions";
 import { STAMP_SHOW_OPTIONS, STAMP_STRENGTH_OPTIONS, type StampSettings } from "@/lib/jobs/user-code";
@@ -46,6 +47,7 @@ const ACTIONS: Record<SettingsActionId, (prev: SettingsActionState, fd: FormData
   adminBypass: updateAdminsBypassRestrictionsAction,
   autoRetry: updateAutoRetryFailedPrintsAction,
   bigJob: updateBigJobLimitsAction,
+  timezone: updateTimezoneAction,
   stamp: updateStampSettingsAction,
 };
 
@@ -55,8 +57,20 @@ const ACTION_LABEL: Record<SettingsActionId, string> = {
   adminBypass: "Admin exceptions",
   autoRetry: "Automatic retry",
   bigJob: "Big-job limits",
+  timezone: "Time zone",
   stamp: "Print stamp",
 };
+
+/** Every time zone the browser knows, with the saved one always present. */
+function timeZoneOptions(current: string): string[] {
+  let all: string[] = [];
+  try {
+    all = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? [];
+  } catch {
+    all = [];
+  }
+  return all.includes(current) ? all : [current, ...all];
+}
 
 type Errors = Partial<Record<SettingsActionId, string>>;
 
@@ -68,6 +82,7 @@ export function SettingsPanel({
   adminsBypassRestrictions,
   autoRetryFailedPrints,
   bigJobLimits,
+  timezone,
   stamp,
   canManage,
 }: {
@@ -78,6 +93,7 @@ export function SettingsPanel({
   adminsBypassRestrictions: boolean;
   autoRetryFailedPrints: boolean;
   bigJobLimits: { bw: number; color: number };
+  timezone: string;
   stamp: StampSettings;
   canManage: boolean;
 }) {
@@ -90,6 +106,7 @@ export function SettingsPanel({
     autoRetry: autoRetryFailedPrints,
     bigJobBw: String(bigJobLimits.bw),
     bigJobColor: String(bigJobLimits.color),
+    timezone,
     stampEnabled: stamp.enabled,
     stampShow: stamp.show,
     stampStrength: stamp.strength,
@@ -318,6 +335,27 @@ export function SettingsPanel({
             </div>
             <FieldError message={errors.bigJob} />
           </div>
+          <Field
+            label="Time zone"
+            htmlFor="timezone"
+            help="Your organization's day ends at midnight here. A big job sent from the print dialog waits until then, then it is removed."
+            error={errors.timezone}
+          >
+            <Select
+              id="timezone"
+              name="timezone"
+              value={v.timezone}
+              onChange={(e) => change("timezone", e.target.value)}
+              disabled={dis}
+              invalid={!!errors.timezone}
+            >
+              {timeZoneOptions(v.timezone).map((tz) => (
+                <option key={tz} value={tz}>
+                  {tz.replace(/_/g, " ")}
+                </option>
+              ))}
+            </Select>
+          </Field>
         </div>
       </Collapsible>
 

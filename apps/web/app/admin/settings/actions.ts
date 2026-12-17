@@ -7,7 +7,7 @@ import { isDomainJoinRole, validateJoinSettings } from "@/lib/auth/join-policy";
 import { describeDatabaseError } from "@/lib/action-errors";
 import { routes } from "@/lib/routes";
 import { normalizeStampSettings } from "@/lib/jobs/user-code";
-import { BIG_JOB_SHEETS_MAX } from "@/lib/jobs/big-job";
+import { BIG_JOB_SHEETS_MAX, isValidTimeZone } from "@/lib/jobs/big-job";
 
 export interface SettingsActionState {
   error?: string;
@@ -189,4 +189,19 @@ export async function updateBigJobLimitsAction(_prev: SettingsActionState, formD
 
   revalidatePath(routes.adminSettings);
   return { success: "Saved. Bigger jobs than these now ask \"Print anyway?\" first." };
+}
+
+/** Updates organization_settings.timezone (migration 0062): the organization's "end of the day" (held big print-dialog
+ *  jobs expire at the next local midnight). Must be a time zone the server knows. Org admins only. */
+export async function updateTimezoneAction(_prev: SettingsActionState, formData: FormData): Promise<SettingsActionState> {
+  const session = await requireOrgRole(["org_admin"]);
+  const tz = String(formData.get("timezone") ?? "").trim();
+  if (!isValidTimeZone(tz)) return { error: "Choose a time zone from the list." };
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("organization_settings").update({ timezone: tz }).eq("organization_id", session.membership.organization_id);
+  if (error) return { error: describeDatabaseError(error, "Couldn't save the time zone.") };
+
+  revalidatePath(routes.adminSettings);
+  return { success: `Saved. Your organization's day now ends at midnight ${tz.replace(/_/g, " ")} time.` };
 }
