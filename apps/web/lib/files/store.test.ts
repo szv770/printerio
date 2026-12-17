@@ -74,6 +74,16 @@ describe("file store", () => {
     expect(r.error?.message).toMatch(/disk is full/);
   });
 
+  it("disk-full backup plan: a print-only file or a temporary upload may use the reserve, never the floor", async () => {
+    const free = () => Promise.resolve(500);
+    const s = createFileStore({ roots: [a], reserveBytes: 1000, floorBytes: 100, freeBytes: free }).bucket("print-jobs");
+    expect((await s.upload(KEY, bytes(10))).error?.code).toBe("disk_full");
+    expect(await s.upload(KEY, bytes(10), { reserveFallback: true })).toMatchObject({ data: { inReserve: true }, error: null });
+    expect((await s.upload("org/o1/jobs/j2/original.pdf", bytes(450), { reserveFallback: true })).error?.code).toBe("disk_full");
+    expect((await s.upload("gateway-intake/u/x.pdf", bytes(10))).error).toBeNull();
+    expect(await s.appendChunk("gateway-intake/u/y.pdf", 10, 0, bytes(10))).toMatchObject({ ok: true, done: true });
+  });
+
   it("falls back to the old Supabase copy for reads, and removes from both", async () => {
     const legacy = { download: vi.fn(async () => ({ data: new Blob([bytes(5)]), error: null })), remove: vi.fn(async () => ({ error: null })) };
     const s = createFileStore({ roots: [a], reserveBytes: 0, legacy: () => legacy }).bucket("print-jobs");
@@ -86,7 +96,8 @@ describe("file store", () => {
     const now = 1_700_000_000_000;
     const s = createFileStore({ roots: [a], reserveBytes: 0, publicOrigin: "https://beta.example", now: () => now }).bucket("print-jobs");
     await s.upload(KEY, bytes(3));
-    const { data } = await s.createSignedUrl(KEY, 60, { download: "Report.pdf" });
+    expect((await s.createSignedUrl(KEY, 60)).data?.signedUrl).toMatch(/^\/api\/files\//); // same-site for browsers
+    const { data } = await s.createSignedUrl(KEY, 60, { download: "Report.pdf", absolute: true }); // the agent's link
     expect(data?.signedUrl).toMatch(/^https:\/\/beta\.example\/api\/files\//);
     const token = data!.signedUrl.split("/").pop()!;
     expect(verifyFileToken(token, now, ENV)).toMatchObject({ t: "d", b: "print-jobs", k: KEY, dl: "Report.pdf" });
