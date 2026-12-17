@@ -10,6 +10,7 @@ import { containsPjlEscape, PJL_ESCAPE_MESSAGE, computePrintMath, computeCostCen
 import { paperTypeNoun, skipsNameStamp } from "@/lib/paper-types";
 import { createPageSubsetPdf } from "@/lib/pdf/page-subset";
 import { stampBacks, stampFirstPage } from "@/lib/pdf/stamp";
+import { bigJobHeldReason, bigJobLimit } from "@/lib/jobs/big-job";
 import { checkTextFidelity, TEXT_CHANGED_MESSAGE } from "@/lib/pdf/text-fidelity";
 import { buildStampText, normalizeStampSettings } from "@/lib/jobs/user-code";
 import { ensureMemberUserCode } from "@/lib/jobs/ensure-user-code";
@@ -44,6 +45,8 @@ export interface JobOptions {
   paperSize: string;
   punch: boolean;
   confirmBookletPadding: boolean;
+  /** The member already answered "Print anyway?" for a job over the organization's big-job limit (lib/jobs/big-job.ts). */
+  confirmBigJob?: boolean;
   /** Booklet jobs only. "fill" (default; also what IPP / gateway jobs get) crops the document's own blank margins so the content fills the page; "keep" scales the whole page as before. Stored in print_jobs.finishing. */
   bookletFit?: BookletFit;
   /** Booklet jobs only. "tabloid" = Letter pages at full size on an 11x17 sheet (whole page kept, no crop); default "letter" = regular statement-size pages. Stored in print_jobs.finishing; the row's paper_size becomes tabloid. */
@@ -65,8 +68,6 @@ export interface JobOptions {
   writeClient?: SupabaseClient<Database>;
 }
 
-/** The most sheets of paper one job may use (pages x copies, halved when double-sided). Applies to everyone, admins included. */
-export const MAX_SHEETS_PER_JOB = 300;
 /** How many jobs one person may have waiting or printing at the same time. */
 export const MAX_OPEN_JOBS_PER_USER = 10;
 const OPEN_JOB_STATUSES = ["held", "pending_approval", "approved", "claimed", "downloading", "downloaded", "printing", "submitted_to_spooler"];
@@ -108,6 +109,11 @@ export type CreatePrintJobResult =
       ok: false;
       kind: "needs_booklet_confirm";
       needsBookletConfirm: { sourcePages: number; paddedPages: number; blankPagesAdded: number };
+    }
+  | {
+      ok: false;
+      kind: "needs_big_job_confirm";
+      needsBigJobConfirm: { sheets: number; limit: number };
     };
 
 function fail(error: string, code: CreatePrintJobErrorCode, fieldErrors?: { pageRange?: string }): CreatePrintJobResult {
@@ -416,6 +422,21 @@ export async function createPrintJob(
     }
   }
 
+  // The big-job question (lib/jobs/big-job.ts): never refused. The website asks first; a print-dialog job is held
+  // (its sender is not on the site to answer). A job already held for another reason is left to that reason.
+  if (!held) {
+    const sheets = computePrintMath({ pageCount: effectivePageCount, copies, duplex, booklet }).physicalSheets;
+    const limit = bigJobLimit(settings, colorMode);
+    if (sheets > limit && !opts.confirmBigJob) {
+      if (source === "ipp") {
+        heldReason = bigJobHeldReason(sheets, limit);
+        held = true;
+      } else {
+        return { ok: false, kind: "needs_big_job_confirm", needsBigJobConfirm: { sheets, limit } };
+      }
+    }
+  }
+
   // The user code stamp (docs/superpowers/specs/2026-10-20-printio-setup-design.md, Phase 3). Applied LAST, to the
   // final file that will print (after page range, padding and booklet imposition), and the same for website and IPP
   // jobs. Where it goes (owner, docs/PLAN-2026-12-08.md round 5): on the BACK of every sheet for double-sided jobs
@@ -485,12 +506,6 @@ export async function createPrintJob(
   if (derivedBytes && containsPjlEscape(derivedBytes)) return fail(PJL_ESCAPE_MESSAGE, "bad_pdf");
 
   const printMath = computePrintMath({ pageCount: effectivePageCount, copies, duplex, booklet });
-  if (printMath.physicalSheets > MAX_SHEETS_PER_JOB) {
-    return fail(
-      `This job would use about ${printMath.physicalSheets} sheets of paper, and the limit for one job is ${MAX_SHEETS_PER_JOB}. Print fewer copies or pages, or split it into several jobs.`,
-      "too_large",
-    );
-  }
   const pricing = (printerProfile.pricing as unknown as PricingConfig | null) ?? null;
   const costCents = computeCostCents({
     printedSides: printMath.printedSides,

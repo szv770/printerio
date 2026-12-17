@@ -1024,6 +1024,8 @@ export type Database = {
           retention_failed_days: number
           retention_pending_days: number | null
           retention_rejected_days: number
+          big_job_bw_sheets: number
+          big_job_color_sheets: number
           stamp_enabled: boolean
           stamp_show: string
           stamp_strength: string
@@ -1043,6 +1045,8 @@ export type Database = {
           retention_failed_days?: number
           retention_pending_days?: number | null
           retention_rejected_days?: number
+          big_job_bw_sheets?: number
+          big_job_color_sheets?: number
           stamp_enabled?: boolean
           stamp_show?: string
           stamp_strength?: string
@@ -1062,6 +1066,8 @@ export type Database = {
           retention_failed_days?: number
           retention_pending_days?: number | null
           retention_rejected_days?: number
+          big_job_bw_sheets?: number
+          big_job_color_sheets?: number
           stamp_enabled?: boolean
           stamp_show?: string
           stamp_strength?: string

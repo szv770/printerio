@@ -17,6 +17,8 @@ const base: SettingsValues = {
   bindingSide: "left",
   adminsBypass: true,
   autoRetry: false,
+  bigJobBw: "1000",
+  bigJobColor: "150",
   stampEnabled: true,
   stampShow: "code",
   stampStrength: "light",

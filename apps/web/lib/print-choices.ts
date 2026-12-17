@@ -45,7 +45,7 @@ export interface ChoiceCapabilities {
   punch?: boolean;
 }
 
-export const MAX_COPIES = 99;
+export const MAX_COPIES = 999;
 
 export type ParsedChoices = { ok: true; choices: PrintChoices } | { ok: false; reason: string };
 

@@ -14,6 +14,7 @@ export interface SubmitState {
   error?: string;
   fieldErrors?: { pageRange?: string };
   needsBookletConfirm?: { sourcePages: number; paddedPages: number; blankPagesAdded: number };
+  needsBigJobConfirm?: { sheets: number; limit: number };
 }
 
 const UNREADABLE_FILE =
@@ -66,6 +67,7 @@ export function wrapSubmitAction<S extends SubmitState>(
 ): (prev: S, formData: FormData) => Promise<S> {
   return async (prev, formData) => {
     const wasConfirming = formData.get("confirmBookletPadding") === "true";
+    const wasConfirmingBig = formData.get("confirmBigJob") === "true";
     let result: S;
     try {
       result = await action(prev, formData);
@@ -75,6 +77,9 @@ export function wrapSubmitAction<S extends SubmitState>(
     }
     if (wasConfirming && result.error && !result.needsBookletConfirm && prev.needsBookletConfirm) {
       return { ...result, needsBookletConfirm: prev.needsBookletConfirm };
+    }
+    if (wasConfirmingBig && result.error && !result.needsBigJobConfirm && prev.needsBigJobConfirm) {
+      return { ...result, needsBigJobConfirm: prev.needsBigJobConfirm };
     }
     return result;
   };

@@ -51,6 +51,7 @@ describe("submitPrintJobAction", () => {
       paperSize: "letter",
       punch: false,
       confirmBookletPadding: false,
+      confirmBigJob: false,
       bookletFit: "fill",
       bookletSheet: "letter",
       pictureCopyConsent: false,
@@ -80,7 +81,7 @@ describe("submitPrintJobAction", () => {
     await expect(submitPrintJobAction({}, fd)).rejects.toBeInstanceOf(RedirectSignal);
     const [, sess, , , opts] = createPrintJob.mock.calls[0]!;
     expect(sess).toBe(session); // identity and organization come from the session only
-    expect(Object.keys(opts).sort()).toEqual(["bookletFit", "bookletSheet", "choices", "colorMode", "confirmBookletPadding", "paperSize", "pictureCopyConsent", "printerProfileId", "punch", "writeClient"]);
+    expect(Object.keys(opts).sort()).toEqual(["bookletFit", "bookletSheet", "choices", "colorMode", "confirmBigJob", "confirmBookletPadding", "paperSize", "pictureCopyConsent", "printerProfileId", "punch", "writeClient"]);
   });
 
   it("returns an error as form state, with its field error", async () => {

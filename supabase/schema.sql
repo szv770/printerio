@@ -3743,3 +3743,15 @@ comment on column public.printers.supplies is 'Latest paper-tray and supply (ton
 comment on column public.printers.supplies_at is 'When printers.supplies was last reported by the print agent.';
 comment on column public.printers.tray_labels is 'Admin names for paper trays, keyed by the tray''s Printer MIB row index ("1".."99"). Display only.';
 comment on column public.printers.snmp_config is 'Reserved for model-specific SNMP overrides. The print agent already reads the standard Printer MIB trays and supplies with community "public" regardless of this value; printing is unaffected either way.';
+
+-- 0061_big_job_limits.sql
+alter table organization_settings
+  add column if not exists big_job_bw_sheets integer not null default 1000
+    check (big_job_bw_sheets between 1 and 100000),
+  add column if not exists big_job_color_sheets integer not null default 150
+    check (big_job_color_sheets between 1 and 100000);
+
+comment on column organization_settings.big_job_bw_sheets is
+  'Black-and-white jobs over this many physical sheets ask "Print anyway?" first (print-dialog jobs are held). Default 1000.';
+comment on column organization_settings.big_job_color_sheets is
+  'Colour jobs over this many physical sheets ask "Print anyway?" first (print-dialog jobs are held). Default 150.';

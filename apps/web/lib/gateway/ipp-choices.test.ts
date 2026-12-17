@@ -62,10 +62,10 @@ describe("mapIppChoices: what is accepted", () => {
 
 describe("mapIppChoices: what is held, with a reason", () => {
   const cases: Array<[string, Record<string, unknown>, RegExp]> = [
-    ["copies 0", { copies: 0 }, /copies must be 1 to 99/i],
-    ["copies 100", { copies: 100 }, /copies must be 1 to 99/i],
-    ["copies negative", { copies: -3 }, /copies must be 1 to 99/i],
-    ["copies not a number", { copies: "many" }, /copies must be 1 to 99/i],
+    ["copies 0", { copies: 0 }, /copies must be 1 to 999/i],
+    ["copies 1000", { copies: 1000 }, /copies must be 1 to 999/i],
+    ["copies negative", { copies: -3 }, /copies must be 1 to 999/i],
+    ["copies not a number", { copies: "many" }, /copies must be 1 to 999/i],
     ["unknown sides", { sides: "tumble" }, /does not recognise the sides setting "tumble"/i],
     ["backwards range", { "page-ranges": [5, 1] }, /page range .* could not be read/i],
     ["zero page", { "page-ranges": [0, 3] }, /page range .* could not be read/i],

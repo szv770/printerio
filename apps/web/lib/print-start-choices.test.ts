@@ -91,7 +91,7 @@ describe("invalid stored data", () => {
     expect(
       parseRememberedChoices({ sides: "three", staple: "everywhere", booklet: 5, copies: 0, colorMode: "rainbow", paperSize: 7, punch: "yes", bookletFit: "x", bookletSheet: "huge", profileId: "" }),
     ).toEqual({});
-    expect(parseRememberedChoices({ copies: 100 })).toEqual({});
+    expect(parseRememberedChoices({ copies: 1000 })).toEqual({});
     expect(parseRememberedChoices({ copies: 2.5 })).toEqual({});
     expect(parseRememberedChoices({ paperSize: "x".repeat(41) })).toEqual({});
     expect(parseRememberedChoices({ sides: "two", junk: { a: 1 }, copies: 3 })).toEqual({ sides: "two", copies: 3 });

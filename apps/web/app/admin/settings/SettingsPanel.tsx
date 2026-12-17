@@ -6,6 +6,7 @@ import {
   Collapsible,
   Field,
   FieldError,
+  Input,
   SAVE_BAR_CLEARANCE,
   SaveBar,
   Select,
@@ -19,6 +20,7 @@ import {
   updateAdminsBypassRestrictionsAction,
   updateStampSettingsAction,
   updateAutoRetryFailedPrintsAction,
+  updateBigJobLimitsAction,
   type SettingsActionState,
 } from "./actions";
 import { STAMP_SHOW_OPTIONS, STAMP_STRENGTH_OPTIONS, type StampSettings } from "@/lib/jobs/user-code";
@@ -43,6 +45,7 @@ const ACTIONS: Record<SettingsActionId, (prev: SettingsActionState, fd: FormData
   bindingSide: updateDefaultBookletBindingSideAction,
   adminBypass: updateAdminsBypassRestrictionsAction,
   autoRetry: updateAutoRetryFailedPrintsAction,
+  bigJob: updateBigJobLimitsAction,
   stamp: updateStampSettingsAction,
 };
 
@@ -51,6 +54,7 @@ const ACTION_LABEL: Record<SettingsActionId, string> = {
   bindingSide: "Booklet binding side",
   adminBypass: "Admin exceptions",
   autoRetry: "Automatic retry",
+  bigJob: "Big-job limits",
   stamp: "Print stamp",
 };
 
@@ -63,6 +67,7 @@ export function SettingsPanel({
   defaultBookletBindingSide,
   adminsBypassRestrictions,
   autoRetryFailedPrints,
+  bigJobLimits,
   stamp,
   canManage,
 }: {
@@ -72,6 +77,7 @@ export function SettingsPanel({
   defaultBookletBindingSide: "left" | "right";
   adminsBypassRestrictions: boolean;
   autoRetryFailedPrints: boolean;
+  bigJobLimits: { bw: number; color: number };
   stamp: StampSettings;
   canManage: boolean;
 }) {
@@ -82,6 +88,8 @@ export function SettingsPanel({
     bindingSide: defaultBookletBindingSide,
     adminsBypass: adminsBypassRestrictions,
     autoRetry: autoRetryFailedPrints,
+    bigJobBw: String(bigJobLimits.bw),
+    bigJobColor: String(bigJobLimits.color),
     stampEnabled: stamp.enabled,
     stampShow: stamp.show,
     stampStrength: stamp.strength,
@@ -277,6 +285,38 @@ export function SettingsPanel({
               disabled={dis}
             />
             <FieldError message={errors.autoRetry} />
+          </div>
+          <div>
+            <p className="text-sm font-medium">Big jobs: ask &quot;Print anyway?&quot; above this many sheets</p>
+            <p id="bigJob-desc" className="mt-0.5 text-xs text-[var(--color-muted)]">
+              Counted as sheets of paper (pages times copies, halved when double-sided). Nothing is refused: the website asks first, and a job from the print
+              dialog waits until it is sent from the website. Everyone gets the question, admins too.
+            </p>
+            <div className="mt-2 grid gap-4 sm:grid-cols-2">
+              <Field label="Black and white" htmlFor="bigJobBw">
+                <Input
+                  id="bigJobBw"
+                  inputMode="numeric"
+                  value={v.bigJobBw}
+                  onChange={(e) => change("bigJobBw", e.target.value)}
+                  disabled={dis}
+                  invalid={!!errors.bigJob}
+                  aria-describedby="bigJob-desc"
+                />
+              </Field>
+              <Field label="Colour" htmlFor="bigJobColor">
+                <Input
+                  id="bigJobColor"
+                  inputMode="numeric"
+                  value={v.bigJobColor}
+                  onChange={(e) => change("bigJobColor", e.target.value)}
+                  disabled={dis}
+                  invalid={!!errors.bigJob}
+                  aria-describedby="bigJob-desc"
+                />
+              </Field>
+            </div>
+            <FieldError message={errors.bigJob} />
           </div>
         </div>
       </Collapsible>

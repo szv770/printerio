@@ -23,6 +23,8 @@ export interface SubmitJobState {
     paddedPages: number;
     blankPagesAdded: number;
   };
+  /** The job is over the organization's big-job limit and the member has not answered "Print anyway?" yet. */
+  needsBigJobConfirm?: { sheets: number; limit: number };
   /** The PDF has Type 3 fonts and the member has not chosen "Print as a picture copy" yet (the form shows the choice). */
   needsPictureCopy?: boolean;
 }
@@ -55,6 +57,7 @@ async function runPipeline(
     redirect(routes.job(result.jobId));
   }
   if (result.kind === "needs_booklet_confirm") return { needsBookletConfirm: result.needsBookletConfirm };
+  if (result.kind === "needs_big_job_confirm") return { needsBigJobConfirm: result.needsBigJobConfirm };
   if (result.code === "needs_picture_copy_choice") return { error: result.error, needsPictureCopy: true };
   return { error: result.error, ...(result.fieldErrors ? { fieldErrors: result.fieldErrors } : {}) };
 }
@@ -80,6 +83,8 @@ export async function submitPrintJobAction(_prev: SubmitJobState, formData: Form
     paperSize: String(formData.get("paperSize") ?? "letter"),
     punch: formData.get("punch") === "on",
     confirmBookletPadding: formData.get("confirmBookletPadding") === "true",
+    // Set only when the member pressed "Print anyway" on the big-job question.
+    confirmBigJob: formData.get("confirmBigJob") === "true",
     bookletFit: formData.get("bookletFit") === "keep" ? "keep" : "fill",
     bookletSheet: bookletSheetChoice(formData.get("bookletSheet")),
     // Set only when the member pressed "Print as a picture copy" on the yellow Type 3 card.
@@ -164,6 +169,8 @@ export async function reprintJobAction(_prev: SubmitJobState, formData: FormData
     paperSize: settings.paperSize,
     punch: settings.punch,
     confirmBookletPadding: true,
+    // Printing again a job the member already sent: no second big-job question (as for booklet padding).
+    confirmBigJob: true,
     bookletFit: settings.bookletFit,
     bookletSheet: bookletSheetChoice(settings.bookletSheet),
     // "Same settings, print now" on a job the member already sent: a Type 3 file prints as a picture copy again
@@ -220,12 +227,15 @@ export async function finishHeldBookletAction(_prev: SubmitJobState, formData: F
     bookletFit: finishing.bookletFit === "keep" ? "keep" : "fill",
     bookletSheet: bookletSheetChoice(finishing.bookletSheet),
     writeClient: service,
+    // The member is finishing it on the website, one tap: no second question for a big job.
+    confirmBigJob: true,
     // Finishing a job the member already sent: a Type 3 file becomes a picture copy, as it would have.
     pictureCopyConsent: true,
     ...(job.source === "ipp" ? { source: "ipp" as const, deviceId: job.device_id ?? undefined } : {}),
   });
   if (!result.ok) {
     if (result.kind === "needs_booklet_confirm") return { needsBookletConfirm: result.needsBookletConfirm };
+    if (result.kind === "needs_big_job_confirm") return { needsBigJobConfirm: result.needsBigJobConfirm };
     return { error: result.error, ...(result.fieldErrors ? { fieldErrors: result.fieldErrors } : {}) };
   }
 
