@@ -178,7 +178,7 @@ describe("createPrintJob: success", () => {
     const pdf11 = await doc.save();
     const big = { sides: "one", staple: "none", booklet: "none", copies: 99, pageRange: "" } as const;
     const res = await run(pdf11, baseOpts({ choices: big }));
-    expect(res).toMatchObject({ ok: false, kind: "needs_big_job_confirm", needsBigJobConfirm: { sheets: 1089, limit: 1000 } });
+    expect(res).toMatchObject({ ok: false, kind: "needs_confirm", needsConfirm: { bigJob: { sheets: 1089, limit: 1000 } } });
     expect(fake.calls.some((c) => c.op === "upload")).toBe(false);
     expect(rpcs("adjust_monthly_usage")).toHaveLength(0);
     // "Yes, print it" sends the same job with confirmBigJob
@@ -196,6 +196,30 @@ describe("createPrintJob: success", () => {
     // a job under the limit is unaffected
     use();
     expect((await run(pdf11, baseOpts({ choices: { ...big, copies: 90 } }))).ok).toBe(true);
+  });
+
+  it("the same file and settings sent within 2 minutes: the website asks first, a print-dialog job is held", async () => {
+    const dupResponder = (c: FakeCall): FakeResult =>
+      c.table === "print_jobs" && c.op === "select" && c.filters.some((f) => f[1] === "finishing->>duplicateKey")
+        ? ok([{ job_number: "JOB-2026-000700", created_at: new Date(Date.now() - 60_000).toISOString() }])
+        : defaults()(c);
+    respond = dupResponder;
+    fake = fakeSupabase((c) => respond(c));
+    const res = await run();
+    expect(res).toMatchObject({ ok: false, kind: "needs_confirm", needsConfirm: { duplicate: { jobNumber: "JOB-2026-000700", minutesAgo: 1 } } });
+    expect(fake.calls.some((c) => c.op === "upload")).toBe(false);
+    // only jobs that were sent or are on their way count, and only this person's, in this organization, in the last 2 minutes
+    const q = fake.calls.find((c) => c.table === "print_jobs" && c.op === "select" && c.filters.some((f) => f[1] === "finishing->>duplicateKey"))!;
+    expect(q.filters).toEqual(expect.arrayContaining([["eq", "created_by", USER], ["eq", "organization_id", ORG], ["gte", "created_at", expect.any(String)]]));
+    expect(JSON.stringify(q.filters)).not.toContain('"held"');
+    // "Yes, print it again"
+    fake = fakeSupabase((c) => respond(c));
+    expect((await run(pdf3, baseOpts({ confirmDuplicate: true }))).ok).toBe(true);
+    // print dialog: held until the end of the day
+    fake = fakeSupabase((c) => respond(c));
+    const ipp = await run(pdf3, baseOpts({ source: "ipp", deviceId: "d1" }));
+    expect(ipp).toMatchObject({ ok: true, status: "held" });
+    expect(ipp.ok && ipp.heldReason).toMatch(/same file with the same settings a moment ago \(JOB-2026-000700\)/);
   });
 
   it("refuses another job when the person already has too many waiting or printing", async () => {
@@ -340,7 +364,7 @@ describe("createPrintJob: error path", () => {
     expect(insertedJob().finishing).toMatchObject({ booklet: true, bookletFit: "keep" });
     use();
     await run(pdf3, baseOpts());
-    expect(insertedJob().finishing).toEqual({ staple: false, booklet: false, punch: false });
+    expect(insertedJob().finishing).toEqual({ staple: false, booklet: false, punch: false, duplicateKey: expect.stringMatching(/^[0-9a-f]{64}$/) });
   });
 
   it("a double-sided short-edge job records the flip (so the Agent sends BINDING=SHORTEDGE) and is not held; long edge records nothing", async () => {
@@ -349,7 +373,7 @@ describe("createPrintJob: error path", () => {
     expect(insertedJob()).toMatchObject({ duplex: true, held_reason: null, finishing: { staple: false, booklet: false, punch: false, duplexEdge: "short" } });
     use();
     await run(pdf3, baseOpts({ choices: { sides: "two", staple: "none", booklet: "none", copies: 1, pageRange: "" } }));
-    expect(insertedJob().finishing).toEqual({ staple: false, booklet: false, punch: false });
+    expect(insertedJob().finishing).toEqual({ staple: false, booklet: false, punch: false, duplicateKey: expect.stringMatching(/^[0-9a-f]{64}$/) });
   });
 
   it("an 11x17 booklet is recorded on the job (finishing + paper size) so a re-print repeats it; a regular one records nothing extra", async () => {
@@ -363,7 +387,7 @@ describe("createPrintJob: error path", () => {
     // the sheet only means something for a booklet
     await run(pdf3, baseOpts({ bookletSheet: "tabloid" }));
     expect(insertedJob().paper_size).not.toBe("tabloid");
-    expect(insertedJob().finishing).toEqual({ staple: false, booklet: false, punch: false });
+    expect(insertedJob().finishing).toEqual({ staple: false, booklet: false, punch: false, duplicateKey: expect.stringMatching(/^[0-9a-f]{64}$/) });
   });
 });
 
@@ -766,7 +790,7 @@ describe("createPrintJob: cardstock (finishing.paperType, no migration)", () => 
   it("a plain job stores exactly the finishing it always did (no paperType key)", async () => {
     use({ profile: profileRow({ declared_capabilities: caps }) });
     await run(pdf3, baseOpts());
-    expect(insertedJob().finishing).toEqual({ staple: false, booklet: false, punch: false });
+    expect(insertedJob().finishing).toEqual({ staple: false, booklet: false, punch: false, duplicateKey: expect.stringMatching(/^[0-9a-f]{64}$/) });
   });
 
   it("cardstock together with 11x17 is held with a plain reason (cardstock is only loaded in Letter)", async () => {

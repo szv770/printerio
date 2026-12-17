@@ -11,6 +11,7 @@ import { paperTypeNoun, skipsNameStamp } from "@/lib/paper-types";
 import { createPageSubsetPdf } from "@/lib/pdf/page-subset";
 import { stampBacks, stampFirstPage } from "@/lib/pdf/stamp";
 import { bigJobHeldReason, bigJobLimit, endOfLocalDay, orgTimeZone } from "@/lib/jobs/big-job";
+import { DUPLICATE_COUNTED_STATUSES, DUPLICATE_WINDOW_MS, duplicateHeldReason, duplicateKey, minutesAgo } from "@/lib/jobs/duplicate-guard";
 import { checkTextFidelity, TEXT_CHANGED_MESSAGE } from "@/lib/pdf/text-fidelity";
 import { buildStampText, normalizeStampSettings } from "@/lib/jobs/user-code";
 import { ensureMemberUserCode } from "@/lib/jobs/ensure-user-code";
@@ -47,6 +48,8 @@ export interface JobOptions {
   confirmBookletPadding: boolean;
   /** The member already answered "Print anyway?" for a job over the organization's big-job limit (lib/jobs/big-job.ts). */
   confirmBigJob?: boolean;
+  /** The member already answered "Print it again?" for the same file and settings sent minutes ago (lib/jobs/duplicate-guard.ts). */
+  confirmDuplicate?: boolean;
   /** Booklet jobs only. "fill" (default; also what IPP / gateway jobs get) crops the document's own blank margins so the content fills the page; "keep" scales the whole page as before. Stored in print_jobs.finishing. */
   bookletFit?: BookletFit;
   /** Booklet jobs only. "tabloid" = Letter pages at full size on an 11x17 sheet (whole page kept, no crop); default "letter" = regular statement-size pages. Stored in print_jobs.finishing; the row's paper_size becomes tabloid. */
@@ -112,9 +115,15 @@ export type CreatePrintJobResult =
     }
   | {
       ok: false;
-      kind: "needs_big_job_confirm";
-      needsBigJobConfirm: { sheets: number; limit: number };
+      /** One question for the website before anything is uploaded: a big job, a duplicate, or both. "Yes" sends confirmBigJob + confirmDuplicate. */
+      kind: "needs_confirm";
+      needsConfirm: ConfirmQuestion;
     };
+
+export interface ConfirmQuestion {
+  bigJob?: { sheets: number; limit: number };
+  duplicate?: { jobNumber: string; minutesAgo: number };
+}
 
 function fail(error: string, code: CreatePrintJobErrorCode, fieldErrors?: { pageRange?: string }): CreatePrintJobResult {
   return { ok: false, kind: "error", error, code, ...(fieldErrors ? { fieldErrors } : {}) };
@@ -422,20 +431,43 @@ export async function createPrintJob(
     }
   }
 
-  // The big-job question (lib/jobs/big-job.ts): never refused. The website asks first; a print-dialog job is held
-  // (its sender is not on the site to answer). A job already held for another reason is left to that reason.
-  let bigJobHeld = false;
+  // The big-job question (lib/jobs/big-job.ts) and the duplicate guard (lib/jobs/duplicate-guard.ts): never refused.
+  // The website asks first (one question for both); a print-dialog job is held until the end of the day (its sender is
+  // not on the site to answer). A job already held for another reason is left to that reason.
+  const dupKey = duplicateKey(originalBytes, {
+    printerProfileId,
+    choices,
+    colorMode,
+    paperSize,
+    punch: opts.punch,
+    bookletFit,
+    bookletSheet,
+  });
+  let heldUntilEndOfDay = false;
   if (!held) {
+    const question: ConfirmQuestion = {};
     const sheets = computePrintMath({ pageCount: effectivePageCount, copies, duplex, booklet }).physicalSheets;
     const limit = bigJobLimit(settings, colorMode);
-    if (sheets > limit && !opts.confirmBigJob) {
-      if (source === "ipp") {
-        heldReason = bigJobHeldReason(sheets, limit);
-        held = true;
-        bigJobHeld = true;
-      } else {
-        return { ok: false, kind: "needs_big_job_confirm", needsBigJobConfirm: { sheets, limit } };
-      }
+    if (sheets > limit && !opts.confirmBigJob) question.bigJob = { sheets, limit };
+    if (!opts.confirmDuplicate) {
+      const { data: recent } = await supabase
+        .from("print_jobs")
+        .select("job_number, created_at")
+        .eq("created_by", session.userId)
+        .eq("organization_id", organizationId)
+        .eq("finishing->>duplicateKey", dupKey)
+        .in("status", [...DUPLICATE_COUNTED_STATUSES])
+        .gte("created_at", new Date(Date.now() - DUPLICATE_WINDOW_MS).toISOString())
+        .order("created_at", { ascending: false })
+        .limit(1);
+      const prev = Array.isArray(recent) ? recent[0] : undefined;
+      if (prev) question.duplicate = { jobNumber: prev.job_number, minutesAgo: minutesAgo(prev.created_at, new Date()) };
+    }
+    if (question.bigJob || question.duplicate) {
+      if (source !== "ipp") return { ok: false, kind: "needs_confirm", needsConfirm: question };
+      heldReason = question.duplicate ? duplicateHeldReason(question.duplicate.jobNumber) : bigJobHeldReason(sheets, limit);
+      held = true;
+      heldUntilEndOfDay = true;
     }
   }
 
@@ -702,6 +734,8 @@ export async function createPrintJob(
       // Stamp-only back pages added to the derived file (stampBacks). > 0 on a one-sided job means the printer must
       // duplex it (download-url sends duplex then); the member's choice stays in `duplex`.
       ...(stampBackPages > 0 ? { stampBackPages } : {}),
+      // The duplicate guard's fingerprint of the original file + every choice (lib/jobs/duplicate-guard.ts).
+      duplicateKey: dupKey,
     },
     // Per-job choices (migrations 0028 + 0030). staple_position is non-null exactly for a stapled raw job; a
     // booklet always records which edge it is bound on, so imposition, the Agent and a re-print agree.
@@ -720,8 +754,8 @@ export async function createPrintJob(
     expires_at:
       jobStatus === "pending_approval"
         ? new Date(now.getTime() + approvalExpiryHours * 3600 * 1000).toISOString()
-        : jobStatus === "held" && bigJobHeld
-          ? // A held big print-dialog job waits until the end of the day (organization time zone), then the sweep expires it.
+        : jobStatus === "held" && heldUntilEndOfDay
+          ? // A held big or duplicate print-dialog job waits until the end of the day (organization time zone), then the sweep expires it.
             endOfLocalDay(now, orgTimeZone(settings)).toISOString()
           : jobStatus === "held"
           ? new Date(now.getTime() + HELD_EXPIRY_HOURS * 3600 * 1000).toISOString()
