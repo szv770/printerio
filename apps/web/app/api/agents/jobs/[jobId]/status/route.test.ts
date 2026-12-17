@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const adjust = vi.fn(async (..._a: unknown[]) => true);
 vi.mock("@/lib/quota", async (orig) => ({ ...(await orig<typeof import("@/lib/quota")>()), adjustMonthlyUsage: (...a: unknown[]) => adjust(...a) }));
+const purge = vi.fn(async (..._a: unknown[]) => ({ filesDeleted: 1, jobsPurged: 1 }));
+vi.mock("@/lib/retention", () => ({ purgeJobFiles: (...a: unknown[]) => purge(...a) }));
 vi.mock("@/lib/agent-auth", () => ({ authenticateAgentRequest: async () => ({ id: "agent1", organizationId: "org1", paused: false }) }));
 
 type Row = Record<string, unknown>;
@@ -61,6 +63,24 @@ beforeEach(() => {
   events.length = 0;
   deviceUpdates.length = 0;
   adjust.mockClear();
+  purge.mockClear();
+});
+
+describe("disk-full backup plan: a print-only job's files go once it has printed", () => {
+  it("deletes the files of a job saved into the disk's reserve when it completes", async () => {
+    job = printing({ status: "submitted_to_spooler", finishing: { deleteAfterPrint: true }, original_file_path: "org/org1/jobs/j1/original.pdf", derived_file_path: null });
+    expect((await call("completed")).status).toBe(200);
+    expect(purge).toHaveBeenCalledTimes(1);
+    expect((purge.mock.calls[0]![1] as Row[])[0]).toMatchObject({ id: "j1", original_file_path: "org/org1/jobs/j1/original.pdf" });
+  });
+
+  it("keeps the files of a normal job, and of a print-only job that failed (it may be tried again)", async () => {
+    job = printing({ status: "submitted_to_spooler" });
+    await call("completed");
+    job = printing({ finishing: { deleteAfterPrint: true } });
+    await call("failed", "boom");
+    expect(purge).not.toHaveBeenCalled();
+  });
 });
 
 describe("agent status route: failure path", () => {

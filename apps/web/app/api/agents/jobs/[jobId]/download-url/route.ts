@@ -75,7 +75,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ jobI
     return apiError(500, "internal_error", "NEXT_PUBLIC_APP_URL is not set on the Printio server, so it cannot give the Agent a link to the document.");
   }
   const path = job.derived_file_path ?? job.original_file_path;
-  const { data: signed, error: signError } = await fileBucket(PRINT_JOBS_BUCKET).createSignedUrl(path, SIGNED_URL_TTL_SECONDS);
+  const { data: signed, error: signError } = await fileBucket(PRINT_JOBS_BUCKET).createSignedUrl(path, SIGNED_URL_TTL_SECONDS, { absolute: true });
   if (signError || !signed) return apiError(500, "internal_error", "Failed to create a download URL.");
 
   // `keepClaimed=1` (current Agents): the job stays `claimed` - the only state from which it can be released back

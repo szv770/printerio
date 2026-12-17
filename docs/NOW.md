@@ -54,11 +54,11 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   limits built 2026-12-17 (printer Access page, managers + admins, lower limit asks first, migration 0063, applied to the live DB 2026-12-17). Next migration: 0065.
 - **Files on the print server's disk (2026-12-17, owner: "full move", every future server keeps its own files):**
   `apps/web/lib/files/` (store shaped like the Supabase bucket API, several drives via `PRINTIO_FILES_DIRS` ";"-separated,
-  default `C:\ProgramData\Printio\files`, 2 GB kept free `PRINTIO_FILES_RESERVE_MB`), signed links `/api/files/<token>`
+  default `C:\ProgramData\Printio\files`, 1 GB kept free `PRINTIO_FILES_RESERVE_MB`; when only that is left a job may still use it down to 100 MB `PRINTIO_FILES_FLOOR_MB` to PRINT, and its files are deleted as soon as it completes: `finishing.deleteAfterPrint`), signed links `/api/files/<token>`
   (agent downloads through them, over the public site URL), resumable 8 MB chunk uploads `/api/uploads/<token>` with a
   progress bar, old Supabase files moved by the daily 03:00 cleanup (300 per bucket, 60 s budget) then read from Supabase
   only as a fallback. Folder locked to SYSTEM + Administrators by `tools/self-host/files-folder.ps1` (run on every update).
-  Default largest file 100 MB, editable 1-200 MB in Admin > Settings (migration 0064). "Delete the file" on a job page
+  Default largest file 100 MB, editable 1-200 MB in Admin > Settings (migration 0064, applied 2026-12-17). Browser links are same-site (relative); only the agent gets an absolute one. "Delete the file" on a job page
   already existed and now deletes from the disk. When the website leaves the PC (phase H) the store needs a remote backend
   that talks to the school's server: the seam is `fileBucket()`.
 - **Watch (owner, 2026-12-17: security is top priority):** bigger files need stronger checks before they reach the PDF

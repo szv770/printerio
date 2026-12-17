@@ -1,3 +1,4 @@
+import { purgeJobFiles } from "@/lib/retention";
 import { apiError } from "@/lib/api-errors";
 import { authenticateAgentRequest } from "@/lib/agent-auth";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
@@ -21,7 +22,7 @@ const EVENT_FOR_STATUS: Partial<Record<JobState, string>> = {
 
 /** Only what this route reads (transition check, quota amounts, retry decision). */
 const JOB_COLUMNS =
-  "id, organization_id, created_by, status, lease_owner_agent_id, attempt_count, max_attempts, device_id, is_test_print, source_pdf_pages, copies, estimated_printed_sides, estimated_physical_sheets, color_mode";
+  "id, organization_id, created_by, status, lease_owner_agent_id, attempt_count, max_attempts, device_id, is_test_print, source_pdf_pages, copies, estimated_printed_sides, estimated_physical_sheets, color_mode, finishing, original_file_path, derived_file_path";
 
 interface StatusBody {
   status?: string;
@@ -123,6 +124,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ job
 
   if (newStatus === "completed") {
     await adjustQuota("consume");
+    // Disk-full backup plan: a job saved into the disk's reserve keeps its files only until the printer has it.
+    if ((job.finishing as { deleteAfterPrint?: unknown } | null)?.deleteAfterPrint === true) {
+      try {
+        await purgeJobFiles(supabase, [job], new Date().toISOString());
+      } catch (err) {
+        logger.error("could not delete a print-only file after printing", { jobId, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
   } else if (newStatus === "failed") {
     const attemptsUsed = job.attempt_count + 1;
     if (attemptsUsed >= job.max_attempts) {

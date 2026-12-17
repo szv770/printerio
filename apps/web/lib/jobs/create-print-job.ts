@@ -688,11 +688,15 @@ export async function createPrintJob(
   // concurrently rather than one after the other - on a booklet job that
   // halves the storage wait the user sits through after submitting.
   const [originalUpload, derivedUpload] = await Promise.all([
-    fileBucket(PRINT_JOBS_BUCKET).upload(originalPath, originalBytes, { contentType: "application/pdf" }),
+    fileBucket(PRINT_JOBS_BUCKET).upload(originalPath, originalBytes, { contentType: "application/pdf", reserveFallback: true }),
     derivedBytes && derivedPath
-      ? fileBucket(PRINT_JOBS_BUCKET).upload(derivedPath, derivedBytes, { contentType: "application/pdf" })
-      : Promise.resolve({ error: null as { message: string; code?: string } | null }),
+      ? fileBucket(PRINT_JOBS_BUCKET).upload(derivedPath, derivedBytes, { contentType: "application/pdf", reserveFallback: true })
+      : Promise.resolve({ data: null as { inReserve?: boolean } | null, error: null as { message: string; code?: string } | null }),
   ]);
+  // Disk-full backup plan (owner, 2026-12-17): the disk was down to its reserve, so the file went into it. The job still
+  // prints, and its files are deleted as soon as the printer has it (app/api/agents/jobs/[jobId]/status).
+  const deleteAfterPrint = !!originalUpload.data?.inReserve || !!derivedUpload.data?.inReserve;
+  if (deleteAfterPrint) logger.warn("print server disk is full: this job's file is kept only until it prints", { jobId, organizationId });
   // A failed derived upload used to be swallowed entirely: the row was still
   // written pointing at a derived_file_path that did not exist, so the job
   // looked fine here and then failed at the Agent with nothing explaining why.
@@ -746,6 +750,8 @@ export async function createPrintJob(
       ...(stampBackPages > 0 ? { stampBackPages } : {}),
       // The duplicate guard's fingerprint of the original file + every choice (lib/jobs/duplicate-guard.ts).
       duplicateKey: dupKey,
+      // Saved into the disk's reserve because it was full: delete the files right after printing.
+      ...(deleteAfterPrint ? { deleteAfterPrint: true } : {}),
     },
     // Per-job choices (migrations 0028 + 0030). staple_position is non-null exactly for a stapled raw job; a
     // booklet always records which edge it is bound on, so imposition, the Agent and a re-print agree.

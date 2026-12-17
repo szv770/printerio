@@ -13,7 +13,7 @@ import { createServiceRoleClient } from "@/lib/supabase/service-role";
  * list / createSignedUrl, `{ data, error }` results), so call sites change only `storage.from(BUCKET)` -> `fileBucket(BUCKET)`.
  *
  * Several roots (drives) are supported: reads look in every root; a new file goes to the first root with room for it plus
- * the reserve (PRINTIO_FILES_RESERVE_MB, default 2048), so the disk Windows runs on never fills up. Writes go to a temp
+ * the reserve (PRINTIO_FILES_RESERVE_MB, default 1024), so the disk Windows runs on never fills up. Writes go to a temp
  * file and are renamed into place, so a half-written file is never read.
  *
  * Old files written to Supabase Storage before the move are still READ from there when they are not on disk (legacy
@@ -41,6 +41,8 @@ export interface LegacyBucket {
 export interface FileStoreOptions {
   roots?: string[];
   reserveBytes?: number;
+  /** Free space never used even for a print-only file (default 100 MB, PRINTIO_FILES_FLOOR_MB). */
+  floorBytes?: number;
   /** Free bytes on the drive holding `dir`. Overridable in tests. */
   freeBytes?(dir: string): Promise<number>;
   legacy?(bucket: FileBucketName): LegacyBucket | null;
@@ -51,7 +53,12 @@ export interface FileStoreOptions {
 
 export const DISK_FULL_MESSAGE = "The print server's disk is full, so Printio cannot save this file. Ask your Printio admin to free up space.";
 const NOT_FOUND: StoreError = { message: "Object not found", code: "not_found" };
-const DEFAULT_RESERVE_MB = 2048;
+const DEFAULT_RESERVE_MB = 1024;
+/** The emergency floor (owner, 2026-12-17): when only the reserve is left, a job may still use it to PRINT (the file is
+ *  deleted right after it is sent), but never below this much free space. */
+const DEFAULT_FLOOR_MB = 100;
+/** Staged uploads are temporary (swept after a day), so they may use the reserve too: printing must not stop. */
+const isTemporaryKey = (key: string) => key.startsWith("gateway-intake/");
 
 type Body = Uint8Array | ArrayBuffer | Blob;
 
@@ -84,6 +91,11 @@ async function defaultFreeBytes(dir: string): Promise<number> {
   }
 }
 
+function floorFromEnv(): number {
+  const mb = Number(process.env.PRINTIO_FILES_FLOOR_MB);
+  return (Number.isFinite(mb) && mb >= 0 ? mb : DEFAULT_FLOOR_MB) * 1024 * 1024;
+}
+
 function reserveFromEnv(): number {
   const mb = Number(process.env.PRINTIO_FILES_RESERVE_MB);
   return (Number.isFinite(mb) && mb >= 0 ? mb : DEFAULT_RESERVE_MB) * 1024 * 1024;
@@ -92,6 +104,7 @@ function reserveFromEnv(): number {
 export function createFileStore(opts: FileStoreOptions = {}) {
   const roots = opts.roots ?? fileRoots();
   const reserve = opts.reserveBytes ?? reserveFromEnv();
+  const floor = Math.min(reserve, opts.floorBytes ?? floorFromEnv());
   const freeBytes = opts.freeBytes ?? defaultFreeBytes;
   const now = opts.now ?? Date.now;
   const origin = (opts.publicOrigin === undefined ? process.env.NEXT_PUBLIC_APP_URL : opts.publicOrigin)?.replace(/\/+$/, "") ?? "";
@@ -105,10 +118,12 @@ export function createFileStore(opts: FileStoreOptions = {}) {
     return null;
   }
 
-  /** The root a new file of `size` bytes should go to, or null when every drive is too full. */
-  async function rootFor(size: number): Promise<string | null> {
+  /** The root a new file of `size` bytes should go to, or null when every drive is too full. With `useReserve` the file
+   *  may eat into the reserve down to the floor (print-only files, temporary uploads). */
+  async function rootFor(size: number, useReserve = false): Promise<string | null> {
+    const keep = useReserve ? floor : reserve;
     for (const root of roots) {
-      if ((await freeBytes(root)) - reserve >= size) return root;
+      if ((await freeBytes(root)) - keep >= size) return root;
     }
     return null;
   }
@@ -129,20 +144,29 @@ export function createFileStore(opts: FileStoreOptions = {}) {
     const legacy = opts.legacy?.(name) ?? null;
 
     return {
-      async upload(key: string, body: Body, options: { upsert?: boolean; contentType?: string } = {}): Promise<Result<{ path: string }>> {
+      /**
+       * `reserveFallback`: when the disk is down to its reserve, still save the file into the reserve and answer
+       * `inReserve: true`, so the caller can print it and delete it right after (the disk-full backup plan).
+       */
+      async upload(key: string, body: Body, options: { upsert?: boolean; contentType?: string; reserveFallback?: boolean } = {}): Promise<Result<{ path: string; inReserve: boolean }>> {
         if (!isSafeKey(key)) return { data: null, error: { message: "Invalid file name.", code: "bad_key" } };
         try {
           const bytes = await toBuffer(body);
           const existing = await locate(name, key);
           if (existing && !options.upsert) return { data: null, error: { message: "The resource already exists", code: "exists" } };
-          const root = existing ? roots.find((r) => existing.startsWith(path.resolve(r, name) + path.sep))! : await rootFor(bytes.length);
+          let inReserve = false;
+          let root = existing ? roots.find((r) => existing.startsWith(path.resolve(r, name) + path.sep))! : await rootFor(bytes.length, isTemporaryKey(key));
+          if (!root && (options.reserveFallback || isTemporaryKey(key))) {
+            root = await rootFor(bytes.length, true);
+            inReserve = !!root;
+          }
           if (!root) return { data: null, error: { message: DISK_FULL_MESSAGE, code: "disk_full" } };
           const target = diskPath(root, name, key);
           await mkdir(path.dirname(target), { recursive: true });
           const tmp = `${target}.${randomUUID()}.part`;
           await writeFile(tmp, bytes, { flag: "wx" });
           await rename(tmp, target);
-          return { data: { path: key }, error: null };
+          return { data: { path: key, inReserve }, error: null };
         } catch (err) {
           return { data: null, error: { message: `Could not save the file (${(err as Error).message}).`, code: "io" } };
         }
@@ -223,13 +247,17 @@ export function createFileStore(opts: FileStoreOptions = {}) {
         return { data: options.limit ? data.slice(0, options.limit) : data, error: null };
       },
 
-      /** A link served by app/api/files/[token] (no Supabase). `download` names the saved file (attachment). */
-      async createSignedUrl(key: string, expiresInSeconds: number, options: { download?: string | boolean } = {}): Promise<Result<{ signedUrl: string }>> {
+      /**
+       * A link served by app/api/files/[token] (no Supabase). Relative by default, so the browser always fetches it from the
+       * same site it is on (no cross-site blocking whatever address the member used); `absolute` adds NEXT_PUBLIC_APP_URL,
+       * for the print agent. `download` names the saved file (attachment).
+       */
+      async createSignedUrl(key: string, expiresInSeconds: number, options: { download?: string | boolean; absolute?: boolean } = {}): Promise<Result<{ signedUrl: string }>> {
         if (!isSafeKey(key)) return { data: null, error: NOT_FOUND };
         if (!(await locate(name, key)) && !legacy) return { data: null, error: NOT_FOUND };
         const dl = options.download === true ? key.slice(key.lastIndexOf("/") + 1) : typeof options.download === "string" ? options.download : undefined;
         const token = signFileToken({ t: "d", b: name, k: key, exp: nowSeconds(now()) + Math.max(1, Math.floor(expiresInSeconds)), ...(dl ? { dl } : {}) });
-        return { data: { signedUrl: `${origin}/api/files/${token}` }, error: null };
+        return { data: { signedUrl: `${options.absolute ? origin : ""}/api/files/${token}` }, error: null };
       },
 
       /** An upload slot for the chunked uploader (app/api/uploads/[token]). */
@@ -258,7 +286,7 @@ export function createFileStore(opts: FileStoreOptions = {}) {
         }
         try {
           if (!partPath) {
-            const root = await rootFor(size);
+            const root = await rootFor(size, isTemporaryKey(key));
             if (!root) return { ok: false, reason: "disk_full", offset: current };
             partPath = `${diskPath(root, name, key)}.part`;
             await mkdir(path.dirname(partPath), { recursive: true });

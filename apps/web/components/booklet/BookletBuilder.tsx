@@ -43,6 +43,26 @@ const saveChoice = (key: string, id: string) => {
 };
 
 type UploadedFont = { id: string; name: string; hasVowels: boolean; hasCantillation: boolean; hasHebrew: boolean; hasLatin: boolean };
+/**
+ * Fetches the built booklet from its short-lived link, trying twice (a dropped connection is the usual cause), and names
+ * the reason if it still fails, so "could not get it" says why.
+ */
+async function fetchBuiltBooklet(url: string): Promise<{ ok: true; blob: Blob } | { ok: false; error: string }> {
+  let last = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (res.ok) return { ok: true, blob: await res.blob() };
+      if (res.status === 404) return { ok: false, error: "Printio built the booklet, but its link ran out before your browser fetched it. Press Build again." };
+      last = `the print server answered ${res.status}`;
+    } catch {
+      last = "the connection dropped";
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return { ok: false, error: `Printio built the booklet, but your browser could not fetch it (${last}). Nothing was printed. Press Build again.` };
+}
+
 
 export function BookletBuilder({
   maxUploadBytes,
@@ -211,13 +231,13 @@ export function BookletBuilder({
       try {
         const result = await buildBookletAction(data);
         if (result.error || !result.built) return setError(result.error ?? "Something went wrong. Try again.");
-        const res = await fetch(result.built.signedUrl, { cache: "no-store" });
-        if (!res.ok) throw new Error("download");
-        putBuiltBooklet(new File([await res.blob()], result.built.fileName, { type: "application/pdf", lastModified: Date.now() }));
+        const got = await fetchBuiltBooklet(result.built.signedUrl);
+        if (!got.ok) return setError(got.error);
+        putBuiltBooklet(new File([got.blob], result.built.fileName, { type: "application/pdf", lastModified: Date.now() }));
         clearDraft();
         router.push(builderPrintUrl(direction, sheet));
       } catch {
-        setError("Printio built the booklet but your browser could not get it. Try again.");
+        setError("The connection dropped while building the booklet. Nothing was printed. Try again.");
       }
     });
   }
