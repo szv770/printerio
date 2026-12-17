@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bigJobLimit, endOfLocalDay, orgTimeZone } from "./big-job";
+import { bigJobLimit, bigJobLimitFor, endOfLocalDay, orgTimeZone } from "./big-job";
 
 describe("bigJobLimit", () => {
   it("uses the organization's limit for the job's colour mode", () => {
@@ -27,5 +27,17 @@ describe("endOfLocalDay", () => {
   it("falls back to New York for a missing or invalid zone", () => {
     expect(orgTimeZone({ timezone: "Not/AZone" })).toBe("America/New_York");
     expect(orgTimeZone({ timezone: "Europe/London" })).toBe("Europe/London");
+  });
+});
+
+describe("bigJobLimitFor", () => {
+  const org = { big_job_bw_sheets: 1000, big_job_color_sheets: 150 };
+  it("the lower of the organization's and the printer's own limit asks first", () => {
+    expect(bigJobLimitFor(org, { big_job_color_sheets: 50 }, "color")).toBe(50);
+    expect(bigJobLimitFor(org, { big_job_bw_sheets: 5000 }, "bw")).toBe(1000);
+  });
+  it("a printer without its own limit uses the organization's", () => {
+    expect(bigJobLimitFor(org, null, "bw")).toBe(1000);
+    expect(bigJobLimitFor(org, { big_job_bw_sheets: null }, "bw")).toBe(1000);
   });
 });
