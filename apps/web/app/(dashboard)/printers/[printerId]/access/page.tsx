@@ -4,6 +4,7 @@ import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { checkPrinterListRights } from "@/lib/printers/list-rights";
 import { PageHeader } from "@/components/ui";
 import { PrinterAccessEditor } from "./PrinterAccessEditor";
+import { bigJobLimit } from "@/lib/jobs/big-job";
 
 /**
  * "Who can print" for one printer (migration 0058). Org admins: open/restricted, "others can see it", managers and the
@@ -30,6 +31,11 @@ export default async function PrinterAccessPage({ params }: { params: Promise<{ 
       .limit(1000),
   ]);
   if (!printer) notFound();
+  // Big-job limits: read on their own so a missing column (migration 0063 not applied yet) never breaks this page.
+  const [{ data: limits }, { data: orgSettings }] = await Promise.all([
+    db.from("printers").select("big_job_bw_sheets, big_job_color_sheets").eq("id", printerId).eq("organization_id", organizationId).maybeSingle(),
+    db.from("organization_settings").select("*").eq("organization_id", organizationId).maybeSingle(),
+  ]);
 
   const nameOf = new Map(
     (people ?? []).map((p) => {
@@ -57,6 +63,12 @@ export default async function PrinterAccessPage({ params }: { params: Promise<{ 
         visibleToAll={printer.visible_to_all}
         onList={onList.sort((a, b) => a.name.localeCompare(b.name))}
         others={others}
+        bigJob={{
+          bw: limits?.big_job_bw_sheets ?? null,
+          color: limits?.big_job_color_sheets ?? null,
+          orgBw: bigJobLimit(orgSettings, "bw"),
+          orgColor: bigJobLimit(orgSettings, "color"),
+        }}
       />
     </div>
   );

@@ -10,7 +10,7 @@ import { containsPjlEscape, PJL_ESCAPE_MESSAGE, computePrintMath, computeCostCen
 import { paperTypeNoun, skipsNameStamp } from "@/lib/paper-types";
 import { createPageSubsetPdf } from "@/lib/pdf/page-subset";
 import { stampBacks, stampFirstPage } from "@/lib/pdf/stamp";
-import { bigJobHeldReason, bigJobLimit, endOfLocalDay, orgTimeZone } from "@/lib/jobs/big-job";
+import { bigJobHeldReason, bigJobLimitFor, endOfLocalDay, orgTimeZone } from "@/lib/jobs/big-job";
 import { DUPLICATE_COUNTED_STATUSES, DUPLICATE_WINDOW_MS, duplicateHeldReason, duplicateKey, minutesAgo } from "@/lib/jobs/duplicate-guard";
 import { checkTextFidelity, TEXT_CHANGED_MESSAGE } from "@/lib/pdf/text-fidelity";
 import { buildStampText, normalizeStampSettings } from "@/lib/jobs/user-code";
@@ -447,7 +447,14 @@ export async function createPrintJob(
   if (!held) {
     const question: ConfirmQuestion = {};
     const sheets = computePrintMath({ pageCount: effectivePageCount, copies, duplex, booklet }).physicalSheets;
-    const limit = bigJobLimit(settings, colorMode);
+    // The printer's own limit (migration 0063) is read on its own and ignored if it cannot be read, so a missing
+    // column never stops printing; the lower of the two limits asks first.
+    const { data: printerLimits, error: printerLimitsError } = await supabase
+      .from("printers")
+      .select("big_job_bw_sheets, big_job_color_sheets")
+      .eq("id", printerProfile.printers.id)
+      .maybeSingle();
+    const limit = bigJobLimitFor(settings, printerLimitsError ? null : printerLimits, colorMode);
     if (sheets > limit && !opts.confirmBigJob) question.bigJob = { sheets, limit };
     if (!opts.confirmDuplicate) {
       const { data: recent } = await supabase

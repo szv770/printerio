@@ -1,11 +1,12 @@
 "use client";
 
 import { useActionState } from "react";
-import { Button, Card, CardBody, Field, FormError, FormSuccess, Select, Switch } from "@/components/ui";
+import { Button, Card, CardBody, Field, FormError, FormSuccess, Input, Select, Switch } from "@/components/ui";
 import {
   addPrinterMemberAction,
   removePrinterMemberAction,
   savePrinterAccessSettingsAction,
+  savePrinterBigJobLimitsAction,
   setPrinterManagerAction,
   type PrinterAccessState,
 } from "./actions";
@@ -19,6 +20,7 @@ export function PrinterAccessEditor({
   visibleToAll,
   onList,
   others,
+  bigJob,
 }: {
   printerId: string;
   isAdmin: boolean;
@@ -26,7 +28,10 @@ export function PrinterAccessEditor({
   visibleToAll: boolean;
   onList: { userId: string; name: string; isManager: boolean }[];
   others: { userId: string; name: string; isAdmin: boolean }[];
+  /** This printer's own big-job limits (null = none) and the organization's, shown as the default. */
+  bigJob: { bw: number | null; color: number | null; orgBw: number; orgColor: number };
 }) {
+  const [limitsState, saveLimits, savingLimits] = useActionState(savePrinterBigJobLimitsAction, initial);
   const [settingsState, saveSettings, savingSettings] = useActionState(savePrinterAccessSettingsAction, initial);
   const [addState, add, adding] = useActionState(addPrinterMemberAction, initial);
   const [rowState, rowAction, rowPending] = useActionState(
@@ -132,6 +137,36 @@ export function PrinterAccessEditor({
           </form>
           <FormError message={addState.error} />
           <FormSuccess message={addState.success} />
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardBody>
+          <form action={saveLimits} className="flex flex-col gap-4">
+            <input type="hidden" name="printerId" value={printerId} />
+            <div>
+              <h2 className="text-base font-semibold">Big jobs on this printer</h2>
+              <p className="mt-1 text-sm text-[var(--color-muted)]">
+                A job over this many sheets asks &quot;Yes, print it?&quot; first. Leave a box empty to use the organization&apos;s limit (
+                {bigJob.orgBw.toLocaleString()} black and white, {bigJob.orgColor.toLocaleString()} colour). If both are set, the lower one asks first.
+              </p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Black and white (sheets)" htmlFor="bigJobBwSheets">
+                <Input id="bigJobBwSheets" name="bigJobBwSheets" inputMode="numeric" defaultValue={bigJob.bw ?? ""} placeholder={String(bigJob.orgBw)} />
+              </Field>
+              <Field label="Colour (sheets)" htmlFor="bigJobColorSheets">
+                <Input id="bigJobColorSheets" name="bigJobColorSheets" inputMode="numeric" defaultValue={bigJob.color ?? ""} placeholder={String(bigJob.orgColor)} />
+              </Field>
+            </div>
+            <div className="flex items-center gap-3">
+              <Button type="submit" disabled={savingLimits}>
+                Save
+              </Button>
+              <FormError message={limitsState.error} />
+              <FormSuccess message={limitsState.success} />
+            </div>
+          </form>
         </CardBody>
       </Card>
     </div>

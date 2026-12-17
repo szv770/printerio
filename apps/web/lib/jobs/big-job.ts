@@ -17,6 +17,20 @@ export function bigJobLimit(
   return colorMode === "color" ? DEFAULT_BIG_JOB_COLOR_SHEETS : DEFAULT_BIG_JOB_BW_SHEETS;
 }
 
+/**
+ * The limit for a job on one printer: the LOWER of the organization's limit and the printer's own (owner, 2026-12-17;
+ * migration 0063, set by the printer's managers or an admin). A printer with no limit of its own uses the organization's.
+ */
+export function bigJobLimitFor(
+  orgSettings: { big_job_bw_sheets?: number | null; big_job_color_sheets?: number | null } | null | undefined,
+  printer: { big_job_bw_sheets?: number | null; big_job_color_sheets?: number | null } | null | undefined,
+  colorMode: "bw" | "color",
+): number {
+  const org = bigJobLimit(orgSettings, colorMode);
+  const own = colorMode === "color" ? printer?.big_job_color_sheets : printer?.big_job_bw_sheets;
+  return typeof own === "number" && Number.isInteger(own) && own >= 1 ? Math.min(org, own) : org;
+}
+
 export function bigJobHeldReason(sheets: number, limit: number): string {
   return `This is a big job: about ${sheets} sheets of paper (more than ${limit}), so nothing was printed yet. To print it, send it from the Printio website, where you can confirm it. It is removed at the end of the day.`;
 }

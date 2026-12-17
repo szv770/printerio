@@ -1525,6 +1525,8 @@ export type Database = {
       printers: {
         Row: {
           access_mode: string
+          big_job_bw_sheets: number | null
+          big_job_color_sheets: number | null
           visible_to_all: boolean
           created_at: string
           id: string
@@ -1544,6 +1546,8 @@ export type Database = {
         }
         Insert: {
           access_mode?: string
+          big_job_bw_sheets?: number | null
+          big_job_color_sheets?: number | null
           visible_to_all?: boolean
           created_at?: string
           id?: string
@@ -1563,6 +1567,8 @@ export type Database = {
         }
         Update: {
           access_mode?: string
+          big_job_bw_sheets?: number | null
+          big_job_color_sheets?: number | null
           visible_to_all?: boolean
           created_at?: string
           id?: string

@@ -6,6 +6,7 @@ import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { routes } from "@/lib/routes";
 import { logger } from "@/lib/logger";
 import { checkPrinterListRights } from "@/lib/printers/list-rights";
+import { BIG_JOB_SHEETS_MAX } from "@/lib/jobs/big-job";
 
 export interface PrinterAccessState {
   error?: string;
@@ -108,4 +109,31 @@ export async function setPrinterManagerAction(_prev: PrinterAccessState, formDat
   }
   revalidatePath(routes.printerAccess(r.printerId));
   return { success: isManager ? "Now a printer manager." : "No longer a printer manager." };
+}
+
+/** This printer's own big-job limits (migration 0063): its managers and org admins. Empty = the organization's limit. */
+export async function savePrinterBigJobLimitsAction(_prev: PrinterAccessState, formData: FormData): Promise<PrinterAccessState> {
+  const r = await rightsFor(id(formData.get("printerId")));
+  if (!r) return { error: "You can't change this printer." };
+  const read = (name: string): number | null | "bad" => {
+    const raw = String(formData.get(name) ?? "").trim().replace(/,/g, "");
+    if (raw === "") return null;
+    if (!/^[0-9]+$/.test(raw)) return "bad";
+    const n = Number(raw);
+    return n >= 1 && n <= BIG_JOB_SHEETS_MAX ? n : "bad";
+  };
+  const bw = read("bigJobBwSheets");
+  const color = read("bigJobColorSheets");
+  if (bw === "bad" || color === "bad") return { error: `Enter whole numbers of sheets from 1 to ${BIG_JOB_SHEETS_MAX.toLocaleString("en-US")}, or leave a box empty.` };
+  const { error } = await r.db
+    .from("printers")
+    .update({ big_job_bw_sheets: bw, big_job_color_sheets: color })
+    .eq("id", r.printerId)
+    .eq("organization_id", r.organizationId);
+  if (error) {
+    logger.error("printer big-job limits save failed", { printerId: r.printerId, error: error.message });
+    return { error: "Couldn't save. Try again." };
+  }
+  revalidatePath(routes.printerAccess(r.printerId));
+  return { success: "Saved." };
 }
