@@ -1027,6 +1027,7 @@ export type Database = {
           big_job_bw_sheets: number
           big_job_color_sheets: number
           stamp_enabled: boolean
+          timezone: string
           stamp_show: string
           stamp_strength: string
           updated_at: string
@@ -1048,6 +1049,7 @@ export type Database = {
           big_job_bw_sheets?: number
           big_job_color_sheets?: number
           stamp_enabled?: boolean
+          timezone?: string
           stamp_show?: string
           stamp_strength?: string
           updated_at?: string
@@ -1069,6 +1071,7 @@ export type Database = {
           big_job_bw_sheets?: number
           big_job_color_sheets?: number
           stamp_enabled?: boolean
+          timezone?: string
           stamp_show?: string
           stamp_strength?: string
           updated_at?: string

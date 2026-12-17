@@ -3,7 +3,7 @@ import { requireOrgRole } from "@/lib/auth/session";
 import { PageHeader } from "@/components/ui";
 import { SettingsPanel } from "./SettingsPanel";
 import { normalizeStampSettings } from "@/lib/jobs/user-code";
-import { bigJobLimit } from "@/lib/jobs/big-job";
+import { bigJobLimit, orgTimeZone } from "@/lib/jobs/big-job";
 
 export default async function SettingsPage() {
   const session = await requireOrgRole(["org_admin", "approver"]);
@@ -38,6 +38,7 @@ export default async function SettingsPage() {
         adminsBypassRestrictions={settings?.admins_bypass_restrictions ?? true}
         autoRetryFailedPrints={(settings as Record<string, unknown> | null)?.auto_retry_failed_prints === true}
         bigJobLimits={{ bw: bigJobLimit(settings, "bw"), color: bigJobLimit(settings, "color") }}
+        timezone={orgTimeZone(settings)}
         stamp={normalizeStampSettings(settings)}
         canManage={session.membership.role === "org_admin"}
       />

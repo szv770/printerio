@@ -189,6 +189,10 @@ describe("createPrintJob: success", () => {
     const ipp = await run(pdf11, baseOpts({ choices: big, source: "ipp", deviceId: "d1" }));
     expect(ipp).toMatchObject({ ok: true, status: "held" });
     expect(ipp.ok && ipp.heldReason).toMatch(/big job: about 1089 sheets/);
+    // it waits only until the end of the day (organization time zone, New York by default), then the sweep expires it
+    const expires = Date.parse(insertedJob().expires_at as string);
+    expect(expires).toBeGreaterThan(Date.now());
+    expect(expires - Date.now()).toBeLessThanOrEqual(25 * 3600 * 1000);
     // a job under the limit is unaffected
     use();
     expect((await run(pdf11, baseOpts({ choices: { ...big, copies: 90 } }))).ok).toBe(true);

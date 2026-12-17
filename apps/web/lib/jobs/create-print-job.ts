@@ -10,7 +10,7 @@ import { containsPjlEscape, PJL_ESCAPE_MESSAGE, computePrintMath, computeCostCen
 import { paperTypeNoun, skipsNameStamp } from "@/lib/paper-types";
 import { createPageSubsetPdf } from "@/lib/pdf/page-subset";
 import { stampBacks, stampFirstPage } from "@/lib/pdf/stamp";
-import { bigJobHeldReason, bigJobLimit } from "@/lib/jobs/big-job";
+import { bigJobHeldReason, bigJobLimit, endOfLocalDay, orgTimeZone } from "@/lib/jobs/big-job";
 import { checkTextFidelity, TEXT_CHANGED_MESSAGE } from "@/lib/pdf/text-fidelity";
 import { buildStampText, normalizeStampSettings } from "@/lib/jobs/user-code";
 import { ensureMemberUserCode } from "@/lib/jobs/ensure-user-code";
@@ -424,6 +424,7 @@ export async function createPrintJob(
 
   // The big-job question (lib/jobs/big-job.ts): never refused. The website asks first; a print-dialog job is held
   // (its sender is not on the site to answer). A job already held for another reason is left to that reason.
+  let bigJobHeld = false;
   if (!held) {
     const sheets = computePrintMath({ pageCount: effectivePageCount, copies, duplex, booklet }).physicalSheets;
     const limit = bigJobLimit(settings, colorMode);
@@ -431,6 +432,7 @@ export async function createPrintJob(
       if (source === "ipp") {
         heldReason = bigJobHeldReason(sheets, limit);
         held = true;
+        bigJobHeld = true;
       } else {
         return { ok: false, kind: "needs_big_job_confirm", needsBigJobConfirm: { sheets, limit } };
       }
@@ -718,7 +720,10 @@ export async function createPrintJob(
     expires_at:
       jobStatus === "pending_approval"
         ? new Date(now.getTime() + approvalExpiryHours * 3600 * 1000).toISOString()
-        : jobStatus === "held"
+        : jobStatus === "held" && bigJobHeld
+          ? // A held big print-dialog job waits until the end of the day (organization time zone), then the sweep expires it.
+            endOfLocalDay(now, orgTimeZone(settings)).toISOString()
+          : jobStatus === "held"
           ? new Date(now.getTime() + HELD_EXPIRY_HOURS * 3600 * 1000).toISOString()
           : null,
       // IPP jobs record where they came from. Web jobs omit these columns (they default to 'web' / null), so the
