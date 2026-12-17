@@ -6,7 +6,7 @@ import { withSizeAliases } from "@/lib/paper-sizes";
 import { rasterizePdf } from "@/lib/pdf/type3-rasterize";
 import { bookletSheetChoice, padAndImposeBooklet, type BookletSheet } from "@/lib/pdf/booklet-build";
 import type { BookletFit } from "@/lib/pdf/imposition";
-import { buildPjlSettings, containsPjlEscape, PJL_ESCAPE_MESSAGE, computePrintMath, computeCostCents, computeBookletPadding, type MediaType, type PolicyAction, type PricingConfig, type OrgRole } from "@printio/shared";
+import { containsPjlEscape, PJL_ESCAPE_MESSAGE, computePrintMath, computeCostCents, computeBookletPadding, type MediaType, type PolicyAction, type PricingConfig, type OrgRole } from "@printio/shared";
 import { paperTypeNoun, skipsNameStamp } from "@/lib/paper-types";
 import { createPageSubsetPdf } from "@/lib/pdf/page-subset";
 import { stampBacks, stampFirstPage } from "@/lib/pdf/stamp";
@@ -418,11 +418,9 @@ export async function createPrintJob(
 
   // The user code stamp (docs/superpowers/specs/2026-10-20-printio-setup-design.md, Phase 3). Applied LAST, to the
   // final file that will print (after page range, padding and booklet imposition), and the same for website and IPP
-  // jobs. Where it goes (owner, docs/PLAN-2026-12-08.md round 5): on the BACK of every sheet. Double-sided: every
-  // back side; single-sided: a stamp-only back after every page and the printer duplexes (recorded as
-  // finishing.stampBackPages, so the member's own choice in `duplex`, the sheet count and "print again" stay
-  // one-sided). Booklets keep the cover-sheet stamp; a single-sided job the printer cannot turn double-sided (no
-  // duplex, or a finishing combination not proven double-sided) keeps the page-1 stamp; special paper that cannot take a
+  // jobs. Where it goes (owner, docs/PLAN-2026-12-08.md round 5): on the BACK of every sheet for double-sided jobs
+  // (an odd count gets one stamp-only back, recorded as finishing.stampBackPages). Booklets keep the cover-sheet stamp;
+  // single-sided jobs keep the page-1 stamp (owner, 2026-12-17); special paper that cannot take a
   // back (labels, transparencies, envelopes, index tabs) and cardstock get none (skipsNameStamp in lib/paper-types.ts). Copies are made by the printer from this one file, so every copy carries it. A held job prints nothing
   // yet and is stamped when it is released (that re-runs this pipeline). The stored original is never stamped. If
   // stamping fails the job still goes through unstamped: losing a print is worse than losing a label.
@@ -443,26 +441,14 @@ export async function createPrintJob(
         stored: profile?.user_code ?? null,
       });
       const stampOpts = { text: buildStampText({ code, show: stamp.show, now: new Date() }), strength: stamp.strength };
-      const mode = booklet
-        ? null
-        : duplex
-          ? "duplex"
-          : canTurnDoubleSided({
-              raw: printerProfile.output_mode === "raw",
-              capabilities: printerProfile.declared_capabilities as { duplex?: boolean } | null,
-              copies,
-              colorMode,
-              staple: stapleStyle === "dual-left" ? "dual-left" : staple ? (staplePosition ?? "top-left") : null,
-              punch,
-            })
-            ? "single"
-            : null;
+      // One-sided jobs keep the page-1 stamp (owner, 2026-12-17): stamping every back doubled the pages sent, and a
+      // 102-page one-sided job (204 with backs) printed nothing on 2026-12-14.
+      const mode = booklet ? null : duplex ? "duplex" : null;
       if (mode) {
         const r = await stampBacks(derivedBytes ?? sourceBytes, { ...stampOpts, mode });
         derivedBytes = r.bytes;
         stampBackPages = r.pagesAdded;
-        // "single" with nothing added means nothing was stamped (empty text): the file is unchanged.
-        stampBacksMode = mode === "single" && r.pagesAdded === 0 ? null : mode;
+        stampBacksMode = mode;
       } else {
         derivedBytes = await stampFirstPage(derivedBytes ?? sourceBytes, stampOpts);
       }
@@ -776,27 +762,3 @@ export async function createPrintJob(
 }
 
 
-/**
- * Can a one-sided job be printed double-sided so every sheet's back carries the stamp? Only when the printer declares
- * duplex and, on the raw port, the same finishing is proven double-sided (two staples left is not, see
- * PROVEN_FINISHING_COMBOS); otherwise the stamp stays on page 1 rather than risk a wrong print.
- */
-export function canTurnDoubleSided(o: {
-  raw: boolean;
-  capabilities: { duplex?: boolean } | null;
-  copies: number;
-  colorMode: "bw" | "color";
-  staple: "top-left" | "top-right" | "dual-left" | null;
-  punch: boolean;
-}): boolean {
-  if (!o.capabilities?.duplex) return false;
-  if (!o.raw) return true;
-  return buildPjlSettings({
-    copies: o.copies,
-    colorMode: o.colorMode,
-    duplex: true,
-    jobName: "stamp check",
-    ...(o.staple ? { staple: o.staple } : {}),
-    punch: o.punch,
-  }).ok;
-}

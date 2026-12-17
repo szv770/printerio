@@ -48,8 +48,12 @@ describe("jobHeadline: the printer confirmed the pages", () => {
     });
     expect(jobHeadline("completed", null, "Printer confirmed 1 of 1 page").detail).toBe("It reported 1 of 1 page done.");
   });
-  it("anything else (the unconfirmed wording, junk, other states) keeps the usual headline", () => {
-    expect(jobHeadline("completed", null, "Sent to the printer; it did not confirm each page").sentence).toBe("Sent to the printer");
+  it("the printer never confirmed the pages: a warning to check the printer, not a success", () => {
+    const h = jobHeadline("completed", null, "Sent to the printer; it did not confirm each page");
+    expect(h.sentence).toBe("Sent, but the printer didn't confirm it printed");
+    expect(h.tone).toBe("warning");
+  });
+  it("anything else (junk, other states) keeps the usual headline", () => {
     expect(jobHeadline("completed", null, "Printer confirmed lots").sentence).toBe("Sent to the printer");
     expect(jobHeadline("completed").sentence).toBe("Sent to the printer");
     expect(jobHeadline("failed", "boom", "Printer confirmed 4 of 4 pages").sentence).toBe("It didn't print");
