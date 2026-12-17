@@ -47,13 +47,17 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   Owner test once 0060 is applied and the new agent runs: (1) home shows green "Printer ready"; (2) Admin > Printers > Kyocera >
   Edit printer lists the trays about a minute later -> "Use suggestions" -> check them -> Save; (3) empty Cassette 2 -> home
   says "Ledger (11x17) is empty" within ~2 min; (4) stop the agent -> grey "not known" after ~7 min. Toner shows only to admins.
-- **Duplicate guard + big-job check (build order item 4): NOT built; paused 2026-12-08 for usage.** Owner's final answers:
+- **Big-job question: built 2026-12-17 (PR after #159)** - website asks, print-dialog jobs held, limits in Admin > Settings
+  (migration 0061), copies up to 999, the 300-sheet block is gone. NOT built yet: end-of-day cancel of held big jobs
+  (needs `organization_settings.timezone`), per-printer limits for managers, the duplicate guard. Next migration: 0062.
+- **#159 (2026-12-17):** one-sided jobs stamp page 1 again (a 102-page one-sided job, 204 with stamped backs, printed
+  nothing on 12-14 and showed "completed"); a job the printer never confirmed now says so on its job page (warning).
+- **Duplicate guard + big-job check (build order item 4): big-job part built (above); duplicate guard NOT built.** Owner's final answers:
   duplicate = same person + byte-identical file + SAME settings within 2 min; big job = physical sheets x copies, defaults
   1000 B&W / 150 colour, everyone gets the prompt; website asks before creating the job ("Print anyway" / "Yes, print it",
   server re-checks); print-dialog jobs use the EXISTING `held` status (`forcedHeldReason` in `lib/jobs/create-print-job.ts`)
   and are cancelled at END OF DAY (org time zone; add `organization_settings.timezone`, default America/New_York); admins set
   limits in existing Admin > Settings; printer managers set per-printer limits for their OWN printer now (0058 manager role).
-  Next migration number: 0061.
 - **Speed fix part 1: merged (#150), live after the owner's next "Update server"; not tried on the printer yet** (test: two jobs
   sent close together both print in order and both say "Printer confirmed N of N pages"). A printer's next job no longer waits for the
   previous job's page-counter confirmation (PLAN "Speed, measured and fixed"). Part 2 (13% of jobs hang 15+ s fetching the

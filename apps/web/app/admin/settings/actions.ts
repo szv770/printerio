@@ -7,6 +7,7 @@ import { isDomainJoinRole, validateJoinSettings } from "@/lib/auth/join-policy";
 import { describeDatabaseError } from "@/lib/action-errors";
 import { routes } from "@/lib/routes";
 import { normalizeStampSettings } from "@/lib/jobs/user-code";
+import { BIG_JOB_SHEETS_MAX } from "@/lib/jobs/big-job";
 
 export interface SettingsActionState {
   error?: string;
@@ -163,4 +164,29 @@ export async function updateAutoRetryFailedPrintsAction(
       ? "Saved. A print that fails will now be retried automatically until its tries run out."
       : "Saved. A failed print now waits for its sender to press Try again.",
   };
+}
+
+/** Updates the big-job question limits (migration 0061, lib/jobs/big-job.ts): a job over this many sheets asks
+ *  "Print anyway?" on the website (print-dialog jobs are held). Whole numbers 1 to BIG_JOB_SHEETS_MAX. Org admins only. */
+export async function updateBigJobLimitsAction(_prev: SettingsActionState, formData: FormData): Promise<SettingsActionState> {
+  const session = await requireOrgRole(["org_admin"]);
+  const read = (name: string): number | null => {
+    const raw = String(formData.get(name) ?? "").trim().replace(/,/g, "");
+    if (!/^[0-9]+$/.test(raw)) return null;
+    const n = Number(raw);
+    return n >= 1 && n <= BIG_JOB_SHEETS_MAX ? n : null;
+  };
+  const bw = read("bigJobBwSheets");
+  const color = read("bigJobColorSheets");
+  if (bw === null || color === null) return { error: `Enter whole numbers of sheets from 1 to ${BIG_JOB_SHEETS_MAX.toLocaleString("en-US")}.` };
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("organization_settings")
+    .update({ big_job_bw_sheets: bw, big_job_color_sheets: color })
+    .eq("organization_id", session.membership.organization_id);
+  if (error) return { error: describeDatabaseError(error, "Couldn't save the big-job limits.") };
+
+  revalidatePath(routes.adminSettings);
+  return { success: "Saved. Bigger jobs than these now ask \"Print anyway?\" first." };
 }

@@ -110,8 +110,8 @@ export async function POST(request: Request) {
       return Response.json({ jobId: result.jobId, jobNumber: result.jobNumber, status: result.status, ...(message ? { message } : {}) });
     }
 
-    if (result.kind === "needs_booklet_confirm") {
-      // Cannot happen (this route never asks for a booklet); answer safely rather than crash.
+    if (result.kind === "needs_booklet_confirm" || result.kind === "needs_big_job_confirm") {
+      // Cannot happen (this route never asks for a booklet, and a big print-dialog job is held, never asked); answer safely rather than crash.
       logger.error("gateway job unexpectedly needed booklet confirmation", { deviceId });
       return gatewayError(500, "internal_error", "Something went wrong on our side. Try again.");
     }

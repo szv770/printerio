@@ -172,18 +172,26 @@ describe("createPrintJob: success", () => {
     expect(res).toMatchObject({ ok: true, status: "denied" });
   });
 
-  it("refuses a job that would use an absurd amount of paper, before uploading or reserving anything", async () => {
+  it("a big job (over 1000 B&W sheets by default) is never refused: the website asks first, nothing uploaded or reserved", async () => {
     const doc = await PDFDocument.create();
-    for (let i = 0; i < 10; i++) doc.addPage([612, 792]);
-    const pdf10 = await doc.save();
-    const res = await run(pdf10, baseOpts({ choices: { sides: "one", staple: "none", booklet: "none", copies: 99, pageRange: "" } }));
-    expect(res).toMatchObject({ ok: false, code: "too_large" });
-    expect(!res.ok && res.kind === "error" && res.error).toMatch(/sheets/i);
+    for (let i = 0; i < 11; i++) doc.addPage([612, 792]);
+    const pdf11 = await doc.save();
+    const big = { sides: "one", staple: "none", booklet: "none", copies: 99, pageRange: "" } as const;
+    const res = await run(pdf11, baseOpts({ choices: big }));
+    expect(res).toMatchObject({ ok: false, kind: "needs_big_job_confirm", needsBigJobConfirm: { sheets: 1089, limit: 1000 } });
     expect(fake.calls.some((c) => c.op === "upload")).toBe(false);
     expect(rpcs("adjust_monthly_usage")).toHaveLength(0);
-    // a sensible job is unaffected
+    // "Yes, print it" sends the same job with confirmBigJob
     use();
-    expect((await run(pdf10, baseOpts({ choices: { sides: "one", staple: "none", booklet: "none", copies: 5, pageRange: "" } }))).ok).toBe(true);
+    expect((await run(pdf11, baseOpts({ choices: big, confirmBigJob: true }))).ok).toBe(true);
+    // a print-dialog job cannot be asked: it is held with a plain reason
+    use();
+    const ipp = await run(pdf11, baseOpts({ choices: big, source: "ipp", deviceId: "d1" }));
+    expect(ipp).toMatchObject({ ok: true, status: "held" });
+    expect(ipp.ok && ipp.heldReason).toMatch(/big job: about 1089 sheets/);
+    // a job under the limit is unaffected
+    use();
+    expect((await run(pdf11, baseOpts({ choices: { ...big, copies: 90 } }))).ok).toBe(true);
   });
 
   it("refuses another job when the person already has too many waiting or printing", async () => {

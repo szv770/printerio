@@ -162,6 +162,8 @@ export function PrintForm({
   const formRef = useRef<HTMLFormElement>(null);
   /** True only while the member's explicit click on "Add blank pages & print" is submitting the form. */
   const confirmingRef = useRef(false);
+  const confirmingBigRef = useRef(false);
+  const bigJobConfirmRef = useRef<HTMLDivElement>(null);
   /** In-memory copy of the picked file, taken on the first Print press so the answer to the blank-pages question
    *  re-sends it however long the member waits (the browser's handle on the disk file can go stale; lib/print-submit.ts). */
   const fileSnapshots = useRef(createFileSnapshotCache());
@@ -296,6 +298,10 @@ export function PrintForm({
   const formSignature = JSON.stringify([fileVersion, profileId, effBooklet, effSides, effStaple, copiesText.trim(), rangeText]);
   const needsBookletConfirm =
     state.needsBookletConfirm && askedSignature === formSignature && dismissedState !== state ? state.needsBookletConfirm : undefined;
+  // The big-job question ("Print anyway?", lib/jobs/big-job.ts): same rules as the booklet question.
+  const needsBigJobConfirm =
+    state.needsBigJobConfirm && askedSignature === formSignature && dismissedState !== state ? state.needsBigJobConfirm : undefined;
+  const asking = !!needsBookletConfirm || !!needsBigJobConfirm;
   // The Type 3 answer is shown as the yellow choice card instead of a red error.
   const serverError = state.error && !state.needsPictureCopy && state.error !== state.fieldErrors?.pageRange ? state.error : null;
 
@@ -307,6 +313,12 @@ export function PrintForm({
     card?.scrollIntoView({ block: "start", behavior: "smooth" });
     card?.focus({ preventScroll: true });
   }, [needsBookletConfirm]);
+  useEffect(() => {
+    if (!needsBigJobConfirm) return;
+    const card = bigJobConfirmRef.current;
+    card?.scrollIntoView({ block: "start", behavior: "smooth" });
+    card?.focus({ preventScroll: true });
+  }, [needsBigJobConfirm]);
 
   /** Clears the picked file and explains why, so the user can't sit through a slow upload of something the server was always going to reject. */
   function rejectSelectedFile(input: HTMLInputElement, reason: string) {
@@ -577,6 +589,7 @@ export function PrintForm({
     // No extra question for a booklet: blank pages are simply added at the end (the inline note says how many).
     if (confirming || effBooklet !== "none") data.set("confirmBookletPadding", "true");
     if (type3 === "agreed") data.set("pictureCopy", "agreed");
+    if (confirmingBigRef.current && needsBigJobConfirm) data.set("confirmBigJob", "true");
     const picked = data.get("file");
     if (picked instanceof File && picked.size > 0) {
       try {
@@ -604,6 +617,15 @@ export function PrintForm({
       formRef.current?.requestSubmit();
     } finally {
       confirmingRef.current = false;
+    }
+  }
+
+  function confirmBigJob() {
+    confirmingBigRef.current = true;
+    try {
+      formRef.current?.requestSubmit();
+    } finally {
+      confirmingBigRef.current = false;
     }
   }
 
@@ -688,10 +710,38 @@ export function PrintForm({
     size: eff.size,
     paper: isRaw ? eff.paper : "plain",
   });
-  const barError = needsBookletConfirm ? null : (clientError ?? serverError);
+  const barError = asking ? null : (clientError ?? serverError);
 
   return (
     <form ref={formRef} onSubmit={onSubmit} className="flex flex-col gap-4">
+      {needsBigJobConfirm && (
+        <div
+          ref={bigJobConfirmRef}
+          tabIndex={-1}
+          role="alertdialog"
+          aria-labelledby="bigjob-confirm-title"
+          aria-describedby="bigjob-confirm-body"
+          className="scroll-mt-20 rounded-[var(--radius-card)] border-2 border-[var(--color-warning)] bg-[var(--color-warning-soft)] p-4 text-sm shadow-[var(--shadow-card)] outline-none focus-visible:shadow-[var(--ring)] sm:p-5"
+        >
+          <p id="bigjob-confirm-title" className="text-lg font-semibold leading-6">
+            This is a big job
+          </p>
+          <p id="bigjob-confirm-body" className="mt-1">
+            It will use about {needsBigJobConfirm.sheets.toLocaleString()} sheets of paper (more than {needsBigJobConfirm.limit.toLocaleString()}). Check the
+            copies and pages, then print it if that is right.
+          </p>
+          <FormError message={clientError ?? serverError} />
+          <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap">
+            <Button type="button" variant="outline" size="lg" onClick={() => setDismissedState(state)}>
+              Go back
+            </Button>
+            {/* type="button": only this click (via confirmBigJob) ever sends confirmBigJob=true. `pending` stops a double-tap printing it twice. */}
+            <Button type="button" size="lg" pending={pending || uploading} pendingLabel={uploading ? "Uploading your file..." : "Submitting..."} onClick={confirmBigJob}>
+              Yes, print it
+            </Button>
+          </div>
+        </div>
+      )}
       {needsBookletConfirm && (
         <div
           ref={bookletConfirmRef}
@@ -1342,7 +1392,7 @@ export function PrintForm({
             <FormError message={barError} />
           </div>
         )}
-        {needsBookletConfirm ? (
+        {asking ? (
           <p className="mt-2 text-sm font-medium">Answer the question at the top of the page to continue.</p>
         ) : (
           <Button
@@ -1359,7 +1409,7 @@ export function PrintForm({
             Print
           </Button>
         )}
-        {!needsBookletConfirm && summary && (
+        {!asking && summary && (
           <p className="mt-2 hidden text-center text-xs text-[var(--color-faint)] sm:block">Sheets and any approval needed are confirmed after you press Print.</p>
         )}
       </div>
