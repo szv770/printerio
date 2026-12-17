@@ -14,7 +14,7 @@ export interface SubmitState {
   error?: string;
   fieldErrors?: { pageRange?: string };
   needsBookletConfirm?: { sourcePages: number; paddedPages: number; blankPagesAdded: number };
-  needsBigJobConfirm?: { sheets: number; limit: number };
+  needsConfirm?: { bigJob?: { sheets: number; limit: number }; duplicate?: { jobNumber: string; minutesAgo: number } };
 }
 
 const UNREADABLE_FILE =
@@ -78,8 +78,8 @@ export function wrapSubmitAction<S extends SubmitState>(
     if (wasConfirming && result.error && !result.needsBookletConfirm && prev.needsBookletConfirm) {
       return { ...result, needsBookletConfirm: prev.needsBookletConfirm };
     }
-    if (wasConfirmingBig && result.error && !result.needsBigJobConfirm && prev.needsBigJobConfirm) {
-      return { ...result, needsBigJobConfirm: prev.needsBigJobConfirm };
+    if (wasConfirmingBig && result.error && !result.needsConfirm && prev.needsConfirm) {
+      return { ...result, needsConfirm: prev.needsConfirm };
     }
     return result;
   };
