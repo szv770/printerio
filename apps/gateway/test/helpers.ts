@@ -110,9 +110,15 @@ export class FakeWeb implements WebApi {
 export class FakeStorage implements IntakeStorage {
   uploads = new Map<string, Buffer>();
   fail = false;
-  async upload(path: string, bytes: Buffer): Promise<void> {
+  /** When set, the web app refuses the document for good (bad PDF, too large, ...). */
+  refuse: Error | null = null;
+  private n = 0;
+  async upload(deviceId: string, bytes: Buffer): Promise<string> {
     if (this.fail) throw new Error("boom");
+    if (this.refuse) throw this.refuse;
+    const path = `gateway-intake/${deviceId}/${String(++this.n).padStart(8, "0")}-0000-4000-8000-000000000000.pdf`;
     this.uploads.set(path, bytes);
+    return path;
   }
 }
 

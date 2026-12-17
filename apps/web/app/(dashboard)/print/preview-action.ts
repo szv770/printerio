@@ -11,6 +11,7 @@ import { bookletSheetChoice } from "@/lib/pdf/booklet-build";
 import { buildStampText, normalizeStampSettings } from "@/lib/jobs/user-code";
 import { logger } from "@/lib/logger";
 import { PRINT_JOBS_BUCKET } from "@/lib/storage";
+import { DISK_FULL_MESSAGE, fileBucket } from "@/lib/files/store";
 import { readFormPdf } from "./form-pdf";
 
 const SIGNED_URL_SECONDS = 300;
@@ -111,14 +112,14 @@ export async function previewBookletAction(formData: FormData): Promise<BookletP
   });
   if (!result.ok) return result;
 
-  const db = createServiceRoleClient();
   const path = `gateway-intake/preview-${session.userId}/${randomUUID()}.pdf`;
-  const { error: uploadError } = await db.storage.from(PRINT_JOBS_BUCKET).upload(path, result.bytes, { contentType: "application/pdf", upsert: false });
+  const { error: uploadError } = await fileBucket(PRINT_JOBS_BUCKET).upload(path, result.bytes, { contentType: "application/pdf", upsert: false });
   if (uploadError) {
     logger.error("booklet preview: could not store the preview", { error: uploadError.message });
+    if (uploadError.code === "disk_full") return { ok: false, error: DISK_FULL_MESSAGE };
     return { ok: false, error: "The preview was built but could not be shown. Printing is not affected. Try again." };
   }
-  const { data: signed, error: signError } = await db.storage.from(PRINT_JOBS_BUCKET).createSignedUrl(path, SIGNED_URL_SECONDS);
+  const { data: signed, error: signError } = await fileBucket(PRINT_JOBS_BUCKET).createSignedUrl(path, SIGNED_URL_SECONDS);
   if (signError || !signed) return { ok: false, error: "The preview was built but could not be shown. Printing is not affected. Try again." };
 
   return {

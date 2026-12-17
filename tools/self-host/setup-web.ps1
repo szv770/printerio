@@ -50,9 +50,10 @@ $lines = @(
   "GATEWAY_BASE_DOMAIN=$baseDomain",
   "PRINTIO_CRON_SECRET=$cron"
 )
-foreach ($k in "PRINTIO_BOOTSTRAP_ADMIN_EMAIL", "PRINTIO_BOOTSTRAP_ORG_NAME", "NEXT_PUBLIC_GOOGLE_SIGNIN", "LIBRARY_VIA_SERVER") { if ($old[$k]) { $lines += "$k=$($old[$k])" } }
+foreach ($k in "PRINTIO_BOOTSTRAP_ADMIN_EMAIL", "PRINTIO_BOOTSTRAP_ORG_NAME", "NEXT_PUBLIC_GOOGLE_SIGNIN", "LIBRARY_VIA_SERVER", "PRINTIO_FILES_DIRS", "PRINTIO_FILES_RESERVE_MB", "PRINTIO_FILES_SECRET") { if ($old[$k]) { $lines += "$k=$($old[$k])" } }
 [IO.File]::WriteAllLines($envFile, $lines, (New-Object Text.UTF8Encoding $false))
 Write-Host "Wrote $envFile"
+& (Join-Path $PSScriptRoot "files-folder.ps1") -Repo $repo
 
 if (-not $SkipBuild) {
   Write-Host "Installing and building (a few minutes)..."

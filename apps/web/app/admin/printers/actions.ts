@@ -12,6 +12,7 @@ import { isPrinterProfileIconKey } from "@/lib/printer-profile-icons";
 import { createTestPrintPdf } from "@/lib/pdf/test-print";
 import { preflightPdf } from "@/lib/pdf/preflight";
 import { jobFilePath, PRINT_JOBS_BUCKET } from "@/lib/storage";
+import { DISK_FULL_MESSAGE, fileBucket } from "@/lib/files/store";
 import { logger } from "@/lib/logger";
 import { parseOutputTarget, type OutputTarget } from "@/lib/printers/raw-target";
 import { isTrayKey, mergeTrayLabels } from "@/lib/printers/tray-labels";
@@ -596,12 +597,11 @@ export async function sendTestPrintAction(_prev: PrinterActionState, formData: F
   // supplied the profile id, which was checked against the caller's organization.
   const service = createServiceRoleClient();
   const originalPath = jobFilePath(organizationId, jobId, "original");
-  const { error: uploadError } = await service.storage
-    .from(PRINT_JOBS_BUCKET)
-    .upload(originalPath, pdfBytes, { contentType: "application/pdf" });
+  const { error: uploadError } = await fileBucket(PRINT_JOBS_BUCKET).upload(originalPath, pdfBytes, { contentType: "application/pdf" });
   if (uploadError) {
     logger.error("test print storage upload failed", { jobId, organizationId, error: uploadError.message });
-    return { error: "Couldn't upload the test page to storage. Nothing was sent - try again." };
+    if (uploadError.code === "disk_full") return { error: DISK_FULL_MESSAGE };
+    return { error: "Couldn't save the test page on the print server. Nothing was sent - try again." };
   }
 
   const fileName = `Printio test print - ${profile.label}.pdf`;
@@ -636,7 +636,7 @@ export async function sendTestPrintAction(_prev: PrinterActionState, formData: F
   if (insertError) {
     // Don't leave the object orphaned in the bucket - the retention sweep
     // walks print_jobs rows, so a file with no row is never reclaimed.
-    const { error: cleanupError } = await service.storage.from(PRINT_JOBS_BUCKET).remove([originalPath]);
+    const { error: cleanupError } = await fileBucket(PRINT_JOBS_BUCKET).remove([originalPath]);
     if (cleanupError) {
       logger.error("failed to clean up an orphaned test print upload", { jobId, organizationId, error: cleanupError.message });
     }

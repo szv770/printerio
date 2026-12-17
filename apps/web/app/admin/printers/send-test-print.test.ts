@@ -56,6 +56,12 @@ const service = {
   storage: { from: () => ({ upload: async (path: string) => (serviceOps.push(`upload:${path}`), { error: null }), remove: async () => ({ error: null }) }) },
 };
 vi.mock("@/lib/supabase/service-role", () => ({ createServiceRoleClient: () => service }));
+// Files now live in the print server's file store (lib/files/store.ts), never in a Supabase bucket: route it onto the
+// service fake so the upload is still recorded (and the member client still never sees one).
+vi.mock("@/lib/files/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/files/store")>()),
+  fileBucket: () => service.storage.from(),
+}));
 
 import { sendTestPrintAction } from "./actions";
 

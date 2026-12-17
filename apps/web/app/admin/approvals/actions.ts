@@ -7,6 +7,7 @@ import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { requireOrgRole } from "@/lib/auth/session";
 import { adjustMonthlyUsage, usageAmountsForJob } from "@/lib/quota";
 import { PRINT_JOBS_BUCKET } from "@/lib/storage";
+import { fileBucket } from "@/lib/files/store";
 import { routes } from "@/lib/routes";
 import { logger } from "@/lib/logger";
 
@@ -16,7 +17,7 @@ export interface ApprovalActionState {
 
 export interface JobFileUrlState {
   error?: string;
-  /** Short-lived Supabase Storage signed URL for the job's ORIGINAL upload. */
+  /** Short-lived signed link (app/api/files/[token]) to the job's ORIGINAL upload on the print server. */
   url?: string;
   expiresInSeconds?: number;
 }
@@ -60,9 +61,7 @@ export async function createJobFileUrlAction(jobId: string): Promise<JobFileUrlS
     return { error: "This job's file has already been deleted under the organization's retention policy." };
   }
 
-  const { data: signed, error: signError } = await createServiceRoleClient()
-    .storage.from(PRINT_JOBS_BUCKET)
-    .createSignedUrl(job.original_file_path, PREVIEW_URL_TTL_SECONDS);
+  const { data: signed, error: signError } = await fileBucket(PRINT_JOBS_BUCKET).createSignedUrl(job.original_file_path, PREVIEW_URL_TTL_SECONDS);
   if (signError || !signed) {
     logger.error("failed to sign a job file URL for an approver", {
       jobId,

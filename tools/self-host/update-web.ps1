@@ -69,6 +69,8 @@ try {
     exit 1
   }
 
+  # Files live on this PC's disk now (apps/web/lib/files): make sure the folders exist and only SYSTEM/admins can read them.
+  try { & (Join-Path $PSScriptRoot "files-folder.ps1") -Repo $repo *>> $log } catch { Log "Files folder check failed: $_" }
   Log "Build ok. Switching: stopping the site, then starting it on $target."
   $switching = $true
   Stop-Site

@@ -11,6 +11,13 @@ vi.mock("@/lib/policy/build-facts", () => ({
 }));
 
 import { POST } from "./route";
+// Files now live in the print server's file store (lib/files/store.ts); its calls are routed onto the current fake,
+// which records them as "storage:<bucket>" exactly as it did for Supabase Storage.
+vi.mock("@/lib/files/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/files/store")>()),
+  fileBucket: (bucket: string) => (fake.client as unknown as { storage: { from(b: string): unknown } }).storage.from(bucket),
+}));
+
 
 const SECRET = "s".repeat(40);
 const DEVICE_ID = "11111111-1111-4111-8111-111111111111";

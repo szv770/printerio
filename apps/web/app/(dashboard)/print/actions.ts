@@ -8,6 +8,7 @@ import { routes } from "@/lib/routes";
 import { parseChoices } from "@/lib/print-choices";
 import { pipelineSettingsFromJob } from "@/lib/jobs/print-again";
 import { PRINT_JOBS_BUCKET } from "@/lib/storage";
+import { fileBucket } from "@/lib/files/store";
 import { readFormPdf } from "./form-pdf";
 import { BOOKLET_BINDING_REASON } from "@/lib/gateway/ipp-choices";
 import { createPrintJob, type ConfirmQuestion, type JobOptions } from "@/lib/jobs/create-print-job";
@@ -149,10 +150,9 @@ export async function reprintJobAction(_prev: SubmitJobState, formData: FormData
     };
   }
 
-  // Ownership is proven above (created_by + organization from the session), so the file itself is fetched with the
-  // service role: members have no direct read on a bucket path (migration 0034).
-  const service = createServiceRoleClient();
-  const { data: fileData, error: downloadError } = await service.storage.from(PRINT_JOBS_BUCKET).download(job.original_file_path);
+  // Ownership is proven above (created_by + organization from the session), so the file itself is read from the print
+  // server's disk by path: members never get a direct link to a stored file.
+  const { data: fileData, error: downloadError } = await fileBucket(PRINT_JOBS_BUCKET).download(job.original_file_path);
   if (downloadError || !fileData) {
     return { error: "The original file for this job is no longer available. Print again from the original document using New print job." };
   }
@@ -215,7 +215,7 @@ export async function finishHeldBookletAction(_prev: SubmitJobState, formData: F
   }
 
   const service = createServiceRoleClient();
-  const { data: fileData, error: downloadError } = await service.storage.from(PRINT_JOBS_BUCKET).download(job.original_file_path);
+  const { data: fileData, error: downloadError } = await fileBucket(PRINT_JOBS_BUCKET).download(job.original_file_path);
   if (downloadError || !fileData) return { error: "The original file for this job is no longer available." };
   const originalBytes = new Uint8Array(await fileData.arrayBuffer());
 

@@ -33,7 +33,7 @@ create table organization_settings (
   retention_completed_days int not null default 7 check (retention_completed_days > 0),
   retention_rejected_days int not null default 3 check (retention_rejected_days > 0),
   retention_failed_days int not null default 7 check (retention_failed_days > 0),
-  max_upload_size_bytes bigint not null default 52428800 check (max_upload_size_bytes > 0), -- 50 MiB
+  max_upload_size_bytes bigint not null default 104857600 check (max_upload_size_bytes > 0), -- 100 MiB (0064)
   -- An org_admin's own print jobs bypass require_approval/deny policy
   -- outcomes and quota blocking by default (still tracked/shown as a
   -- warning, never silently) - see 0021_admin_bypass_restrictions.sql.

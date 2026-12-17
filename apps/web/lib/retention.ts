@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { PRINT_JOBS_BUCKET } from "@/lib/storage";
+import { fileBucket } from "@/lib/files/store";
 import { logger } from "@/lib/logger";
 
 /**
@@ -89,11 +90,11 @@ export interface PurgeResult {
 }
 
 /**
- * Removes these jobs' Storage objects in one batched call and stamps
- * `files_purged_at` on the rows. Requires a client that may delete from the
- * bucket - in practice the service-role client, since Storage's own delete
- * policy (0007_storage.sql) only admits org_admins and the sweep runs with no
- * user at all.
+ * Removes these jobs' files from the print server's file store
+ * (lib/files/store.ts; also any old copy still in Supabase Storage) in one
+ * batched call and stamps `files_purged_at` on the rows. `supabase` must be
+ * allowed to update print_jobs - in practice the service-role client, since
+ * the sweep runs with no user at all. The paths come only from the rows.
  *
  * remove() is a no-op (not an error) for an object that is already gone, so a
  * path included twice across partial runs is harmless. `files_purged_at` is
@@ -109,7 +110,7 @@ export async function purgeJobFiles(supabase: Client, jobs: PurgeableJob[], purg
   );
   if (paths.length === 0) return { filesDeleted: 0, jobsPurged: 0 };
 
-  const { error: removeError } = await supabase.storage.from(PRINT_JOBS_BUCKET).remove(paths);
+  const { error: removeError } = await fileBucket(PRINT_JOBS_BUCKET).remove(paths);
   if (removeError) {
     logger.error("failed to remove print job files from storage", {
       jobCount: jobs.length,

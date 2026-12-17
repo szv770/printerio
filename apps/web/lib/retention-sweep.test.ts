@@ -1,5 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { purgeJobFiles, sweepRetention } from "./retention";
+
+// Files now live in the print server's file store (lib/files/store.ts); here its calls are routed onto a recording fake.
+const fileStoreTarget = vi.hoisted(() => ({ client: null as unknown as { storage: { from(bucket: string): unknown } } }));
+vi.mock("@/lib/files/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/files/store")>()),
+  fileBucket: (bucket: string) => fileStoreTarget.client.storage.from(bucket),
+}));
+
 
 const NOW = new Date("2026-10-25T03:00:00Z");
 
@@ -34,6 +42,7 @@ function fake() {
       return chain;
     },
   };
+  fileStoreTarget.client = client as never;
   return { client: client as never, calls, removed };
 }
 

@@ -21,6 +21,7 @@ import {
   updateStampSettingsAction,
   updateAutoRetryFailedPrintsAction,
   updateBigJobLimitsAction,
+  updateUploadLimitAction,
   updateTimezoneAction,
   type SettingsActionState,
 } from "./actions";
@@ -38,6 +39,7 @@ import {
   type SettingsActionId,
   type SettingsValues,
 } from "@/lib/settings-form";
+import { MAX_UPLOAD_LIMIT_MB } from "@/lib/pdf/client-precheck";
 
 // The existing server actions are unchanged; the unified Save calls each one
 // that has changes, in this order, with exactly the form fields it always read.
@@ -47,6 +49,7 @@ const ACTIONS: Record<SettingsActionId, (prev: SettingsActionState, fd: FormData
   adminBypass: updateAdminsBypassRestrictionsAction,
   autoRetry: updateAutoRetryFailedPrintsAction,
   bigJob: updateBigJobLimitsAction,
+  uploadLimit: updateUploadLimitAction,
   timezone: updateTimezoneAction,
   stamp: updateStampSettingsAction,
 };
@@ -57,6 +60,7 @@ const ACTION_LABEL: Record<SettingsActionId, string> = {
   adminBypass: "Admin exceptions",
   autoRetry: "Automatic retry",
   bigJob: "Big-job limits",
+  uploadLimit: "Largest file",
   timezone: "Time zone",
   stamp: "Print stamp",
 };
@@ -82,6 +86,7 @@ export function SettingsPanel({
   adminsBypassRestrictions,
   autoRetryFailedPrints,
   bigJobLimits,
+  maxUploadMb,
   timezone,
   stamp,
   canManage,
@@ -93,6 +98,7 @@ export function SettingsPanel({
   adminsBypassRestrictions: boolean;
   autoRetryFailedPrints: boolean;
   bigJobLimits: { bw: number; color: number };
+  maxUploadMb: number;
   timezone: string;
   stamp: StampSettings;
   canManage: boolean;
@@ -106,6 +112,7 @@ export function SettingsPanel({
     autoRetry: autoRetryFailedPrints,
     bigJobBw: String(bigJobLimits.bw),
     bigJobColor: String(bigJobLimits.color),
+    maxUploadMb: String(maxUploadMb),
     timezone,
     stampEnabled: stamp.enabled,
     stampShow: stamp.show,
@@ -335,6 +342,14 @@ export function SettingsPanel({
             </div>
             <FieldError message={errors.bigJob} />
           </div>
+          <Field
+            label="Largest file (MB)"
+            htmlFor="maxUploadMb"
+            help={`The biggest file a member can upload, from 1 to ${MAX_UPLOAD_LIMIT_MB} MB. Files are kept on your print server's disk, so a lower limit keeps it from filling up.`}
+            error={errors.uploadLimit}
+          >
+            <Input id="maxUploadMb" inputMode="numeric" value={v.maxUploadMb} onChange={(e) => change("maxUploadMb", e.target.value)} disabled={dis} invalid={!!errors.uploadLimit} />
+          </Field>
           <Field
             label="Time zone"
             htmlFor="timezone"

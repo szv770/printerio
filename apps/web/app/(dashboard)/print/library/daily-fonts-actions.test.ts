@@ -48,6 +48,10 @@ vi.mock("@/lib/supabase/service-role", () => ({
   },
 }));
 vi.mock("@/lib/booklet/org-fonts", () => ({ listOrgFonts: async () => orgFonts.listed }));
+// Uploaded fonts are read from the print server's file store (lib/files); every font file reads back as the same bytes.
+vi.mock("@/lib/files/store", () => ({
+  fileBucket: () => ({ download: async () => ({ data: new Blob([new Uint8Array([9, 9, 9])]), error: null }) }),
+}));
 
 import { buildDailyBookletAction, dailyFontsAction } from "./daily-actions";
 

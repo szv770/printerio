@@ -12,10 +12,9 @@ const WINDOW_SECONDS = 10 * 60;
 const MAX_PER_WINDOW = 60;
 
 /**
- * Step one of a direct upload (large PDFs cannot travel inside a Server Action: Vercel caps request bodies near 4.5 MB).
- * After the session, membership, rate-limit and size checks, returns a one-file signed upload slot under
- * gateway-intake/<userId>/. The browser uploads straight to Storage; the print/preview actions later read the object
- * back by path and re-check its real size against the organization limit.
+ * Step one of a big-file upload. After the session, membership, rate-limit and size checks, returns a one-file upload
+ * slot under gateway-intake/<userId>/ for exactly `claimedBytes`. The browser sends the file to the print server in
+ * resumable chunks; the print/preview actions later read it back by path and re-check its real size.
  */
 export async function createUploadSlotAction(claimedBytes: number): Promise<UploadSlotState> {
   const session = await requireSessionOrRedirect();
@@ -36,11 +35,12 @@ export async function createUploadSlotAction(claimedBytes: number): Promise<Uplo
     .eq("organization_id", session.membership.organization_id)
     .maybeSingle();
   const maxBytes = settings?.max_upload_size_bytes ?? DEFAULT_MAX_UPLOAD_BYTES;
-  if (typeof claimedBytes === "number" && claimedBytes > maxBytes) {
+  if (typeof claimedBytes !== "number" || !Number.isInteger(claimedBytes) || claimedBytes <= 0) return { ok: false, error: "This file is empty." };
+  if (claimedBytes > maxBytes) {
     return { ok: false, error: `This file is larger than the ${Math.round(maxBytes / (1024 * 1024))} MB limit.` };
   }
 
-  const slot = await createUploadSlot(db, session.userId);
+  const slot = await createUploadSlot(session.userId, claimedBytes);
   if (!slot.ok) return slot;
   return { ok: true, path: slot.path, token: slot.token };
 }

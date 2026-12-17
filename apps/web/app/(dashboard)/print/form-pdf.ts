@@ -7,7 +7,7 @@ export type FormPdf = { ok: true; bytes: Uint8Array; fileName: string } | { ok: 
 
 /**
  * The PDF of a print/preview submission, from either of the two ways the browser can send it: inline as the
- * "file" part (small files), or as "stagedPath" + "fileName" (large files uploaded straight to Storage first, see
+ * "file" part (small files), or as "stagedPath" + "fileName" (large files uploaded to the print server's disk first, see
  * lib/jobs/staged-upload.ts). The staged route re-checks the real object size against the organization's limit.
  */
 export async function readFormPdf(formData: FormData, session: { userId: string; membership: { organization_id: string } }): Promise<FormPdf> {
@@ -19,7 +19,7 @@ export async function readFormPdf(formData: FormData, session: { userId: string;
       .select("max_upload_size_bytes")
       .eq("organization_id", session.membership.organization_id)
       .maybeSingle();
-    const loaded = await loadStagedPdf(db, session.userId, stagedPath, settings?.max_upload_size_bytes ?? DEFAULT_MAX_UPLOAD_BYTES);
+    const loaded = await loadStagedPdf(session.userId, stagedPath, settings?.max_upload_size_bytes ?? DEFAULT_MAX_UPLOAD_BYTES);
     if (!loaded.ok) return loaded;
     const name = formData.get("fileName");
     return { ok: true, bytes: loaded.bytes, fileName: typeof name === "string" && name.trim() !== "" ? name.trim().slice(0, 200) : "upload.pdf" };

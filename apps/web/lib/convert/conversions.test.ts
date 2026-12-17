@@ -1,5 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
+/** The print server's file bucket (lib/files/store.ts), faked: records removals, signs a fixed link. */
+const files = vi.hoisted(() => ({ removed: [] as string[][] }));
+vi.mock("@/lib/files/store", () => ({
+  fileBucket: () => ({
+    createSignedUrl: async () => ({ data: { signedUrl: "https://storage/x.pdf" }, error: null }),
+    remove: async (p: string[]) => {
+      files.removed.push(p);
+      return { data: [], error: null };
+    },
+  }),
+}));
 import { OFFICE_NOT_INSTALLED_MESSAGE } from "./file-kind";
 import { CONVERSION_MESSAGES, isOwnConversionSource, QUEUED_GIVE_UP_MS, viewConversion } from "./conversions";
 
@@ -7,7 +18,8 @@ const ID = "11111111-2222-3333-4444-555555555555";
 
 function fakeDb(row: Record<string, unknown> | null) {
   const updates: unknown[] = [];
-  const removed: string[][] = [];
+  const removed = files.removed;
+  removed.length = 0;
   const db = {
     from: () => ({
       select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row }) }) }),
@@ -17,12 +29,6 @@ function fakeDb(row: Record<string, unknown> | null) {
         return chain;
       },
     }),
-    storage: {
-      from: () => ({
-        createSignedUrl: async () => ({ data: { signedUrl: "https://storage/x.pdf" } }),
-        remove: async (p: string[]) => void removed.push(p),
-      }),
-    },
   };
   return { db: db as never, updates, removed };
 }

@@ -40,7 +40,8 @@ import { submitPrintJobAction, type SubmitJobState } from "./actions";
 import { previewBookletAction, type BookletPreviewState } from "./preview-action";
 import { createUploadSlotAction } from "./stage-upload-action";
 import { conversionStatusAction, createConvertUploadSlotAction, startConversionAction } from "./convert-actions";
-import { DIRECT_UPLOAD_THRESHOLD_BYTES, browserUpload, stageLargeFile } from "@/lib/pdf/direct-upload";
+import { DIRECT_UPLOAD_THRESHOLD_BYTES, stageLargeFile } from "@/lib/pdf/direct-upload";
+import { percent, type UploadProgress } from "@/lib/files/upload-protocol";
 import type { BookletPreviewData } from "./BookletPreview";
 
 // Loaded only when a preview is asked for: it pulls in pdfjs-dist, which most visits never need.
@@ -167,10 +168,12 @@ export function PrintForm({
   /** In-memory copy of the picked file, taken on the first Print press so the answer to the blank-pages question
    *  re-sends it however long the member waits (the browser's handle on the disk file can go stale; lib/print-submit.ts). */
   const fileSnapshots = useRef(createFileSnapshotCache());
-  /** A large file already uploaded straight to storage (see prepareLargeFile); reused by the answer to the blank-pages question and by Preview. */
+  /** A large file already uploaded to the print server (see prepareLargeFile); reused by the answer to the blank-pages question and by Preview. */
   const staged = useRef<{ file: File | null; path: string; at: number } | null>(null);
-  /** True while a large file is on its way to storage (before the print action itself runs). */
+  /** True while a large file is on its way to the print server (before the print action itself runs). */
   const [uploading, setUploading] = useState(false);
+  /** How far that upload is, for the "Uploading... 42%" line. Null before the first chunk. */
+  const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
   /** Bumped whenever a different file is picked, so the booklet prompt below cannot outlive the file it asked about. */
   const [fileVersion, setFileVersion] = useState(0);
   /** Bumped by every file-input change; an older, still-running onFileChange sees the mismatch and stops writing. */
@@ -405,7 +408,15 @@ export function PrintForm({
     } else {
       result = await officeFileToPdf(
         source.file,
-        { getSlot: createConvertUploadSlotAction, start: startConversionAction, status: conversionStatusAction },
+        {
+          getSlot: createConvertUploadSlotAction,
+          start: startConversionAction,
+          status: conversionStatusAction,
+          // While the file is still on its way, the line says how far it is; once it is all there, back to "Converting...".
+          onProgress: (p) => {
+            if (!superseded()) setConverting(p.sent >= p.total && !p.resuming ? convertingLabel("office") : uploadProgressLabel(p));
+          },
+        },
         () => !superseded(),
       );
     }
@@ -501,8 +512,9 @@ export function PrintForm({
   }
 
   /**
-   * Vercel rejects Server Action bodies over about 4.5 MB, so a bigger PDF is uploaded straight to storage first and
-   * the action gets only its staged path (lib/jobs/staged-upload.ts). Small files keep travelling inside the form.
+   * A bigger PDF is uploaded to the print server first, in resumable chunks with a progress line (one big form post would
+   * start again from zero after any dropped connection), and the action gets only its staged path
+   * (lib/jobs/staged-upload.ts). Small files keep travelling inside the form.
    * Returns an error message (shown to the member) or null once `data` carries stagedPath + fileName instead of the file.
    */
   async function prepareLargeFile(data: FormData, snapshot: File): Promise<string | null> {
@@ -510,13 +522,15 @@ export function PrintForm({
     let path = reusableStagedPath(staged.current, snapshot);
     if (!path) {
       setUploading(true);
+      setUploadProgress(null);
       try {
-        const r = await stageLargeFile(snapshot, { getSlot: createUploadSlotAction, upload: browserUpload });
+        const r = await stageLargeFile(snapshot, { getSlot: createUploadSlotAction, onProgress: setUploadProgress });
         if (!r.ok) return r.error;
         path = r.path;
         staged.current = { file: snapshot, path, at: stagedNow() };
       } finally {
         setUploading(false);
+        setUploadProgress(null);
       }
     }
     data.delete("file");
@@ -529,6 +543,8 @@ export function PrintForm({
   const serverAsksPictureCopy = !!state.needsPictureCopy && submittedFileVersion === fileVersion;
   const type3Ask = type3 === "ask" || (serverAsksPictureCopy && type3 !== "agreed");
   const canSubmit = hasPrinters && !rangeError && copiesValid && !fileError && !type3Ask && !converting;
+  /** What the Print button says while busy: the upload's progress, then the server's work on the file. */
+  const busyLabel = uploading ? uploadProgressLabel(uploadProgress) : preparingLabel(estimatedPages);
 
   /** "Choose another file" on the Type 3 card: clears the pick and opens the file picker again. */
   function chooseAnotherFile() {
@@ -749,7 +765,7 @@ export function PrintForm({
               Go back
             </Button>
             {/* type="button": only this click (via confirmBigJob) ever sends the confirm flags. `pending` stops a double-tap printing it twice. */}
-            <Button type="button" size="lg" pending={pending || uploading} pendingLabel={uploading ? "Uploading your file..." : "Submitting..."} onClick={confirmBigJob}>
+            <Button type="button" size="lg" pending={pending || uploading} pendingLabel={busyLabel} onClick={confirmBigJob}>
               {needsConfirm.duplicate ? "Yes, print it again" : "Yes, print it"}
             </Button>
           </div>
@@ -799,7 +815,7 @@ export function PrintForm({
                 Enter in Copies/Pages submits nothing while this question is open (no submit button exists).
                 `pending` matters because this re-uploads the whole file: a double-tap would otherwise print the
                 booklet twice. */}
-            <Button type="button" size="lg" pending={pending || uploading} pendingLabel={uploading ? "Uploading your file..." : "Submitting..."} onClick={confirmBookletPadding}>
+            <Button type="button" size="lg" pending={pending || uploading} pendingLabel={busyLabel} onClick={confirmBookletPadding}>
               Add blank pages &amp; print
             </Button>
           </div>
@@ -1413,7 +1429,7 @@ export function PrintForm({
             size="lg"
             data-tour="print-submit-button"
             pending={pending || uploading}
-            pendingLabel={uploading ? "Uploading your file..." : "Sending..."}
+            pendingLabel={busyLabel}
             disabled={!canSubmit || !fileName}
             className="mt-3 min-h-14 w-full text-lg font-semibold"
             title={hasPrinters ? undefined : "No printer is connected yet."}
@@ -1428,6 +1444,18 @@ export function PrintForm({
       </div>
     </form>
   );
+}
+
+/** "Uploading... 42%", or "Connection dropped - resuming..." while the uploader waits to carry on after a dropped connection. */
+function uploadProgressLabel(p: UploadProgress | null): string {
+  if (p?.resuming) return "Connection dropped - resuming...";
+  return `Uploading... ${p ? percent(p) : 0}%`;
+}
+
+/** After the upload, while the server checks and prepares the file; the page count is the browser's own, when it has one. */
+function preparingLabel(pages: number | null): string {
+  if (!pages) return "Preparing your file...";
+  return `Preparing ${pages} ${pages === 1 ? "page" : "pages"}...`;
 }
 
 const STEPPER_BUTTON =

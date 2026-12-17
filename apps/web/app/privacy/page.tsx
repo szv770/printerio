@@ -46,7 +46,7 @@ export default function PrivacyPage() {
         <p>Documents are removed from storage after the retention period set by your organization&apos;s administrator. Job records can stay longer so usage can be reported.</p>
 
         <h2 className="pt-2 text-lg font-semibold">Where it is kept</h2>
-        <p>Data is stored with Supabase (database and file storage). Printing itself happens on a computer at your organization.</p>
+        <p>Accounts and job records are stored with Supabase (database). Your documents are kept on your organization&apos;s own print server, a computer at your organization, which is also where printing happens.</p>
 
         <h2 className="pt-2 text-lg font-semibold">Questions or removal</h2>
         <p>Ask your organization&apos;s Printio administrator to remove your account or your documents.</p>

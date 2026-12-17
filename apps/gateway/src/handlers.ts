@@ -24,7 +24,7 @@ import { DedupeCache } from "./dedupe-cache.js";
 import { JobRegistry, type JobEntry } from "./job-registry.js";
 import { StatusCache } from "./status-cache.js";
 import type { Logger } from "./logger.js";
-import { intakePath, type IntakeStorage } from "./storage.js";
+import { IntakeRefusedError, type IntakeStorage } from "./storage.js";
 import { WebUnavailableError, type JobInfo, type ResolvedDevice, type WebApi } from "./web-client.js";
 
 export interface GatewayDeps {
@@ -341,7 +341,7 @@ async function submitDocument(
   return { ok: true, entry };
 }
 
-/** Event + upload to the intake bucket + finalize. Never throws for refusals; a web/storage outage becomes a temporary-error reply. */
+/** Event + hand the PDF to the web app (intake) + finalize. Never throws for refusals; a web/storage outage becomes a temporary-error reply. */
 async function uploadAndFinalize(
   deps: GatewayDeps,
   ctx: RequestContext,
@@ -357,10 +357,29 @@ async function uploadAndFinalize(
     detail: { sizeBytes: p.doc.length, documentFormat: declared ?? null, jobName: p.jobName ?? null },
   });
 
-  const storagePath = intakePath(device.deviceId);
+  // The web app saves the PDF on the print server's disk and names the path (it never takes one from us).
+  let storagePath: string;
   try {
-    await deps.storage.upload(storagePath, p.doc);
+    storagePath = await deps.storage.upload(device.deviceId, p.doc);
   } catch (err) {
+    if (err instanceof IntakeRefusedError) {
+      // A refusal for good: retrying the same document would only be refused again.
+      await deps.web.postEvent({
+        deviceId: device.deviceId,
+        type: "job_rejected",
+        userAgent: ctx.userAgent,
+        detail: { reason: err.reason, message: err.message },
+      });
+      const status =
+        err.reason === "bad_pdf"
+          ? STATUS.documentFormatError
+          : err.reason === "too_large"
+            ? STATUS.requestEntityTooLarge
+            : err.reason === "revoked" || err.reason === "inactive_member"
+              ? STATUS.notAuthorized
+              : STATUS.notPossible;
+      return { ok: false, reply: { status, message: err.message } };
+    }
     deps.logger.error("intake upload failed; asking the client to retry", { deviceId: device.deviceId, error: String(err) });
     return { ok: false, reply: { status: STATUS.temporaryError, message: "Storage is temporarily unavailable. Try again shortly." } };
   }
