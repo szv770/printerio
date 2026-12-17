@@ -6,6 +6,7 @@ import { hashDeviceToken } from "@printio/shared/device-token";
 import { attr, encodeIpp, OP, STATUS, TAG, type IppAttr } from "../src/ipp/codec.js";
 import { mapJobState } from "../src/handlers.js";
 import { flatGroup, jobGroup, operationGroup, PDF, pdfOf, startHarness, type Harness } from "./helpers.js";
+import { IntakeRefusedError } from "../src/storage.js";
 
 let h: Harness;
 // Controllable clock: the gateway remembers a job's web status for ~3 s, so tests that change the web side and poll
@@ -418,6 +419,14 @@ describe("negative paths", () => {
     const r = await h.ipp(androidPrint(), PDF);
     expect(r.ipp.code).toBe(STATUS.temporaryError);
     expect(h.web.finalizeCalls).toHaveLength(0);
+  });
+
+  it("intake refused as not a PDF -> client error (not a retry), a job_rejected event, no finalize", async () => {
+    h.storage.refuse = new IntakeRefusedError("bad_pdf", "The file could not be read as a PDF.");
+    const r = await h.ipp(androidPrint(), PDF);
+    expect(r.ipp.code).toBe(STATUS.documentFormatError);
+    expect(h.web.finalizeCalls).toHaveLength(0);
+    expect(h.web.events.map((e) => e.type)).toEqual(["job_received", "job_rejected"]);
   });
 
   it("422 bad_pdf from the web -> client error, a job_rejected event, no job remembered", async () => {

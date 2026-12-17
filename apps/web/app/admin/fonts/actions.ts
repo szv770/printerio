@@ -6,6 +6,7 @@ import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { requireOrgRole } from "@/lib/auth/session";
 import { FONT_BUCKET, MAX_FONTS_PER_ORG, MAX_FONT_BYTES, inspectFont } from "@/lib/booklet/custom-font";
 import { routes } from "@/lib/routes";
+import { DISK_FULL_MESSAGE, fileBucket } from "@/lib/files/store";
 import { logger } from "@/lib/logger";
 
 export interface FontActionResult {
@@ -15,7 +16,7 @@ export interface FontActionResult {
 
 const fail = (message: string): FontActionResult => ({ ok: false, message });
 
-/** Upload a Hebrew or English font (.ttf/.otf). Org admins only; the bytes go to the private org-fonts bucket via the service role. */
+/** Upload a Hebrew or English font (.ttf/.otf). Org admins only; the bytes go to the print server's org-fonts files (lib/files/store.ts). */
 export async function uploadFontAction(formData: FormData): Promise<FontActionResult> {
   const session = await requireOrgRole(["org_admin"]);
   const organizationId = session.membership.organization_id;
@@ -56,11 +57,10 @@ export async function uploadFontAction(formData: FormData): Promise<FontActionRe
 
   const fontId = crypto.randomUUID();
   const storagePath = `org/${organizationId}/${fontId}.font`;
-  const { error: uploadError } = await db.storage
-    .from(FONT_BUCKET)
-    .upload(storagePath, bytes, { contentType: "application/octet-stream", upsert: false });
+  const { error: uploadError } = await fileBucket(FONT_BUCKET).upload(storagePath, bytes, { contentType: "application/octet-stream", upsert: false });
   if (uploadError) {
     logger.error("font upload to storage failed", { organizationId, error: uploadError.message });
+    if (uploadError.code === "disk_full") return fail(DISK_FULL_MESSAGE);
     return fail("Couldn't save the font. Try again in a moment.");
   }
 
@@ -79,7 +79,7 @@ export async function uploadFontAction(formData: FormData): Promise<FontActionRe
   });
   if (insertError) {
     // Don't leave an orphaned file behind.
-    const { error: cleanupError } = await db.storage.from(FONT_BUCKET).remove([storagePath]);
+    const { error: cleanupError } = await fileBucket(FONT_BUCKET).remove([storagePath]);
     if (cleanupError) logger.error("could not remove a font file after a failed save", { organizationId, error: cleanupError.message });
     if ((insertError as { code?: string }).code === "23505") {
       return fail(`A font named "${inspected.name}" is already uploaded. Delete it first if you want to replace it.`);
@@ -113,7 +113,7 @@ export async function deleteFontAction(fontId: string): Promise<FontActionResult
   if (!row) return fail("That font could not be found. It may already be removed.");
 
   if (row.storage_path) {
-    const { error: removeError } = await db.storage.from(FONT_BUCKET).remove([row.storage_path]);
+    const { error: removeError } = await fileBucket(FONT_BUCKET).remove([row.storage_path]);
     if (removeError) {
       // Keep the row so the admin can retry; deleting it would orphan the file for good.
       logger.error("could not remove a font file", { organizationId, error: removeError.message });

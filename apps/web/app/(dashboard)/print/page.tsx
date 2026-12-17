@@ -11,8 +11,8 @@ import { SharedFileHandoff } from "@/components/pwa/SharedFileHandoff";
 import { BuiltBookletHandoff } from "@/components/print/BuiltBookletHandoff";
 import { LinkImport } from "@/components/print/LinkImport";
 import { PrintAgainHandoff } from "@/components/print/PrintAgainHandoff";
-import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { PRINT_JOBS_BUCKET } from "@/lib/storage";
+import { fileBucket } from "@/lib/files/store";
 import { logger } from "@/lib/logger";
 import { PRINT_AGAIN_NOT_FOUND_MESSAGE, PRINT_AGAIN_PURGED_MESSAGE, resolvePrintAgain, type PrintAgainResult } from "@/lib/jobs/print-again";
 import { canUseLinks } from "@/lib/sources/access";
@@ -110,7 +110,7 @@ export default async function PrintPage({ searchParams }: { searchParams: Promis
         .maybeSingle();
       const resolved = resolvePrintAgain(job, { userId: session.userId, role: session.membership.role, organizationId: session.membership.organization_id });
       if (resolved.kind === "ok") {
-        const { data: signed } = await createServiceRoleClient().storage.from(PRINT_JOBS_BUCKET).createSignedUrl(resolved.filePath, AGAIN_FILE_URL_TTL_SECONDS);
+        const { data: signed } = await fileBucket(PRINT_JOBS_BUCKET).createSignedUrl(resolved.filePath, AGAIN_FILE_URL_TTL_SECONDS);
         if (signed?.signedUrl) {
           again = resolved;
           againFileUrl = signed.signedUrl;

@@ -3,6 +3,7 @@ import type { Database } from "@/lib/database.types";
 import { FONT_BUCKET, MAX_FONTS_PER_ORG } from "@/lib/booklet/custom-font";
 import { factsFromName, type FontFacts } from "@/lib/booklet/font-families";
 import { readFontFacts } from "@/lib/booklet/font-facts-read";
+import { fileBucket } from "@/lib/files/store";
 
 /**
  * The family and weight of each font an organization uploaded, read from the font files themselves (see font-families.ts).
@@ -40,7 +41,7 @@ export async function loadOrgFontFacts(
       let facts = factsFromName(f.name);
       if (path) {
         try {
-          const { data: blob, error } = await db.storage.from(FONT_BUCKET).download(path);
+          const { data: blob, error } = await fileBucket(FONT_BUCKET).download(path);
           if (!error && blob) {
             facts = readFontFacts(new Uint8Array(await blob.arrayBuffer()), f.name);
             if (seen.size >= MAX_REMEMBERED) seen.clear();

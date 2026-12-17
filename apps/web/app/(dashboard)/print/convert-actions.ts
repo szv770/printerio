@@ -4,6 +4,7 @@ import { requireSessionOrRedirect } from "@/lib/auth/session";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { DEFAULT_MAX_UPLOAD_BYTES } from "@/lib/pdf/client-precheck";
 import { PRINT_JOBS_BUCKET } from "@/lib/storage";
+import { fileBucket } from "@/lib/files/store";
 import { logger } from "@/lib/logger";
 import {
   AGENT_ONLINE_MS,
@@ -18,7 +19,7 @@ import {
 } from "@/lib/convert/conversions";
 
 /**
- * Word / Excel / PowerPoint on the print page (lib/convert/conversions.ts): 1) a signed upload slot for the file, 2) start the
+ * Word / Excel / PowerPoint on the print page (lib/convert/conversions.ts): 1) an upload slot on the print server for the file, 2) start the
  * conversion (the school's print agent does it, never this website process), 3) ask how it is going. Each checks the session
  * and membership; 1 and 2 are rate-limited per member and checked against the school's upload limit.
  */
@@ -48,7 +49,9 @@ export async function createConvertUploadSlotAction(ext: string, claimedBytes: n
   const g = await guard();
   if ("error" in g) return { ok: false, error: g.error! };
   if (!isOfficeExt(ext)) return { ok: false, error: "This kind of file cannot be converted." };
-  if (typeof claimedBytes === "number" && claimedBytes > g.maxBytes) return { ok: false, error: tooLarge(g.maxBytes) };
+  // The slot is for exactly this many bytes (the upload route refuses more); the real size is checked again on start.
+  if (typeof claimedBytes !== "number" || !Number.isInteger(claimedBytes) || claimedBytes <= 0) return { ok: false, error: "This file is empty." };
+  if (claimedBytes > g.maxBytes) return { ok: false, error: tooLarge(g.maxBytes) };
 
   const { data: allowed, error: limitError } = await g.db.rpc("check_rate_limit", {
     p_key: `convert_file:user:${g.session.userId}`,
@@ -69,9 +72,9 @@ export async function createConvertUploadSlotAction(ext: string, claimedBytes: n
   if (count === 0) return { ok: false, error: CONVERSION_MESSAGES.offline! };
 
   const path = conversionSourcePath(g.session.userId, ext);
-  const { data, error } = await g.db.storage.from(PRINT_JOBS_BUCKET).createSignedUploadUrl(path);
+  const { data, error } = fileBucket(PRINT_JOBS_BUCKET).createSignedUploadToken(path, claimedBytes);
   if (error || !data) return { ok: false, error: "Printio could not prepare the upload. Try again in a moment." };
-  return { ok: true, path: data.path ?? path, token: data.token };
+  return { ok: true, path: data.path, token: data.token };
 }
 
 export async function startConversionAction(path: string, ext: string): Promise<StartConversionState> {
@@ -79,14 +82,12 @@ export async function startConversionAction(path: string, ext: string): Promise<
   if ("error" in g) return { ok: false, error: g.error! };
   if (!isOfficeExt(ext) || !isOwnConversionSource(g.session.userId, ext, path)) return { ok: false, error: "That upload is not yours." };
 
-  // The real size, from Storage (the browser's claim is not trusted).
-  const slash = path.lastIndexOf("/");
-  const { data: listed } = await g.db.storage.from(PRINT_JOBS_BUCKET).list(path.slice(0, slash), { search: path.slice(slash + 1), limit: 5 });
-  const object = listed?.find((o) => o.name === path.slice(slash + 1));
-  const size = Number((object?.metadata as { size?: number } | null | undefined)?.size ?? 0);
-  if (!object || !(size > 0)) return { ok: false, error: "Your file didn't finish uploading. Check your connection and try again." };
+  // The real size, from the print server's disk (the browser's claim is not trusted). Null until the last chunk lands.
+  const bucket = fileBucket(PRINT_JOBS_BUCKET);
+  const size = await bucket.size(path);
+  if (size === null || !(size > 0)) return { ok: false, error: "Your file didn't finish uploading. Check your connection and try again." };
   if (size > g.maxBytes) {
-    await g.db.storage.from(PRINT_JOBS_BUCKET).remove([path]);
+    await bucket.remove([path]);
     return { ok: false, error: tooLarge(g.maxBytes) };
   }
 
@@ -98,13 +99,13 @@ export async function startConversionAction(path: string, ext: string): Promise<
     .single();
   if (error?.code === "23505") {
     // One queued or claimed conversion per member (and each upload once): migration 0059's unique indexes.
-    await g.db.storage.from(PRINT_JOBS_BUCKET).remove([path]);
+    await bucket.remove([path]);
     return { ok: false, error: CONVERSION_MESSAGES.busy! };
   }
   if (error || !row) {
     // Most likely before migration 0059 is applied: the converter is not set up yet, which is what the member is told.
     logger.error("could not queue a conversion", { userId: g.session.userId, error: error?.message });
-    await g.db.storage.from(PRINT_JOBS_BUCKET).remove([path]);
+    await bucket.remove([path]);
     return { ok: false, error: CONVERSION_MESSAGES.not_installed! };
   }
   return { ok: true, id: row.id };

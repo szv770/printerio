@@ -29,6 +29,13 @@ import { TEXT_CHANGED_MESSAGE } from "@/lib/pdf/text-fidelity";
 import { PICTURE_COPY_MAX_PAGES, TYPE3_HELD_MESSAGE } from "@/lib/pdf/type3-fonts";
 import { createPrintJob, type JobOptions, type JobSession } from "./create-print-job";
 import { pipelineSettingsFromJob } from "./print-again";
+// Files now live in the print server's file store (lib/files/store.ts); its calls are routed onto the current fake,
+// which records them as "storage:<bucket>" exactly as it did for Supabase Storage.
+vi.mock("@/lib/files/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/files/store")>()),
+  fileBucket: (bucket: string) => (fake.client as unknown as { storage: { from(b: string): unknown } }).storage.from(bucket),
+}));
+
 
 const ORG = "org-1";
 const USER = "user-1";
@@ -337,6 +344,14 @@ describe("createPrintJob: error path", () => {
     expect(rpcs("adjust_monthly_usage").map((c) => (c.values as { p_mode: string }).p_mode)).toEqual(["reserve", "release"]);
   });
 
+  it("a full print-server disk says so plainly (no fallback store)", async () => {
+    use({ upload: { data: null, error: { message: "full", code: "disk_full" } } as FakeResult });
+    const res = await run();
+    expect(res).toMatchObject({ ok: false, code: "storage_failed" });
+    expect((res as { error: string }).error).toMatch(/disk is full/);
+    expect(rpcs("adjust_monthly_usage").map((c) => (c.values as { p_mode: string }).p_mode)).toEqual(["reserve", "release"]);
+  });
+
   it("a failed upload rolls back the quota reservation", async () => {
     use({ upload: failure("bucket down") });
     expect(await run()).toMatchObject({ ok: false, code: "storage_failed" });
@@ -611,16 +626,20 @@ describe("createPrintJob: text safeguard (Hebrew must reach the printer unchange
 });
 
 describe("createPrintJob: separate write client (web path: member reads, service-role writes)", () => {
-  const WRITE_OPS = new Set(["insert", "update", "upsert", "delete", "upload", "remove"]);
-  const isWrite = (c: FakeCall) => WRITE_OPS.has(c.op) || (c.op === "rpc" && c.table === "adjust_monthly_usage");
+  // Files go to the print server's own file store, not through either Supabase client (the mock records them on
+  // `fake` as "storage:print-jobs"), so only DATABASE writes are counted here.
+  const WRITE_OPS = new Set(["insert", "update", "upsert", "delete"]);
+  const isWrite = (c: FakeCall) => (WRITE_OPS.has(c.op) && !c.table.startsWith("storage:")) || (c.op === "rpc" && c.table === "adjust_monthly_usage");
+  const fileStoreCalls = (op: string) => fake.calls.filter((c) => c.table === "storage:print-jobs" && c.op === op);
 
-  it("sends every write (reserve, uploads, job insert, events) to writeClient and none to the member client", async () => {
+  it("sends every write (reserve, job insert, events) to writeClient and none to the member client", async () => {
     const writer = fakeSupabase((c) => defaults()(c));
     const res = await run(pdf3, baseOpts({ writeClient: writer.client as never }));
     expect(res.ok).toBe(true);
     expect(fake.calls.filter(isWrite)).toEqual([]);
     expect(writer.calls.some((c) => c.table === "print_jobs" && c.op === "insert")).toBe(true);
-    expect(writer.calls.some((c) => c.op === "upload")).toBe(true);
+    expect(writer.calls.some((c) => c.op === "upload")).toBe(false);
+    expect(fileStoreCalls("upload")).toHaveLength(1);
     expect(writer.calls.some((c) => c.table === "print_job_events" && c.op === "insert")).toBe(true);
     expect(writer.calls.some((c) => c.op === "rpc" && c.table === "adjust_monthly_usage")).toBe(true);
     // reads still use the member's own client
@@ -634,12 +653,12 @@ describe("createPrintJob: separate write client (web path: member reads, service
     expect(row).toMatchObject({ created_by: USER, organization_id: ORG });
   });
 
-  it("rolls back (storage remove, quota release) through writeClient too", async () => {
+  it("rolls back (file removed from the file store, quota released through writeClient)", async () => {
     const writer = fakeSupabase((c) => defaults({ insert: failure("db down") })(c));
     const res = await run(pdf3, baseOpts({ writeClient: writer.client as never }));
     expect(res).toMatchObject({ ok: false, code: "insert_failed" });
     expect(fake.calls.filter(isWrite)).toEqual([]);
-    expect(writer.calls.some((c) => c.op === "remove")).toBe(true);
+    expect(fileStoreCalls("remove")).toHaveLength(1);
     expect(writer.calls.filter((c) => c.op === "rpc" && c.table === "adjust_monthly_usage").map((c) => (c.values as { p_mode: string }).p_mode)).toEqual(["reserve", "release"]);
   });
 });

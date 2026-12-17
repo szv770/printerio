@@ -12,7 +12,7 @@ import { ConfigError, loadConfig } from "./config.js";
 import { createLogger } from "./logger.js";
 import { JobRegistry } from "./job-registry.js";
 import { createGatewayServer } from "./server.js";
-import { createSupabaseStorage } from "./storage.js";
+import { createWebIntakeStorage } from "./storage.js";
 import { createWebClient } from "./web-client.js";
 import { UploadGuard } from "./upload-guard.js";
 import { installService, uninstallService } from "./windows-service.js";
@@ -31,7 +31,8 @@ async function start(): Promise<void> {
     secret: config.sharedSecret,
     onWarn: (m, f) => logger.warn(m, f),
   });
-  const storage = createSupabaseStorage(config.supabaseUrl, config.supabaseServiceRoleKey);
+  // Documents go to the web app, which keeps them on the print server's disk (no Supabase Storage any more).
+  const storage = createWebIntakeStorage({ baseUrl: config.webBaseUrl, secret: config.sharedSecret, onWarn: (m, f) => logger.warn(m, f) });
   const server = createGatewayServer({
     deps: { web, storage, logger, printerName: config.printerName, finishings: config.advertiseFinishings === "basic" ? [3] : undefined, registry, startedAt: Date.now() },
     baseDomain: config.baseDomain,

@@ -8,6 +8,7 @@ import { describeDatabaseError } from "@/lib/action-errors";
 import { routes } from "@/lib/routes";
 import { normalizeStampSettings } from "@/lib/jobs/user-code";
 import { BIG_JOB_SHEETS_MAX, isValidTimeZone } from "@/lib/jobs/big-job";
+import { MAX_UPLOAD_LIMIT_MB } from "@/lib/pdf/client-precheck";
 
 export interface SettingsActionState {
   error?: string;
@@ -189,6 +190,25 @@ export async function updateBigJobLimitsAction(_prev: SettingsActionState, formD
 
   revalidatePath(routes.adminSettings);
   return { success: "Saved. Bigger jobs than these now ask \"Print anyway?\" first." };
+}
+
+/** Updates organization_settings.max_upload_size_bytes: the largest file a member may upload (default 100 MB, migration
+ *  0064). Whole MB from 1 to MAX_UPLOAD_LIMIT_MB, so one school cannot fill the print server's disk. Org admins only. */
+export async function updateUploadLimitAction(_prev: SettingsActionState, formData: FormData): Promise<SettingsActionState> {
+  const session = await requireOrgRole(["org_admin"]);
+  const raw = String(formData.get("maxUploadMb") ?? "").trim();
+  const mb = /^[0-9]+$/.test(raw) ? Number(raw) : NaN;
+  if (!(mb >= 1 && mb <= MAX_UPLOAD_LIMIT_MB)) return { error: `Enter a whole number of MB from 1 to ${MAX_UPLOAD_LIMIT_MB}.` };
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("organization_settings")
+    .update({ max_upload_size_bytes: mb * 1024 * 1024 })
+    .eq("organization_id", session.membership.organization_id);
+  if (error) return { error: describeDatabaseError(error, "Couldn't save the file size limit.") };
+
+  revalidatePath(routes.adminSettings);
+  return { success: `Saved. Files up to ${mb} MB can now be uploaded.` };
 }
 
 /** Updates organization_settings.timezone (migration 0062): the organization's "end of the day" (held big print-dialog

@@ -51,7 +51,20 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   (migration 0061), copies up to 999, the 300-sheet block is gone. End-of-day: held big print-dialog jobs expire at the next
   local midnight (`organization_settings.timezone`, migration 0062, Admin > Settings); the 08:00 sweep marks them expired.
   Duplicate guard built 2026-12-17 (same person + same file + same settings within 2 min; no migration). Per-printer
-  limits built 2026-12-17 (printer Access page, managers + admins, lower limit asks first, migration 0063, applied to the live DB 2026-12-17). Next migration: 0064.
+  limits built 2026-12-17 (printer Access page, managers + admins, lower limit asks first, migration 0063, applied to the live DB 2026-12-17). Next migration: 0065.
+- **Files on the print server's disk (2026-12-17, owner: "full move", every future server keeps its own files):**
+  `apps/web/lib/files/` (store shaped like the Supabase bucket API, several drives via `PRINTIO_FILES_DIRS` ";"-separated,
+  default `C:\ProgramData\Printio\files`, 2 GB kept free `PRINTIO_FILES_RESERVE_MB`), signed links `/api/files/<token>`
+  (agent downloads through them, over the public site URL), resumable 8 MB chunk uploads `/api/uploads/<token>` with a
+  progress bar, old Supabase files moved by the daily 03:00 cleanup (300 per bucket, 60 s budget) then read from Supabase
+  only as a fallback. Folder locked to SYSTEM + Administrators by `tools/self-host/files-folder.ps1` (run on every update).
+  Default largest file 100 MB, editable 1-200 MB in Admin > Settings (migration 0064). "Delete the file" on a job page
+  already existed and now deletes from the disk. When the website leaves the PC (phase H) the store needs a remote backend
+  that talks to the school's server: the seam is `fileBucket()`.
+- **Watch (owner, 2026-12-17: security is top priority):** bigger files need stronger checks before they reach the PDF
+  tools and the printer (parser exploits, decompression bombs, huge page counts; sandboxed low-rights conversion is in
+  PLAN's threat model), and the server must not get bloated (retention + orphan + abandoned-upload sweeps run daily; add a
+  disk-usage line to Admin > Storage and an alert when free space runs low). Not built yet: keep an eye on both.
 - **Owner's order (2026-12-17):** finish this school's items first (duplicate guard, per-printer limits, uploads to the PC,
   design polish), then other organizations starting with per-server keys (TARGET-ARCHITECTURE phase D).
 - **#159 (2026-12-17):** one-sided jobs stamp page 1 again (a 102-page one-sided job, 204 with stamped backs, printed

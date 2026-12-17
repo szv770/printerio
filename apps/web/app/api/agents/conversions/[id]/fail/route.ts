@@ -2,6 +2,7 @@ import { z } from "zod";
 import { apiError } from "@/lib/api-errors";
 import { loadLeasedConversion, requireAgent } from "@/lib/convert/agent-conversions";
 import { PRINT_JOBS_BUCKET } from "@/lib/storage";
+import { fileBucket } from "@/lib/files/store";
 
 /** Codes only: the website words the message for the member (lib/convert/conversions.ts CONVERSION_MESSAGES). */
 const bodySchema = z.object({ code: z.enum(["not_installed", "timeout", "failed", "not_office", "too_large"]) }).strict();
@@ -29,6 +30,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     .eq("status", "claimed")
     .eq("claimed_by", agent.id);
   if (error) return apiError(500, "internal_error", "Failed to record the failure.");
-  await db.storage.from(PRINT_JOBS_BUCKET).remove([conversion.source_path]);
+  await fileBucket(PRINT_JOBS_BUCKET).remove([conversion.source_path]);
   return Response.json({ ok: true });
 }

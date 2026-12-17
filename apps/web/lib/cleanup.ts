@@ -2,19 +2,24 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { PRINT_JOBS_BUCKET } from "@/lib/storage";
+import { fileBucket, fileStore, type FileBucket } from "@/lib/files/store";
+import { sweepAbandonedParts, type PartSweepResult } from "@/lib/files/sweep-parts";
 import { logger } from "@/lib/logger";
 
 /**
  * Weekly housekeeping beyond the per-job retention pass (lib/retention.ts):
  *
- *  - orphaned Storage objects: `gateway-intake/<device>/<file>` uploads whose
- *    finalize never completed (docs/HANDOFF.md gap 2), and
- *    `org/<org>/jobs/<job>/*.pdf` files whose print_jobs row no longer exists;
+ *  - orphaned files on the print server's disk (lib/files/store.ts):
+ *    `gateway-intake/<device>/<file>` uploads whose finalize never completed
+ *    (docs/HANDOFF.md gap 2), and `org/<org>/jobs/<job>/*.pdf` files whose
+ *    print_jobs row no longer exists;
+ *  - abandoned partial uploads ("*.part", lib/files/sweep-parts.ts), so the
+ *    server's disk does not slowly fill up;
  *  - bounded tables: finished remote_commands older than 30 days.
  *
- * Storage is only ever touched through the Storage API (list/remove), never
- * raw SQL on storage.objects. Every pass is capped so one run cannot time
- * out, and re-runnable: whatever it did not reach, the next run finds.
+ * Files are only ever touched through the file store's list/remove. Every
+ * pass is capped so one run cannot time out, and re-runnable: whatever it did
+ * not reach, the next run finds.
  */
 
 type Client = SupabaseClient<Database>;
@@ -31,23 +36,20 @@ export const DAILY_TEXT_RETENTION_DAYS = 60;
 /** Finished (done / failed) library fetch jobs are deleted after this many days. */
 export const SERVER_JOB_RETENTION_DAYS = 7;
 
-const PAGE = 100;
-
 interface StorageEntry {
   name: string;
   id: string | null;
   created_at?: string | null;
 }
 
-async function listAll(supabase: Client, path: string, maxEntries: number): Promise<StorageEntry[]> {
-  const out: StorageEntry[] = [];
-  for (let offset = 0; out.length < maxEntries; offset += PAGE) {
-    const { data, error } = await supabase.storage.from(PRINT_JOBS_BUCKET).list(path, { limit: PAGE, offset });
-    if (error || !data || data.length === 0) break;
-    out.push(...(data as StorageEntry[]));
-    if (data.length < PAGE) break;
-  }
-  return out.slice(0, maxEntries);
+/** The two file-store calls the sweep needs. Injected in tests; the print server's disk store otherwise. */
+export type OrphanFiles = Pick<FileBucket, "list" | "remove">;
+
+/** One folder level, at most `maxEntries` entries. The disk store lists a folder in one call (it has no paging). */
+async function listAll(files: OrphanFiles, path: string, maxEntries: number): Promise<StorageEntry[]> {
+  const { data, error } = await files.list(path, { limit: maxEntries });
+  if (error || !data) return [];
+  return (data as StorageEntry[]).slice(0, maxEntries);
 }
 
 const isFolder = (e: StorageEntry) => e.id === null;
@@ -59,6 +61,10 @@ export interface OrphanSweepOptions {
   maxDeletes?: number;
   /** Max job folders inspected per run (default 1000). */
   maxJobFolders?: number;
+  /** The file store to sweep (default: the print server's print-jobs files). */
+  files?: OrphanFiles;
+  /** The abandoned "*.part" sweep (default: every disk root of the file store). */
+  sweepParts?: (now: Date) => Promise<PartSweepResult>;
 }
 
 export interface OrphanSweepResult {
@@ -66,6 +72,8 @@ export interface OrphanSweepResult {
   jobOrphansDeleted: number;
   /** Paths of job-file orphans removed (reported for the log; capped at 50). */
   orphanPaths: string[];
+  /** Abandoned partial uploads ("*.part") deleted. */
+  partsDeleted: number;
   /** True when a cap stopped the pass early; the next run continues. */
   truncated: boolean;
 }
@@ -74,12 +82,13 @@ export async function sweepOrphans(supabase: Client, options: OrphanSweepOptions
   const maxDeletes = options.maxDeletes ?? 500;
   const maxJobFolders = options.maxJobFolders ?? 1000;
   const cutoffMs = options.now.getTime() - ORPHAN_MIN_AGE_MS;
-  const result: OrphanSweepResult = { intakeDeleted: 0, jobOrphansDeleted: 0, orphanPaths: [], truncated: false };
+  const store = options.files ?? fileBucket(PRINT_JOBS_BUCKET);
+  const result: OrphanSweepResult = { intakeDeleted: 0, jobOrphansDeleted: 0, orphanPaths: [], partsDeleted: 0, truncated: false };
   let budget = maxDeletes;
 
   const removePaths = async (paths: string[]): Promise<boolean> => {
     if (paths.length === 0) return true;
-    const { error } = await supabase.storage.from(PRINT_JOBS_BUCKET).remove(paths);
+    const { error } = await store.remove(paths);
     if (error) {
       logger.error("orphan sweep: remove failed", { step: "orphans", count: paths.length, error: error.message });
       return false;
@@ -90,12 +99,12 @@ export async function sweepOrphans(supabase: Client, options: OrphanSweepOptions
   // 1. gateway-intake: a successful finalize deletes its intake object, and a
   //    created job stores its own copy under org/..., so no job ever points at
   //    an intake path - anything here older than 24h is a leftover.
-  for (const device of (await listAll(supabase, "gateway-intake", maxJobFolders)).filter(isFolder)) {
+  for (const device of (await listAll(store, "gateway-intake", maxJobFolders)).filter(isFolder)) {
     if (budget <= 0) {
       result.truncated = true;
       break;
     }
-    const files = await listAll(supabase, `gateway-intake/${device.name}`, 1000);
+    const files = await listAll(store, `gateway-intake/${device.name}`, 1000);
     const stale = files
       .filter((f) => !isFolder(f) && isOldEnough(f, cutoffMs))
       .map((f) => `gateway-intake/${device.name}/${f.name}`);
@@ -109,8 +118,8 @@ export async function sweepOrphans(supabase: Client, options: OrphanSweepOptions
 
   // 2. org/<org>/jobs/<job>/*.pdf whose job row is gone.
   let foldersSeen = 0;
-  outer: for (const org of (await listAll(supabase, "org", maxJobFolders)).filter(isFolder)) {
-    const jobFolders = (await listAll(supabase, `org/${org.name}/jobs`, maxJobFolders)).filter(isFolder);
+  outer: for (const org of (await listAll(store, "org", maxJobFolders)).filter(isFolder)) {
+    const jobFolders = (await listAll(store, `org/${org.name}/jobs`, maxJobFolders)).filter(isFolder);
     for (let i = 0; i < jobFolders.length; i += 100) {
       if (budget <= 0 || foldersSeen >= maxJobFolders) {
         result.truncated = true;
@@ -129,7 +138,7 @@ export async function sweepOrphans(supabase: Client, options: OrphanSweepOptions
       for (const jobFolder of chunk) {
         if (liveIds.has(jobFolder.name)) continue;
         const base = `org/${org.name}/jobs/${jobFolder.name}`;
-        const files = await listAll(supabase, base, 20);
+        const files = await listAll(store, base, 20);
         const stale = files.filter((f) => !isFolder(f) && isOldEnough(f, cutoffMs)).map((f) => `${base}/${f.name}`);
         const batch = stale.slice(0, budget);
         if (batch.length === 0) continue;
@@ -143,10 +152,21 @@ export async function sweepOrphans(supabase: Client, options: OrphanSweepOptions
     }
   }
 
+  // 3. Abandoned partial uploads. Never fails the sweep: a problem here is logged and the next run tries again.
+  try {
+    const sweepParts = options.sweepParts ?? ((now: Date) => sweepAbandonedParts(fileStore().roots, { now, maxDeletes }));
+    const parts = await sweepParts(options.now);
+    result.partsDeleted = parts.partsDeleted;
+    if (parts.truncated) result.truncated = true;
+  } catch (err) {
+    logger.error("orphan sweep: partial-upload sweep failed", { step: "orphans", error: err instanceof Error ? err.message : String(err) });
+  }
+
   logger.info("orphan sweep finished", {
     step: "orphans",
     intakeDeleted: result.intakeDeleted,
     jobOrphansDeleted: result.jobOrphansDeleted,
+    partsDeleted: result.partsDeleted,
     truncated: result.truncated,
     orphanPaths: result.orphanPaths,
   });

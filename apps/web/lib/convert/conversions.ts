@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { PRINT_JOBS_BUCKET } from "@/lib/storage";
+import { fileBucket } from "@/lib/files/store";
 import type { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { OFFICE_EXTENSIONS, OFFICE_NOT_INSTALLED_MESSAGE, type OfficeExtension } from "./file-kind";
 
@@ -9,7 +10,7 @@ import { OFFICE_EXTENSIONS, OFFICE_NOT_INSTALLED_MESSAGE, type OfficeExtension }
  * as SYSTEM on the print server, so it never opens an Office file: it only stores the bytes, keeps the row, and hands bytes to
  * and from the agent. The agent converts as the limited printio-svc account with LibreOffice blocked from the network.
  *
- * Flow: the browser uploads the file straight to Storage (gateway-intake/<user>/<uuid>.<ext>; the daily cleanup removes
+ * Flow: the browser uploads the file to the print server's disk in chunks (gateway-intake/<user>/<uuid>.<ext>; the daily cleanup removes
  * leftovers there after a day), startConversion adds a queued row, the agent claims and converts, the PDF is stored at
  * gateway-intake/<user>/<conversion id>.pdf, and the browser, asking every couple of seconds, gets a short-lived link to it.
  */
@@ -78,7 +79,7 @@ export async function viewConversion(db: Db, userId: string, id: string, now = D
     .maybeSingle();
   if (!row || row.requested_by !== userId) return null;
   if (row.status === "done" && row.result_path) {
-    const { data } = await db.storage.from(PRINT_JOBS_BUCKET).createSignedUrl(row.result_path, 120);
+    const { data } = await fileBucket(PRINT_JOBS_BUCKET).createSignedUrl(row.result_path, 120);
     if (!data?.signedUrl) return { status: "failed", message: CONVERSION_MESSAGES.failed! };
     return { status: "done", url: data.signedUrl, path: row.result_path };
   }
@@ -94,7 +95,7 @@ export async function viewConversion(db: Db, userId: string, id: string, now = D
       .eq("status", row.status)
       .select("id")
       .maybeSingle();
-    if (given) await db.storage.from(PRINT_JOBS_BUCKET).remove([row.source_path]);
+    if (given) await fileBucket(PRINT_JOBS_BUCKET).remove([row.source_path]);
     return { status: "failed", message: CONVERSION_MESSAGES.expired! };
   }
   return { status: "pending" };
@@ -122,5 +123,5 @@ export async function expireStaleConversions(db: Db, userId: string, now = Date.
       .select("source_path"),
   ];
   const paths = (await Promise.all(stale)).flatMap((r) => (r.data ?? []).map((row) => row.source_path));
-  if (paths.length) await db.storage.from(PRINT_JOBS_BUCKET).remove(paths);
+  if (paths.length) await fileBucket(PRINT_JOBS_BUCKET).remove(paths);
 }

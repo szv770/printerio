@@ -19,6 +19,7 @@ const base: SettingsValues = {
   autoRetry: false,
   bigJobBw: "1000",
   bigJobColor: "150",
+  maxUploadMb: "100",
   timezone: "America/New_York",
   stampEnabled: true,
   stampShow: "code",

@@ -13,7 +13,7 @@ OS sends: `docs/ipp-printing.md`. The throwaway server this was ported from: `to
 - Verified by automated tests (`pnpm --filter @printio/gateway test`): IPP codec, advertised printer attributes,
   every operation against a fake web API and fake storage, using request shapes recorded from Windows 11 and
   Android in the spike; error codes, size limit, malformed input, web-down behaviour.
-- **Not verified**: any real device, the real web API, real Supabase Storage, Cloudflare Tunnel with the wildcard
+- **Not verified**: any real device, the real web API, the print server disk store, Cloudflare Tunnel with the wildcard
   hostname, and the Windows Service install. Do not claim any of that works until it has been tried.
 
 ## Run it (any OS, for testing)
@@ -88,7 +88,7 @@ src/handlers.ts                operations, state mapping, events
 src/job-registry.ts            per-device in-memory job state (10 min Create-Job TTL)
 src/server.ts                  http server (Host -> token, any path, size limit, never crashes)
 src/web-client.ts              /api/gateway/* client (Bearer, timeouts, 60 s resolve cache)
-src/storage.ts                 Supabase Storage upload behind an interface
+src/storage.ts                 hands the PDF to the web app (PUT /api/gateway/intake) behind an interface
 src/config.ts, logger.ts, index.ts, windows-service.ts
 test/                          vitest (fake web API + fake storage over a real HTTP server)
 ```

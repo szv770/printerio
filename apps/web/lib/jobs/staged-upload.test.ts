@@ -1,25 +1,27 @@
-import { describe, expect, it, vi } from "vitest";
-import { stagedPathFor, isOwnStagedPath, loadStagedPdf, createUploadSlot, DIRECT_UPLOAD_THRESHOLD_BYTES } from "./staged-upload";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const UID = "11111111-1111-4111-8111-111111111111";
 
-function fakeDb(opts: { listSize?: number | null; download?: Uint8Array | null; signError?: boolean }) {
-  const remove = vi.fn(async (_paths: string[]) => ({ error: null }));
-  const bucket = {
-    list: vi.fn(async () => ({ data: opts.listSize == null ? [] : [{ name: "f.pdf", metadata: { size: opts.listSize } }], error: null })),
-    download: vi.fn(async (_p: string) => (opts.download ? { data: new Blob([opts.download as BlobPart]), error: null } : { data: null, error: { message: "nope" } })),
-    remove,
-    createSignedUploadUrl: vi.fn(async (p: string) => (opts.signError ? { data: null, error: { message: "x" } } : { data: { path: p, token: "tok", signedUrl: "https://x/u" }, error: null })),
-  };
-  return { db: { storage: { from: () => bucket } } as never, bucket };
+/** The print server's file bucket, faked: size() is what is on disk (null = not there), download() its bytes. */
+const bucket = {
+  size: vi.fn(async (_k: string): Promise<number | null> => null),
+  download: vi.fn(async (_k: string): Promise<{ data: Blob | null; error: { message: string } | null }> => ({ data: null, error: { message: "Object not found" } })),
+  remove: vi.fn(async (_k: string[]) => ({ data: [], error: null })),
+  createSignedUploadToken: vi.fn((k: string, _size: number) => ({ data: { path: k, token: "tok" }, error: null }) as { data: { path: string; token: string } | null; error: { message: string } | null }),
+};
+vi.mock("@/lib/files/store", () => ({ fileBucket: () => bucket }));
+
+const { stagedPathFor, isOwnStagedPath, loadStagedPdf, createUploadSlot, DIRECT_UPLOAD_THRESHOLD_BYTES } = await import("./staged-upload");
+
+function stored(bytes: Uint8Array | null, size: number | null = bytes ? bytes.byteLength : null) {
+  bucket.size.mockResolvedValue(size);
+  bucket.download.mockResolvedValue(bytes ? { data: new Blob([bytes as BlobPart]), error: null } : { data: null, error: { message: "Object not found" } });
 }
 
-/** The listing returns the file under its own name, so mirror the uuid file name the loader asks for. */
-function withName(path: string, size: number | null) {
-  const name = path.slice(path.lastIndexOf("/") + 1);
-  return (bucket: { list: ReturnType<typeof vi.fn> }) =>
-    bucket.list.mockImplementation(async () => ({ data: size == null ? [] : [{ name, metadata: { size } }], error: null }));
-}
+beforeEach(() => {
+  vi.clearAllMocks();
+  stored(null);
+});
 
 describe("staged paths", () => {
   it("builds a unique pdf path under gateway-intake/<userId>/ and recognises only the caller's own", () => {
@@ -39,47 +41,49 @@ describe("staged paths", () => {
 });
 
 describe("createUploadSlot", () => {
-  it("returns the path and token of a signed upload url", async () => {
-    const { db } = fakeDb({});
-    const r = await createUploadSlot(db, UID);
+  it("returns an own staged path and a token for exactly the claimed size", async () => {
+    const r = await createUploadSlot(UID, 5_000_000);
     expect(r).toMatchObject({ ok: true, token: "tok" });
     if (r.ok) expect(isOwnStagedPath(UID, r.path)).toBe(true);
+    expect(bucket.createSignedUploadToken).toHaveBeenCalledWith(expect.any(String), 5_000_000);
   });
-  it("fails plainly when storage refuses", async () => {
-    const { db } = fakeDb({ signError: true });
-    expect(await createUploadSlot(db, UID)).toMatchObject({ ok: false });
+  it("refuses an empty or nonsense size before making a slot", async () => {
+    for (const n of [0, -1, 1.5, Number.NaN]) expect(await createUploadSlot(UID, n)).toEqual({ ok: false, error: "This file is empty." });
+    expect(bucket.createSignedUploadToken).not.toHaveBeenCalled();
+  });
+  it("fails plainly when the slot cannot be made", async () => {
+    bucket.createSignedUploadToken.mockReturnValueOnce({ data: null, error: { message: "Invalid file name." } });
+    expect(await createUploadSlot(UID, 10)).toMatchObject({ ok: false, error: expect.stringMatching(/could not prepare the upload/i) });
   });
 });
 
 describe("loadStagedPdf", () => {
   const path = stagedPathFor(UID);
-  it("rejects a path that is not the caller's, without touching storage", async () => {
-    const { db, bucket } = fakeDb({ download: new Uint8Array([1]) });
-    expect(await loadStagedPdf(db, UID, "gateway-intake/someone-else/x.pdf", 100)).toMatchObject({ ok: false });
+  it("rejects a path that is not the caller's, without touching the disk", async () => {
+    stored(new Uint8Array([1]));
+    expect(await loadStagedPdf(UID, "gateway-intake/someone-else/x.pdf", 100)).toMatchObject({ ok: false });
+    expect(await loadStagedPdf(UID, `gateway-intake/${UID}/../x.pdf`, 100)).toMatchObject({ ok: false });
+    expect(bucket.size).not.toHaveBeenCalled();
     expect(bucket.download).not.toHaveBeenCalled();
   });
-  it("returns the bytes of a staged object within the limit", async () => {
-    const { db, bucket } = fakeDb({ download: new Uint8Array([1, 2, 3]) });
-    withName(path, 3)(bucket);
-    const r = await loadStagedPdf(db, UID, path, 100);
+  it("returns the bytes of a staged file within the limit", async () => {
+    stored(new Uint8Array([1, 2, 3]));
+    const r = await loadStagedPdf(UID, path, 100);
     expect(r.ok && Array.from(r.bytes)).toEqual([1, 2, 3]);
   });
-  it("refuses an object over the limit by its stored size, without downloading, and removes it", async () => {
-    const { db, bucket } = fakeDb({ download: new Uint8Array([1]) });
-    withName(path, 500)(bucket);
-    const r = await loadStagedPdf(db, UID, path, 100);
+  it("refuses a file over the limit by its size on disk, without reading it, and removes it", async () => {
+    stored(new Uint8Array([1]), 500);
+    const r = await loadStagedPdf(UID, path, 100);
     expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/larger than/i) });
     expect(bucket.download).not.toHaveBeenCalled();
     expect(bucket.remove).toHaveBeenCalledWith([path]);
   });
-  it("still checks the real size after download when the listing has no size", async () => {
-    const { db, bucket } = fakeDb({ download: new Uint8Array(200) });
-    withName(path, null)(bucket);
-    expect(await loadStagedPdf(db, UID, path, 100)).toMatchObject({ ok: false, error: expect.stringMatching(/larger than/i) });
+  it("still checks the real size after reading when the size is unknown (an old file in Supabase)", async () => {
+    stored(new Uint8Array(200), null);
+    expect(await loadStagedPdf(UID, path, 100)).toMatchObject({ ok: false, error: expect.stringMatching(/larger than/i) });
     expect(bucket.remove).toHaveBeenCalledWith([path]);
   });
-  it("says the upload did not finish when the object is missing", async () => {
-    const { db } = fakeDb({ download: null });
-    expect(await loadStagedPdf(db, UID, path, 100)).toMatchObject({ ok: false, error: expect.stringMatching(/didn't finish uploading/i) });
+  it("says the upload did not finish when the file is missing", async () => {
+    expect(await loadStagedPdf(UID, path, 100)).toMatchObject({ ok: false, error: expect.stringMatching(/didn't finish uploading/i) });
   });
 });

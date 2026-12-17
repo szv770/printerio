@@ -1,12 +1,20 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fakeSupabase, failure, ok } from "@/test/fake-supabase";
 import { DAVID_LIBRE_BOLD_BASE64 } from "./fonts/david-libre-bold";
 import { EZRA_SIL_REGULAR_BASE64 } from "./fonts/ezra-sil-regular";
 import { DAVID_LIBRE_REGULAR_BASE64 } from "./fonts/david-libre-regular";
 import { MAX_FONT_BYTES, fontDisplayName, hebrewCoverage, inspectFont, judgeCoverage, latinCoverage, loadOrgFontBytes, sanitizeFontName } from "./custom-font";
+
+// Files now live in the print server's file store (lib/files/store.ts); here its calls are routed onto a recording fake.
+const fileStoreTarget = vi.hoisted(() => ({ client: null as unknown as { storage: { from(bucket: string): unknown } } }));
+vi.mock("@/lib/files/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/files/store")>()),
+  fileBucket: (bucket: string) => fileStoreTarget.client.storage.from(bucket),
+}));
+
 
 const bytesOf = (b64: string) => new Uint8Array(Buffer.from(b64, "base64"));
 const ezra = bytesOf(EZRA_SIL_REGULAR_BASE64);
@@ -174,6 +182,7 @@ describe("loadOrgFontBytes", () => {
       if (call.op === "download") return ok(new Blob([ezra]));
       return ok();
     });
+    fileStoreTarget.client = fake.client as never;
     const out = await loadOrgFontBytes(fake.client as never, "org1", "f1");
     expect(out?.name).toBe("Ezra SIL");
     expect(out?.bytes.length).toBe(ezra.length);
@@ -186,7 +195,11 @@ describe("loadOrgFontBytes", () => {
   });
 
   it("says what the font covers (a row from before the flags existed is a Hebrew font)", async () => {
-    const dl = (r: Record<string, unknown>) => fakeSupabase((call) => (call.op === "download" ? ok(new Blob([ezra])) : ok(r)));
+    const dl = (r: Record<string, unknown>) => {
+      const f = fakeSupabase((call) => (call.op === "download" ? ok(new Blob([ezra])) : ok(r)));
+      fileStoreTarget.client = f.client as never;
+      return f;
+    };
     expect(await loadOrgFontBytes(dl({ ...row, has_hebrew: false, has_latin: true }).client as never, "org1", "f1")).toMatchObject({ hasHebrew: false, hasLatin: true });
     expect(await loadOrgFontBytes(dl({ ...row, has_hebrew: true, has_latin: true }).client as never, "org1", "f1")).toMatchObject({ hasHebrew: true, hasLatin: true });
     expect(await loadOrgFontBytes(dl(row).client as never, "org1", "f1")).toMatchObject({ hasHebrew: true, hasLatin: false });
@@ -196,6 +209,7 @@ describe("loadOrgFontBytes", () => {
     const none = fakeSupabase(() => ok(null));
     expect(await loadOrgFontBytes(none.client as never, "org1", "f1")).toBeNull();
     const other = fakeSupabase(() => ok({ ...row, organization_id: "org2" }));
+    fileStoreTarget.client = other.client as never;
     expect(await loadOrgFontBytes(other.client as never, "org1", "f1")).toBeNull();
     expect(other.calls.some((c) => c.op === "download")).toBe(false);
     const noPath = fakeSupabase(() => ok({ ...row, storage_path: null }));
@@ -204,6 +218,7 @@ describe("loadOrgFontBytes", () => {
 
   it("returns null when the download fails", async () => {
     const fake = fakeSupabase((call) => (call.op === "download" ? failure("gone") : ok(row)));
+    fileStoreTarget.client = fake.client as never;
     expect(await loadOrgFontBytes(fake.client as never, "org1", "f1")).toBeNull();
   });
 });

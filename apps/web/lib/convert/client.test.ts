@@ -8,7 +8,7 @@ function deps(statuses: Awaited<ReturnType<OfficeDeps["status"]>>[], over: Parti
   let i = 0;
   return {
     getSlot: vi.fn(async () => ({ ok: true as const, path: "gateway-intake/u/x.docx", token: "t" })),
-    upload: vi.fn(async () => ({ error: null })),
+    upload: vi.fn(async () => ({ ok: true as const })),
     start: vi.fn(async () => ({ ok: true as const, id: "c1" })),
     status: vi.fn(async () => statuses[Math.min(i++, statuses.length - 1)]!),
     wait: async () => {},

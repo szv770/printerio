@@ -58,8 +58,12 @@ function fake(tree: Record<string, Entry[]>, liveJobIds: string[] = [], staleCom
       return chain;
     },
   };
-  return { client: client as never, removed, deletedCommandIds };
+  return { client: client as never, removed, deletedCommandIds, files: client.storage.from() as never };
 }
+
+const noParts = async () => ({ partsDeleted: 0, bytesFreed: 0, truncated: false });
+/** The sweep over the fake's file listing (the disk store is exercised for real further down). */
+const sweep = (f: ReturnType<typeof fake>, extra: { maxDeletes?: number } = {}) => sweepOrphans(f.client, { now: NOW, files: f.files, sweepParts: noParts, ...extra });
 
 describe("sweepOrphans - gateway intake", () => {
   const tree = {
@@ -69,14 +73,14 @@ describe("sweepOrphans - gateway intake", () => {
 
   it("deletes intake objects older than 24h and leaves young ones alone", async () => {
     const f = fake(tree);
-    const r = await sweepOrphans(f.client, { now: NOW });
+    const r = await sweep(f);
     expect(f.removed).toEqual(["gateway-intake/dev1/old.pdf"]);
     expect(r.intakeDeleted).toBe(1);
   });
 
   it("is idempotent when nothing is left to delete", async () => {
     const f = fake({ "gateway-intake": [folder("dev1")], "gateway-intake/dev1": [file("young.pdf", young)] });
-    const r = await sweepOrphans(f.client, { now: NOW });
+    const r = await sweep(f);
     expect(f.removed).toEqual([]);
     expect(r.intakeDeleted).toBe(0);
   });
@@ -84,7 +88,7 @@ describe("sweepOrphans - gateway intake", () => {
   it("respects the per-run delete cap", async () => {
     const many = Array.from({ length: 10 }, (_, i) => file(`o${i}.pdf`, old));
     const f = fake({ "gateway-intake": [folder("dev1")], "gateway-intake/dev1": many });
-    const r = await sweepOrphans(f.client, { now: NOW, maxDeletes: 3 });
+    const r = await sweep(f, { maxDeletes: 3 });
     expect(f.removed).toHaveLength(3);
     expect(r.truncated).toBe(true);
   });
@@ -103,7 +107,7 @@ describe("sweepOrphans - job files without a job row", () => {
 
   it("removes files of a job whose row is gone, keeps live jobs and young files", async () => {
     const f = fake(tree, ["live"]);
-    const r = await sweepOrphans(f.client, { now: NOW });
+    const r = await sweep(f);
     expect(f.removed.sort()).toEqual([`org/${ORG}/jobs/gone/derived.pdf`, `org/${ORG}/jobs/gone/original.pdf`]);
     expect(r.jobOrphansDeleted).toBe(2);
     expect(r.orphanPaths).toContain(`org/${ORG}/jobs/gone/original.pdf`);
@@ -111,7 +115,7 @@ describe("sweepOrphans - job files without a job row", () => {
 
   it("never deletes a young file even if its row does not exist yet (upload happens before insert)", async () => {
     const f = fake(tree, []);
-    await sweepOrphans(f.client, { now: NOW });
+    await sweep(f);
     expect(f.removed.some((p) => p.includes("/fresh/"))).toBe(false);
   });
 });
@@ -220,5 +224,50 @@ describe("pruneLibraryData (the library's shared cache, daily text and finished 
     const mem = seed();
     const r = await pruneHousekeeping(mem.client as never, { now: NOW });
     expect(r).toMatchObject({ remoteCommandsDeleted: 0, libraryPagesDeleted: 1, libraryDailyTextsDeleted: 2, serverJobsDeleted: 2 });
+  });
+});
+
+describe("sweepOrphans over the print server's real disk store", () => {
+  it("lists folders and files from disk, deletes old orphans, keeps live and young files, and reports the .part sweep", async () => {
+    const { mkdtemp, mkdir, writeFile, utimes, rm } = await import("node:fs/promises");
+    const { existsSync } = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const { createFileStore } = await import("@/lib/files/store");
+    const { sweepAbandonedParts } = await import("@/lib/files/sweep-parts");
+    const root = await mkdtemp(path.join(os.tmpdir(), "printio-sweep-"));
+    try {
+      const at = (key: string) => path.join(root, "print-jobs", ...key.split("/"));
+      const put = async (key: string, when: Date) => {
+        await mkdir(path.dirname(at(key)), { recursive: true });
+        await writeFile(at(key), "x");
+        await utimes(at(key), when, when);
+      };
+      const oldDate = new Date(NOW.getTime() - ORPHAN_MIN_AGE_MS - 60_000);
+      // birthtime cannot be set; the store reports it as created_at, so "old" files are only old when the clock says so.
+      await put("gateway-intake/dev1/old.pdf", oldDate);
+      await put("org/o1/jobs/gone/original.pdf", oldDate);
+      await put("org/o1/jobs/live/original.pdf", oldDate);
+      await put("org/o1/jobs/gone/original.pdf.abc.part", oldDate);
+      const store = createFileStore({ roots: [root], reserveBytes: 0, freeBytes: async () => Number.POSITIVE_INFINITY, legacy: () => null, publicOrigin: "" });
+      const f = fake({}, ["live"]);
+      // "now" is a day past the real clock, so files written a moment ago count as older than 24h.
+      const later = new Date(Date.now() + ORPHAN_MIN_AGE_MS + 60_000);
+      const r = await sweepOrphans(f.client, { now: later, files: store.bucket("print-jobs"), sweepParts: (now) => sweepAbandonedParts([root], { now }) });
+      expect(r.intakeDeleted).toBe(1);
+      expect(r.jobOrphansDeleted).toBe(1);
+      expect(r.partsDeleted).toBe(1);
+      expect(existsSync(at("gateway-intake/dev1/old.pdf"))).toBe(false);
+      expect(existsSync(at("org/o1/jobs/gone/original.pdf"))).toBe(false);
+      expect(existsSync(at("org/o1/jobs/live/original.pdf"))).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("a failing .part sweep never fails the orphan sweep", async () => {
+    const f = fake({});
+    const r = await sweepOrphans(f.client, { now: NOW, files: f.files, sweepParts: async () => { throw new Error("disk gone"); } });
+    expect(r.partsDeleted).toBe(0);
   });
 });

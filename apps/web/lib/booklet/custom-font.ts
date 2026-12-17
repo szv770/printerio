@@ -2,17 +2,18 @@ import fontkit from "@pdf-lib/fontkit";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { ENGLISH_FONT_CHOICES, loadBundledEnglishFont } from "@/lib/booklet/fonts/english";
+import { fileBucket } from "@/lib/files/store";
 
 /**
- * Checks a font an org admin uploads (a Hebrew font such as SBL Hebrew, or an English one) before Printio stores it, and loads it back from the private
- * `org-fonts` bucket when a booklet is drawn. Pure bytes in, plain-language answer out: nothing here touches the network except
+ * Checks a font an org admin uploads (a Hebrew font such as SBL Hebrew, or an English one) before Printio stores it, and loads it back from the
+ * print server's `org-fonts` files (lib/files/store.ts) when a booklet is drawn. Pure bytes in, plain-language answer out: nothing here touches the network except
  * loadOrgFontBytes, which is handed a service-role client.
  */
 
 export const MAX_FONT_BYTES = 8 * 1024 * 1024;
 /** The most fonts one organization can keep. */
 export const MAX_FONTS_PER_ORG = 12;
-export const FONT_BUCKET = "org-fonts";
+export const FONT_BUCKET = "org-fonts" as const;
 
 export type InspectFontResult =
   | { ok: true; name: string; hasHebrew: boolean; hasLatin: boolean; hasVowels: boolean; hasCantillation: boolean }
@@ -197,7 +198,7 @@ export async function loadOrgFontBytes(
     .maybeSingle();
   if (!row || row.organization_id !== organizationId || !row.storage_path) return null;
 
-  const { data: blob, error } = await db.storage.from(FONT_BUCKET).download(row.storage_path);
+  const { data: blob, error } = await fileBucket(FONT_BUCKET).download(row.storage_path);
   if (error || !blob) return null;
   return {
     name: row.name,

@@ -64,3 +64,4 @@ tools/raw-print/hebrew-out/
 
 # Generated staple-proving test PDFs (tools/raw-print/make-staple-tests.mjs)
 tools/raw-print/staple-out/
+.printio-files/

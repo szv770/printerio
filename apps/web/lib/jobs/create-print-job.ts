@@ -20,6 +20,7 @@ import { evaluateJobPolicy } from "@/lib/policy/build-facts";
 import { approverSkipsApproval, didBypassChangeOutcome, isAdminExemptFromRestrictions } from "@/lib/policy/admin-bypass";
 import { adjustMonthlyUsage, usageAmountsForJob, type UsageAmounts } from "@/lib/quota";
 import { jobFilePath, PRINT_JOBS_BUCKET } from "@/lib/storage";
+import { DISK_FULL_MESSAGE, fileBucket } from "@/lib/files/store";
 import { logger } from "@/lib/logger";
 import { printerAccess, PRINTER_NOT_ALLOWED_MESSAGE } from "@/lib/printers/access";
 
@@ -663,7 +664,7 @@ export async function createPrintJob(
    */
   async function rollback(uploadedPaths: string[]) {
     try {
-      if (uploadedPaths.length > 0) await writer.storage.from(PRINT_JOBS_BUCKET).remove(uploadedPaths);
+      if (uploadedPaths.length > 0) await fileBucket(PRINT_JOBS_BUCKET).remove(uploadedPaths);
       if (reservesQuota) {
         await adjustMonthlyUsage(
           writer,
@@ -687,10 +688,10 @@ export async function createPrintJob(
   // concurrently rather than one after the other - on a booklet job that
   // halves the storage wait the user sits through after submitting.
   const [originalUpload, derivedUpload] = await Promise.all([
-    writer.storage.from(PRINT_JOBS_BUCKET).upload(originalPath, originalBytes, { contentType: "application/pdf" }),
+    fileBucket(PRINT_JOBS_BUCKET).upload(originalPath, originalBytes, { contentType: "application/pdf" }),
     derivedBytes && derivedPath
-      ? writer.storage.from(PRINT_JOBS_BUCKET).upload(derivedPath, derivedBytes, { contentType: "application/pdf" })
-      : Promise.resolve({ error: null }),
+      ? fileBucket(PRINT_JOBS_BUCKET).upload(derivedPath, derivedBytes, { contentType: "application/pdf" })
+      : Promise.resolve({ error: null as { message: string; code?: string } | null }),
   ]);
   // A failed derived upload used to be swallowed entirely: the row was still
   // written pointing at a derived_file_path that did not exist, so the job
@@ -706,7 +707,9 @@ export async function createPrintJob(
       error: (originalUpload.error ?? derivedUpload.error)?.message,
     });
     await rollback(uploaded);
-    return fail("Could not upload your document. Check your connection and submit again.", "storage_failed");
+    // The print server's own disk is full: say so plainly (owner: a clear message, no fallback store).
+    if (originalUpload.error?.code === "disk_full" || derivedUpload.error?.code === "disk_full") return fail(DISK_FULL_MESSAGE, "storage_failed");
+    return fail("Could not save your document on the print server. Submit again; if it keeps failing, tell your Printio admin.", "storage_failed");
   }
 
   const now = new Date();
