@@ -51,7 +51,7 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   (migration 0061), copies up to 999, the 300-sheet block is gone. End-of-day: held big print-dialog jobs expire at the next
   local midnight (`organization_settings.timezone`, migration 0062, Admin > Settings); the 08:00 sweep marks them expired.
   Duplicate guard built 2026-12-17 (same person + same file + same settings within 2 min; no migration). Per-printer
-  limits built 2026-12-17 (printer Access page, managers + admins, lower limit asks first, migration 0063). Next migration: 0064.
+  limits built 2026-12-17 (printer Access page, managers + admins, lower limit asks first, migration 0063, applied to the live DB 2026-12-17). Next migration: 0064.
 - **Owner's order (2026-12-17):** finish this school's items first (duplicate guard, per-printer limits, uploads to the PC,
   design polish), then other organizations starting with per-server keys (TARGET-ARCHITECTURE phase D).
 - **#159 (2026-12-17):** one-sided jobs stamp page 1 again (a 102-page one-sided job, 204 with stamped backs, printed
