@@ -416,3 +416,38 @@ export function jobProgressPosition(progress: JobProgress): { step: number; tota
 /** Exported for the tests that pin these maps to the real state machine and event-type list. */
 export const JOB_PROGRESS_EVENT_STAGES = EVENT_STAGE;
 export const JOB_PROGRESS_STATUS_STAGES = STATUS_STAGE;
+
+/** The four steps a person sees (design plan: "Received -> Waiting for the printer -> Sent to the printer -> Printed").
+ *  The seven-stage model above stays the truth and still drives "Step by step"; this only groups it. */
+export const PLAIN_STEPS = [
+  { id: "received", label: "Received", stages: ["submitted", "policy", "approval"] },
+  { id: "waiting", label: "Waiting for the printer", stages: ["queued"] },
+  { id: "sent", label: "Sent to the printer", stages: ["sent", "printing"] },
+  { id: "printed", label: "Printed", stages: ["done"] },
+] as const satisfies readonly { id: string; label: string; stages: readonly JobStageId[] }[];
+
+export type PlainStepId = (typeof PLAIN_STEPS)[number]["id"];
+export type PlainStepState = "done" | "current" | "failed" | "upcoming" | "unreachable";
+
+export interface PlainStep {
+  id: PlainStepId;
+  label: string;
+  state: PlainStepState;
+}
+
+/** Groups the stages: a step is failed if any of its stages failed, current if one is current, done once every
+ *  stage in it is done or skipped, unreachable when the job stopped before it, otherwise still ahead. */
+export function plainSteps(progress: JobProgress): PlainStep[] {
+  const byId = new Map(progress.stages.map((s) => [s.id, s.state]));
+  return PLAIN_STEPS.map((step) => {
+    const states = step.stages.map((id) => byId.get(id) ?? "upcoming");
+    let state: PlainStepState;
+    if (states.includes("failed")) state = "failed";
+    else if (states.includes("current")) state = progress.halted ? "failed" : "current";
+    else if (states.every((s) => s === "done" || s === "skipped")) state = "done";
+    else if (states.includes("unreachable")) state = "unreachable";
+    else if (states.some((s) => s === "done")) state = progress.halted ? "failed" : "current";
+    else state = "upcoming";
+    return { id: step.id, label: step.label, state };
+  });
+}

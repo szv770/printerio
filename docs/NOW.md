@@ -83,6 +83,11 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
 - **Build order (owner-confirmed, PLAN rounds 4-9):** (1) speed fix (above);
   (2) batch 2 above; (3) printer status on home (built, above); (4) duplicate guard + big-job check; (5) uploads to the PC (resumable, clear errors);
   (6) design polish with mockups (PLAN "Design direction" + "Front-end answers").
+- **Design polish (in progress, 2026-12-18):** mockups made (Home with status pill + big Print + last 3 jobs + presets; Print page
+  with copies/sides/booklet + "More options"; Job page 4 steps; Admin home "Needs attention"; one Print button on desktop) and sent
+  to the owner. Built so far: Job page 4 plain steps (`PlainJobSteps`, `plainSteps()` in lib/job-progress.ts; the 7-stage
+  stepper stays under "Step by step"). Not built: "N ahead" in the queue (needs a server count that respects RLS), Home,
+  Print page, Admin "Needs attention", theme/larger text. Each lands as its own small PR merged to the default branch.
 - **Migration 0055 (library cache) is NOT applied** in Supabase. Check what uses it before applying. 0054 and 0058 ARE applied.
 - All owner answers (11 grilling rounds, design, security): `docs/PLAN-2026-12-08.md`.
 
