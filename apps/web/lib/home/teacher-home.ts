@@ -30,28 +30,6 @@ export function quotaCard(input: { limit: number | null; used: number; basis: Qu
   return { label: QUOTA_LABEL[input.basis], remaining, percentLeft };
 }
 
-export interface StatusCard {
-  id: "quota" | "printing" | "waiting";
-  label: string;
-  value: string;
-  note?: string;
-  percentLeft?: number;
-}
-
-export function statusCards(input: { quota: QuotaCardData | null; printing: number; waiting: number }): StatusCard[] {
-  const { quota, printing, waiting } = input;
-  if (quota) {
-    return [
-      { id: "quota", label: quota.label, value: quota.remaining.toLocaleString("en-US"), percentLeft: quota.percentLeft },
-      { id: "printing", label: "Printing now", value: String(printing), note: waiting > 0 ? `${waiting} waiting for approval` : undefined },
-    ];
-  }
-  return [
-    { id: "printing", label: "Printing now", value: String(printing) },
-    { id: "waiting", label: "Waiting for approval", value: String(waiting) },
-  ];
-}
-
 export function jobMetaLine(job: { pages: number; copies: number; createdAt: string }, now: Date): string {
   return [jobSizeText(job.pages, job.copies), timeAgo(job.createdAt, now)].filter(Boolean).join(" · ");
 }

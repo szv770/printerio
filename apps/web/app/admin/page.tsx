@@ -202,7 +202,7 @@ export default async function AdminOverviewPage() {
       </div>
       <RightNow rows={rightNow} />
       <div className="mb-6">
-        <BigPrintCard hint="Upload a PDF and choose a printer and options." />
+        <BigPrintCard />
       </div>
       <section aria-labelledby="recent">
         <div className="mb-3 flex items-center justify-between">

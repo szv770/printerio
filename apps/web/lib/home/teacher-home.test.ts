@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstName, jobMetaLine, quotaCard, statusCards, teacherEmptyText } from "./teacher-home";
+import { firstName, jobMetaLine, quotaCard, teacherEmptyText } from "./teacher-home";
 
 const NOW = new Date("2026-03-10T12:00:00Z");
 
@@ -16,21 +16,6 @@ describe("quotaCard", () => {
   it("sheets basis, clamps at zero", () =>
     expect(quotaCard({ limit: 100, used: 130, basis: "physical_sheets" })).toEqual({ label: "Sheets left this month", remaining: 0, percentLeft: 0 }));
   it("zero limit does not divide by zero", () => expect(quotaCard({ limit: 0, used: 0, basis: "pdf_pages" })?.percentLeft).toBe(0));
-});
-
-describe("statusCards", () => {
-  it("with quota: pages left first, then printing now with waiting note", () => {
-    const cards = statusCards({ quota: { label: "Pages left this month", remaining: 412, percentLeft: 80 }, printing: 1, waiting: 2 });
-    expect(cards[0]).toMatchObject({ id: "quota", value: "412" });
-    expect(cards[1]).toMatchObject({ id: "printing", value: "1", note: "2 waiting for approval" });
-  });
-  it("without quota: printing now and waiting for approval", () => {
-    const cards = statusCards({ quota: null, printing: 0, waiting: 3 });
-    expect(cards.map((c) => [c.id, c.value])).toEqual([
-      ["printing", "0"],
-      ["waiting", "3"],
-    ]);
-  });
 });
 
 describe("jobMetaLine", () => {
