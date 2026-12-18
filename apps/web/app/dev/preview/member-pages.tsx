@@ -110,6 +110,7 @@ const EVENTS: Record<string, string[]> = {
   completed: ["created", "approved", "claimed", "downloaded", "printing", "completed"],
   failed: ["created", "approved", "claimed", "failed"],
   pending_approval: ["created"],
+  approved: ["created", "approved"],
 };
 
 export function JobPreview({ shell, variant = "printing" }: { shell?: string; variant?: string }) {
@@ -120,7 +121,9 @@ export function JobPreview({ shell, variant = "printing" }: { shell?: string; va
         ? sampleJob({ status: "failed", error_message: "The printer is offline. Check that it is switched on and has paper.", updated_at: ago(3) })
         : variant === "approval"
           ? sampleJob({ status: "pending_approval", policy_action: "require_approval", policy_reasons: ["More than 100 copies needs approval"], updated_at: ago(30) })
-          : sampleJob({});
+          : variant === "waiting"
+            ? sampleJob({ status: "approved", updated_at: ago(1) })
+            : sampleJob({});
   const types = EVENTS[job.status] ?? EVENTS.printing!;
   const canRetry = job.status === "failed";
   const canCancel = ["pending_approval", "failed"].includes(job.status);
@@ -142,7 +145,7 @@ export function JobPreview({ shell, variant = "printing" }: { shell?: string; va
           <h1 className="break-words text-xl font-semibold leading-7 sm:text-2xl sm:leading-8">{job.original_file_name}</h1>
           <p className="mt-0.5 text-sm text-[var(--color-muted)]">{job.job_number} · Sent 6 minutes ago</p>
         </div>
-        <JobStatusLive job={job} eventTypes={types} rejectionReason={null} actions={actions} />
+        <JobStatusLive job={job} eventTypes={types} rejectionReason={null} actions={actions} jobsAhead={job.status === "approved" ? 2 : null} />
         <div className="mt-4 flex flex-col gap-3">
           <Collapsible
             id="job-details"

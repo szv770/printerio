@@ -19,6 +19,8 @@ import { jobActionPlan } from "@/lib/jobs/action-plan";
 import { LocalTime } from "../LocalTime";
 import { PICTURE_COPY_JOB_NOTE } from "@/lib/pdf/type3-fonts";
 import { UNCONFIRMED_NOTE } from "@/lib/job-headline";
+import { countJobsAhead } from "@/lib/jobs/jobs-ahead";
+import { createServiceRoleClient } from "@/lib/supabase/service-role";
 
 /** The approver's own words, recorded on the REJECTED event alongside the
  *  approval_actions row (app/admin/approvals/actions.ts). Read from the
@@ -71,6 +73,10 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
     .eq("job_id", id)
     .order("created_at", { ascending: true });
   const eventRows = events ?? [];
+
+  // How many jobs are ahead on the same printer. RLS hides other people's jobs, so the service role counts them; only
+  // the number reaches the page. Never let a counting problem break the job page.
+  const jobsAhead = await countJobsAhead(createServiceRoleClient(), job).catch(() => null);
 
   // While a job is waiting to be sent or just sent, say what the printer itself reports (paper out, a jam...). Display only.
   let printerNote: string | null = null;
@@ -144,6 +150,7 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
         rejectionReason={rejectionReasonFrom(eventRows)}
         printerConfirmation={printerConfirmationFrom(eventRows)}
         printerNote={printerNote}
+        jobsAhead={jobsAhead}
         actions={actions}
       />
 
