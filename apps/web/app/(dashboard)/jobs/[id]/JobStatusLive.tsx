@@ -13,6 +13,7 @@ import { ButtonLink, Card, Collapsible } from "@/components/ui";
 import type { Tables } from "@/lib/database.types";
 import { LocalTime } from "../LocalTime";
 import { PlainJobSteps } from "./PlainJobSteps";
+import { jobsAheadText } from "@/lib/jobs/jobs-ahead";
 import { JobProgressStepper } from "./JobProgressStepper";
 import { HeldBookletCard } from "./HeldBookletCard";
 import { BOOKLET_BINDING_REASON } from "@/lib/gateway/ipp-choices";
@@ -56,6 +57,7 @@ export function JobStatusLive({
   printerNote,
   printerConfirmation,
   actions,
+  jobsAhead = null,
 }: {
   job: PrintJob;
   /** print_job_events.event_type for this job, oldest first - what tells the stepper how far a stopped job actually got. */
@@ -67,6 +69,8 @@ export function JobStatusLive({
   /** The Agent's completed-report words when the printer confirmed every page ("Printer confirmed 4 of 4 pages"), from the JOB_COMPLETED event. */
   printerConfirmation?: string | null;
   /** The primary buttons (Cancel / Try again / Print again), rendered by the server page so each keeps its own action wiring. */
+  /** Jobs ahead on the same printer while this one waits (server count, refreshed with the page). */
+  jobsAhead?: number | null;
   actions?: React.ReactNode;
 }) {
   const router = useRouter();
@@ -216,7 +220,7 @@ export function JobStatusLive({
           </p>
         </div>
 
-        <PlainJobSteps progress={progress} />
+        <PlainJobSteps progress={progress} waitingDetail={jobsAheadText(jobsAhead)} />
 
         {/* Says plainly what this row is, so nobody reading the job list or an audit trail later mistakes an
          *  admin's queue check for a person's print job - and so the two deliberately-skipped stages need no

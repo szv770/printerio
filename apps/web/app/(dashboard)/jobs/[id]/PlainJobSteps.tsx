@@ -13,7 +13,7 @@ const DOT: Record<PlainStepState, string> = {
  * Four plain steps (design plan, "Job progress"): Received, Waiting for the printer, Sent to the printer, Printed.
  * The full seven-stage stepper stays under "Step by step" for anyone who wants it.
  */
-export function PlainJobSteps({ progress }: { progress: JobProgress }) {
+export function PlainJobSteps({ progress, waitingDetail }: { progress: JobProgress; waitingDetail?: string | null }) {
   const steps = plainSteps(progress);
   return (
     <ol className="flex flex-col" aria-label="Progress">
@@ -43,6 +43,11 @@ export function PlainJobSteps({ progress }: { progress: JobProgress }) {
                   {step.state === "done" ? " (done)" : step.state === "current" ? " (now)" : step.state === "failed" ? " (stopped here)" : ""}
                 </span>
               </span>
+              {step.id === "waiting" && step.state === "current" && waitingDetail && (
+                <span data-testid="jobs-ahead" className="block text-sm text-[var(--color-muted)]">
+                  {waitingDetail}
+                </span>
+              )}
             </span>
           </li>
         );
