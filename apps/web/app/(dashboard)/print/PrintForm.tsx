@@ -34,7 +34,7 @@ import {
 } from "@/lib/print-choice-rules";
 import type { PrintAgainFormChoices } from "@/lib/jobs/print-again";
 import { CLEAN_START, resolveStartChoices, type RememberedChoices } from "@/lib/print-start-choices";
-import { liveSummaryLine, summarizeAdvanced, summarizeColor, summarizeFinishing, summarizePages } from "@/lib/print-form-summary";
+import { liveSummaryLine, summarizeMoreOptions, summarizePages } from "@/lib/print-form-summary";
 import dynamic from "next/dynamic";
 import { submitPrintJobAction, type SubmitJobState } from "./actions";
 import { previewBookletAction, type BookletPreviewState } from "./preview-action";
@@ -69,6 +69,18 @@ interface PrinterOption {
   /** What the printer itself reports (see lib/printers/status-label.ts); absent in older callers. */
   printerStatus?: string;
   printerDetail?: string | null;
+}
+
+/** A plain group inside "More options" (one level down already, so not a second fold). */
+function OptionGroup({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
+  return (
+    <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-20 border-t border-[var(--color-border)] pt-5 first:border-t-0 first:pt-0">
+      <h3 id={`${id}-title`} className="mb-3 text-sm font-semibold">
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
 }
 
 /** Ready, Offline, or the printer's own words when it needs someone (paper out, a jam). */
@@ -717,6 +729,16 @@ export function PrintForm({
   // A raw printer shows hole punch next to the staple choices; a Windows queue keeps it under Advanced.
   const showPunchFinishing = isRaw && caps.punch;
   const effPunch = eff.punch;
+  // The closed "More options" line: what is set down there, in a few words.
+  const moreSummary = summarizeMoreOptions({
+    paperSize: offersTabloid ? (eff.size === "tabloid" ? "11x17" : "Letter") : null,
+    pages: summarizePages(rangeText, estimatedPages, selectedPages),
+    colorMode: showColor ? (caps.color ? colorMode : "bw") : null,
+    staple: effStaple,
+    booklet: effBooklet,
+    punch: (showPunch || showPunchFinishing) && effPunch,
+    paperType: isRaw && eff.paper !== "plain" ? (paperTypeById(eff.paper)?.label ?? eff.paper) : null,
+  });
   const liveLine = liveSummaryLine({
     pages: selectedPages,
     copies,
@@ -963,7 +985,7 @@ export function PrintForm({
       <Card className="flex flex-col gap-5" data-tour="print-options">
         {/* Always rendered (the tour points at it), but it only asks for a choice when there is one to make. */}
         <fieldset className="flex min-w-0 flex-col gap-2" data-tour="print-printer-fieldset">
-          <legend className="mb-1.5 text-sm font-medium">Printer</legend>
+          <legend className={printerProfiles.length > 1 ? "mb-1.5 text-sm font-medium" : "sr-only"}>Printer</legend>
           {!hasPrinters && (
             <div className="flex items-start gap-2 rounded-xl bg-[var(--color-warning-soft)] p-3 text-sm text-[var(--color-warning-ink)]">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -975,12 +997,10 @@ export function PrintForm({
           {printerProfiles.length === 1 && profile && (
             <>
               <input type="hidden" name="printerProfileId" value={profile.id} />
-              <div className="flex items-center gap-3 rounded-xl bg-[var(--color-surface-2)] p-3 text-sm">
-                <Printer className="h-5 w-5 shrink-0 text-[var(--color-muted)]" aria-hidden="true" />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate font-medium">{profile.label}</span>
-                  {profile.description && <span className="truncate text-xs text-[var(--color-muted)]">{profile.description}</span>}
-                </span>
+              {/* One printer: nothing to choose (design plan), so one quiet line says where it prints and how it is. */}
+              <div className="flex items-center gap-2 text-[13px] text-[var(--color-muted)]">
+                <Printer className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate">{profile.label}</span>
                 <StatusDot tone={statusFor(profile).tone}>{statusFor(profile).label}</StatusDot>
               </div>
             </>
@@ -1095,17 +1115,6 @@ export function PrintForm({
 
         {/* The hidden input carries the printer's own spelling of the size (a raw printer asks for "11x17"). */}
         <input type="hidden" name="paperSize" value={eff.size === "tabloid" ? tabloidValue : letterValue} />
-        {offersTabloid && (
-          <SearchSelect<SizeValue>
-            label="Paper size"
-            value={eff.size}
-            onChange={(v) => tap({ kind: "size", value: v })}
-            options={PAPER_SIZE_OPTIONS}
-            matches={(q, o) => paperSizeMatches(q, paperSizeById(o.value)!)}
-            placeholder="Search: tabloid, ledger, 11x17..."
-            emptyText="No paper size on this printer matches"
-          />
-        )}
 
         {caps.booklet && caps.duplex && (
           <div>
@@ -1192,15 +1201,27 @@ export function PrintForm({
         )}
       </Card>
 
-      {/* 3. One level down. Every section starts closed and says in one line what it is set to. */}
-      <div className="flex flex-col gap-3">
-        <Collapsible
-          id="print-pages"
-          title="Pages"
-          icon={<ListOrdered className="h-4 w-4" aria-hidden="true" />}
-          summary={rangeError ? <span className="text-[var(--color-danger)]">{rangeError}</span> : summarizePages(rangeText, estimatedPages, selectedPages)}
-          forceOpen={!!rangeError}
-        >
+      {/* 3. One level down (design plan): everything past copies, sides and booklet, closed, with one line saying what it is set to. */}
+      <Collapsible
+        id="print-options-more"
+        title="More options"
+        icon={<SlidersHorizontal className="h-4 w-4" aria-hidden="true" />}
+        summary={rangeError ? <span className="text-[var(--color-danger)]">{rangeError}</span> : moreSummary}
+        forceOpen={!!rangeError}
+      >
+      <div className="flex flex-col gap-5">
+        {offersTabloid && (
+          <SearchSelect<SizeValue>
+            label="Paper size"
+            value={eff.size}
+            onChange={(v) => tap({ kind: "size", value: v })}
+            options={PAPER_SIZE_OPTIONS}
+            matches={(q, o) => paperSizeMatches(q, paperSizeById(o.value)!)}
+            placeholder="Search: tabloid, ledger, 11x17..."
+            emptyText="No paper size on this printer matches"
+          />
+        )}
+        <OptionGroup id="print-pages" title="Pages">
           <div className="flex flex-col gap-4">
             <Segmented<"all" | "range">
               label="Which pages?"
@@ -1259,14 +1280,9 @@ export function PrintForm({
               </div>
             )}
           </div>
-        </Collapsible>
+        </OptionGroup>
 
-        <Collapsible
-          id="print-finishing"
-          title="Finishing"
-          icon={<Paperclip className="h-4 w-4" aria-hidden="true" />}
-          summary={summarizeFinishing({ staple: effStaple, booklet: effBooklet, punch: showPunchFinishing && effPunch })}
-        >
+        <OptionGroup id="print-finishing" title="Finishing">
           <div className="flex flex-col gap-5">
             <Segmented<StapleValue>
               name="staple"
@@ -1299,16 +1315,10 @@ export function PrintForm({
               />
             )}
           </div>
-        </Collapsible>
+        </OptionGroup>
 
         {isRaw && (
-          <Collapsible
-            id="print-more"
-            title="More options"
-            icon={<FileText className="h-4 w-4" aria-hidden="true" />}
-            summary={eff.paper === "plain" ? "Plain paper" : `${paperTypeById(eff.paper)?.label ?? eff.paper}${paperTypeById(eff.paper)?.proven ? "" : " · New - untested"}`}
-            forceOpen={eff.paper !== "plain"}
-          >
+          <OptionGroup id="print-more" title="Paper type">
             <div className="flex flex-col gap-4">
               <div>
                 <SearchSelect<PaperValue>
@@ -1338,16 +1348,11 @@ export function PrintForm({
                 </Button>
               </div>
             </div>
-          </Collapsible>
+          </OptionGroup>
         )}
 
         {showColor && (
-          <Collapsible
-            id="print-paper"
-            title="Color"
-            icon={<Palette className="h-4 w-4" aria-hidden="true" />}
-            summary={summarizeColor({ colorMode: caps.color ? colorMode : "bw" })}
-          >
+          <OptionGroup id="print-paper" title="Color">
             <div className="flex flex-col gap-5">
               <Segmented<"bw" | "color">
                 name="colorMode"
@@ -1360,16 +1365,11 @@ export function PrintForm({
                 ]}
               />
             </div>
-          </Collapsible>
+          </OptionGroup>
         )}
 
         {(showPunch || remembered !== undefined) && (
-        <Collapsible
-          id="print-advanced"
-          title="Advanced"
-          icon={<SlidersHorizontal className="h-4 w-4" aria-hidden="true" />}
-          summary={summarizeAdvanced({ punchAvailable: showPunch, punch: effPunch })}
-        >
+        <OptionGroup id="print-advanced" title="Advanced">
           <div className="flex flex-col gap-4">
             {showPunch && (
               <Switch name="punch" label="Hole punch" description="Punches holes along the left edge." checked={effPunch} onChange={(e) => tap({ kind: "punch", value: e.target.checked })} />
@@ -1383,9 +1383,10 @@ export function PrintForm({
               </div>
             )}
           </div>
-        </Collapsible>
+        </OptionGroup>
         )}
       </div>
+      </Collapsible>
 
       {/* 4. The action bar. On a phone it floats just above the tab bar (--sticky-bottom, set by the member shell);
           from sm up it is a card that sticks to the bottom of the window. */}

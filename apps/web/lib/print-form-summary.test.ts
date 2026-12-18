@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  summarizeMoreOptions,
   liveSummaryLine,
   summarizeAdvanced,
   summarizeFinishing,
@@ -78,5 +79,21 @@ describe("two staples (left) and hole punch wording", () => {
   });
   it("liveSummaryLine mentions the punch", () => {
     expect(liveSummaryLine({ pages: 2, copies: 1, sides: "one", staple: "dual-left", booklet: "none", punch: true })).toContain("hole punch");
+  });
+});
+
+describe("summarizeMoreOptions", () => {
+  it("a plain job reads short", () => {
+    expect(summarizeMoreOptions({ paperSize: "Letter", pages: "All pages", colorMode: "bw", staple: "none", booklet: "none", punch: false })).toBe(
+      "Letter · All pages · Black & white · No staple",
+    );
+  });
+  it("leaves out staple for a booklet (it is on the main card) and adds what is set", () => {
+    expect(
+      summarizeMoreOptions({ pages: "Pages 1-4 (4 pages)", staple: "top-left", booklet: "left", punch: true, paperType: "Cardstock" }),
+    ).toBe("Pages 1-4 (4 pages) · Hole punch · Cardstock");
+  });
+  it("names the staple", () => {
+    expect(summarizeMoreOptions({ pages: "All pages", staple: "top-left", booklet: "none", punch: false })).toBe("All pages · Staple, top left");
   });
 });
