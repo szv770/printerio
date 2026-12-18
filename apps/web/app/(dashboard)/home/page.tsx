@@ -1,4 +1,6 @@
 import type { QuotaBasis } from "@printio/shared";
+import { listPresets } from "@/lib/print-presets-server";
+import { PresetLinks } from "@/components/home/PresetLinks";
 import { requireSessionOrRedirect } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { currentPeriod, getApplicableQuotaLimit, getUsageSnapshot, usageForBasis } from "@/lib/quota";
@@ -67,10 +69,11 @@ export default async function DashboardHomePage() {
     department: session.membership.department,
     groupIds: (groupRows ?? []).map((g) => g.group_id),
   };
-  const [limit, usage, feedbackDevices] = await Promise.all([
+  const [limit, usage, feedbackDevices, presets] = await Promise.all([
     getApplicableQuotaLimit(supabase, ctx),
     getUsageSnapshot(supabase, orgId, session.userId, currentPeriod()),
     listFeedbackCardDevices(supabase, { userId: session.userId, organizationId: orgId }),
+    listPresets(supabase, session.userId, orgId),
   ]);
 
   // The printer this member prints to by default (the first profile they may print to, default first); none = no pill.
@@ -129,6 +132,14 @@ export default async function DashboardHomePage() {
         )}
       </div>
       <RecentJobs jobs={rows} emptyText={teacherEmptyText()} />
+      {presets.length > 0 && (
+        <section aria-labelledby="home-presets" className="mt-6">
+          <h2 id="home-presets" className="mb-3 text-base font-bold tracking-[-0.01em]">
+            Presets
+          </h2>
+          <PresetLinks presets={presets} />
+        </section>
+      )}
     </main>
   );
 }

@@ -33,6 +33,8 @@ import {
   type PaperValue,
 } from "@/lib/print-choice-rules";
 import type { PrintAgainFormChoices } from "@/lib/jobs/print-again";
+import { presetAsAgain, type PresetChoices, type PrintPreset } from "@/lib/print-presets";
+import { PresetBar } from "./PresetBar";
 import { CLEAN_START, resolveStartChoices, type RememberedChoices } from "@/lib/print-start-choices";
 import { liveSummaryLine, summarizeMoreOptions, summarizePages } from "@/lib/print-form-summary";
 import dynamic from "next/dynamic";
@@ -138,7 +140,10 @@ export function PrintForm({
   again,
   remembered,
   seeOnlyPrinters = [],
+  presets,
 }: {
+  /** This person's own saved presets. Undefined: no preset row at all (previews, tests). */
+  presets?: PrintPreset[];
   /** Restricted printers this member may see but not use (greyed out, with who to ask). Never selectable. */
   seeOnlyPrinters?: { id: string; label: string }[];
   /** "Print again": the earlier job's choices. Applied once after mount, over the remembered ones; every control stays changeable. */
@@ -242,7 +247,16 @@ export function PrintForm({
       } catch {
         /* storage unavailable - nothing to clean up */
       }
-      const c = resolveStartChoices({ printers: printerProfiles, remembered, again, search: window.location.search });
+      applyStart(resolveStartChoices({ printers: printerProfiles, remembered, again, search: window.location.search }), false);
+      setRestored(true);
+    }, 0);
+    return () => clearTimeout(t);
+    // Runs once; the printer list does not change while the page is open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** Puts a set of start choices on the page (the start itself, or a preset tapped later; a preset keeps the chosen pages). */
+  function applyStart(c: ReturnType<typeof resolveStartChoices>, keepPages: boolean) {
       if (c.profileId) setProfileId(c.profileId);
       const startRaw = (printerProfiles.find((p) => p.id === (c.profileId ?? printerProfiles[0]?.id)) ?? printerProfiles[0])?.isRaw ?? false;
       // A handoff (the booklet builder, Print again) may bring a mix that does not fit together: the booklet wins, silently, before anything is touched.
@@ -264,15 +278,12 @@ export function PrintForm({
       setCopiesText(String(c.copies));
       setColorMode(c.colorMode);
       setBookletFit(c.bookletFit);
-      setPagesMode(c.pagesMode);
-      setPageRange(c.pageRange);
+      if (!keepPages) {
+        setPagesMode(c.pagesMode);
+        setPageRange(c.pageRange);
+      }
       if (c.autoPreview) setAutoPreview(true);
-      setRestored(true);
-    }, 0);
-    return () => clearTimeout(t);
-    // Runs once; the printer list does not change while the page is open.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }
 
   const copiesNumber = /^\d+$/.test(copiesText.trim()) ? parseInt(copiesText, 10) : NaN;
   const copiesValid = Number.isInteger(copiesNumber) && copiesNumber >= 1 && copiesNumber <= MAX_COPIES;
@@ -729,6 +740,24 @@ export function PrintForm({
   // A raw printer shows hole punch next to the staple choices; a Windows queue keeps it under Advanced.
   const showPunchFinishing = isRaw && caps.punch;
   const effPunch = eff.punch;
+  /** The page's choices as a preset (Save these settings). Pages are never part of a preset. */
+  const currentPresetChoices = (): PresetChoices => ({
+    profileId: profile?.id ?? null,
+    sides: effBooklet !== "none" ? "two" : effSides,
+    flip: eff.edge === "short" ? "short" : null,
+    paper: eff.paper,
+    staple: effBooklet !== "none" ? "none" : effStaple,
+    booklet: effBooklet,
+    copies,
+    punch: effPunch,
+    colorMode: caps.color ? colorMode : "bw",
+    paperSize: eff.size === "tabloid" ? tabloidValue : letterValue,
+    bookletFit,
+    bookletSheet: eff.size === "tabloid" ? "tabloid" : "letter",
+  });
+  const applyPreset = (p: PrintPreset) =>
+    applyStart(resolveStartChoices({ printers: printerProfiles, remembered: null, again: presetAsAgain(p.choices), search: "" }), true);
+
   // The closed "More options" line: what is set down there, in a few words.
   const moreSummary = summarizeMoreOptions({
     paperSize: offersTabloid ? (eff.size === "tabloid" ? "11x17" : "Letter") : null,
@@ -983,6 +1012,7 @@ export function PrintForm({
 
       {/* 2. The basics: printer (only a choice when there is one), copies, sides. Everything else is one level down. */}
       <Card className="flex flex-col gap-5" data-tour="print-options">
+        {presets && <PresetBar initial={presets} current={currentPresetChoices} onApply={applyPreset} />}
         {/* Always rendered (the tour points at it), but it only asks for a choice when there is one to make. */}
         <fieldset className="flex min-w-0 flex-col gap-2" data-tour="print-printer-fieldset">
           <legend className={printerProfiles.length > 1 ? "mb-1.5 text-sm font-medium" : "sr-only"}>Printer</legend>

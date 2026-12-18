@@ -1,4 +1,6 @@
 import { withSizeAliases } from "@/lib/paper-sizes";
+import { listPresets } from "@/lib/print-presets-server";
+import { presetAsAgain } from "@/lib/print-presets";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BookOpen, Library } from "lucide-react";
@@ -26,14 +28,16 @@ export const maxDuration = 60;
 /** How long the link to the stored original stays valid: the browser fetches it as soon as the page loads. */
 const AGAIN_FILE_URL_TTL_SECONDS = 300;
 
-export default async function PrintPage({ searchParams }: { searchParams: Promise<{ again?: string | string[] }> }) {
+export default async function PrintPage({ searchParams }: { searchParams: Promise<{ again?: string | string[]; preset?: string | string[] }> }) {
   const session = await requireSessionOrRedirect();
   if (!session.membership) redirect(routes.noAccess);
 
   const supabase = await createClient();
-  const againParam = (await searchParams).again;
+  const params = await searchParams;
+  const againParam = params.again;
   const againId = typeof againParam === "string" ? againParam.trim() : "";
-  const [{ data: profiles }, { data: settings }, preferences, lists] = await Promise.all([
+  const presetId = typeof params.preset === "string" ? params.preset : "";
+  const [{ data: profiles }, { data: settings }, preferences, lists, presets] = await Promise.all([
     supabase
       .from("printer_profiles")
       .select(
@@ -54,7 +58,11 @@ export default async function PrintPage({ searchParams }: { searchParams: Promis
     readPrintPreferences(supabase, session.userId),
     // The restricted printers this member is on the list of (migration 0058). Never throws: an error means "none".
     readPrinterLists(supabase, session.userId),
+    // This person's own saved presets (each person saves their own; RLS limits it to their rows).
+    listPresets(supabase, session.userId, session.membership.organization_id),
   ]);
+  // A preset tapped on Home (/print?preset=<id>) starts the page with its choices, the same way Print again does.
+  const startPreset = presets.find((p) => p.id === presetId);
 
   // Who may print where: a restricted printer is offered only to admins and its list; one marked "others can see it" is
   // shown to everyone else greyed out. The server (createPrintJob) enforces the same rule.
@@ -160,7 +168,7 @@ export default async function PrintPage({ searchParams }: { searchParams: Promis
           </Link>
         </div>
       )}
-      <PrintForm printerProfiles={printerProfiles} maxUploadBytes={maxUploadBytes} blockType3Fonts={process.env.PRINTIO_ALLOW_TYPE3_FONTS !== "1"} again={again?.choices} remembered={remembered ?? undefined} seeOnlyPrinters={seeOnlyPrinters} />
+      <PrintForm printerProfiles={printerProfiles} maxUploadBytes={maxUploadBytes} blockType3Fonts={process.env.PRINTIO_ALLOW_TYPE3_FONTS !== "1"} again={again?.choices ?? (startPreset ? presetAsAgain(startPreset.choices) : undefined)} presets={presets} remembered={remembered ?? undefined} seeOnlyPrinters={seeOnlyPrinters} />
       {managed.length > 0 && (
         <p className="mt-4 text-sm text-[var(--color-muted)]">
           You manage{" "}

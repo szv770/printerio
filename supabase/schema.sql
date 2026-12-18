@@ -3775,3 +3775,33 @@ comment on column printers.big_job_bw_sheets is
   'Optional black-and-white big-job limit for this printer (sheets). The lower of this and the organization''s limit asks first.';
 comment on column printers.big_job_color_sheets is
   'Optional colour big-job limit for this printer (sheets). The lower of this and the organization''s limit asks first.';
+
+-- 0065: print presets (each person's own).
+create table public.print_presets (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  name text not null check (char_length(btrim(name)) between 1 and 40),
+  settings jsonb not null check (jsonb_typeof(settings) = 'object' and pg_column_size(settings) <= 2048),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index print_presets_user_idx on public.print_presets (user_id, organization_id, created_at);
+
+
+create trigger print_presets_set_updated_at
+  before update on public.print_presets
+  for each row execute function private.set_updated_at();
+
+alter table public.print_presets enable row level security;
+
+-- Your own presets, in an organization you belong to. Nothing more.
+
+create policy print_presets_own on public.print_presets
+  for all to authenticated
+  using (user_id = (select auth.uid()) and organization_id in (select private.user_org_ids()))
+  with check (user_id = (select auth.uid()) and organization_id in (select private.user_org_ids()));
+
+revoke all on public.print_presets from anon;
+grant select, insert, update, delete on public.print_presets to authenticated, service_role;

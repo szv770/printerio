@@ -14,6 +14,12 @@ import { UsageView } from "@/app/(dashboard)/usage/UsageView";
 import { ProfileView } from "@/app/(dashboard)/profile/ProfileView";
 import { JobListItem } from "@/app/(dashboard)/jobs/JobListItem";
 import type { JobRow } from "@/app/(dashboard)/jobs/JobsList";
+import { parsePresetSettings, type PrintPreset } from "@/lib/print-presets";
+
+const PREVIEW_PRESETS: PrintPreset[] = [
+  { id: "00000000-0000-0000-0000-000000000001", name: "30 copies · Two-sided · Staple", choices: parsePresetSettings({ copies: 30, sides: "two", staple: "top-left" })! },
+  { id: "00000000-0000-0000-0000-000000000002", name: "Booklet · 11x17", choices: parsePresetSettings({ booklet: "left", bookletSheet: "tabloid", paperSize: "11x17" })! },
+];
 
 /** DEV-ONLY sample data for the teacher-side pages. Nothing here touches auth or the database. */
 
@@ -57,7 +63,7 @@ export function PrintPreview({ shell, variant }: { shell?: string; variant?: str
     <Framed shell={shell} path="/print">
       <main className="mx-auto max-w-2xl px-4 py-6 sm:py-10">
         <PageHeader title="Print a document" description="Choose a file, check the basics, press Print." />
-        <PrintForm printerProfiles={printers} maxUploadBytes={25 * 1024 * 1024} />
+        <PrintForm printerProfiles={printers} maxUploadBytes={25 * 1024 * 1024} presets={PREVIEW_PRESETS} />
       </main>
     </Framed>
   );

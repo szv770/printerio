@@ -1417,6 +1417,36 @@ export type Database = {
           },
         ]
       }
+      print_presets: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          organization_id: string
+          settings: Json
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+          organization_id: string
+          settings: Json
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          organization_id?: string
+          settings?: Json
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       printer_profiles: {
         Row: {
           agent_id: string

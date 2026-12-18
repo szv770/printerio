@@ -51,7 +51,7 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   (migration 0061), copies up to 999, the 300-sheet block is gone. End-of-day: held big print-dialog jobs expire at the next
   local midnight (`organization_settings.timezone`, migration 0062, Admin > Settings); the 08:00 sweep marks them expired.
   Duplicate guard built 2026-12-17 (same person + same file + same settings within 2 min; no migration). Per-printer
-  limits built 2026-12-17 (printer Access page, managers + admins, lower limit asks first, migration 0063, applied to the live DB 2026-12-17). Next migration: 0065.
+  limits built 2026-12-17 (printer Access page, managers + admins, lower limit asks first, migration 0063, applied to the live DB 2026-12-17). Next migration: 0066. **0065 (print presets) is NOT applied yet** (until it is, presets just do not show and Save says it could not save).
 - **Files on the print server's disk (2026-12-17, owner: "full move", every future server keeps its own files):**
   `apps/web/lib/files/` (store shaped like the Supabase bucket API, several drives via `PRINTIO_FILES_DIRS` ";"-separated,
   default `C:\ProgramData\Printio\files`, 1 GB kept free `PRINTIO_FILES_RESERVE_MB`; when only that is left a job may still use it down to 100 MB `PRINTIO_FILES_FLOOR_MB` to PRINT, and its files are deleted as soon as it completes: `finishing.deleteAfterPrint`), signed links `/api/files/<token>`
@@ -87,8 +87,7 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   with copies/sides/booklet + "More options"; Job page 4 steps; Admin home "Needs attention"; one Print button on desktop) and sent
   to the owner. Built so far: Job page 4 plain steps (`PlainJobSteps`, `plainSteps()` in lib/job-progress.ts; the 7-stage
   stepper stays under "Step by step"); member Home (pill beside the greeting, one big Print, a quiet allowance line
-  instead of the two status cards, last 3 jobs, Print again on printed ones). Not built: presets (new feature, needs a
-  table; owner: each person saves their own), "N ahead" in the queue (needs a server count that respects RLS). Print page
+  instead of the two status cards, last 3 jobs, Print again on printed ones). Presets built (migration 0065, each person their own, max 8). Not built: "N ahead" in the queue (needs a server count that respects RLS). Print page
   built (one printer = one quiet line; paper size, pages, finishing, colour, paper type, hole punch all under one "More
   options" with a one-line summary). Not built: Admin "Needs attention", theme/larger text. Each lands as its own small PR merged to the default branch.
 - **Migration 0055 (library cache) is NOT applied** in Supabase. Check what uses it before applying. 0054 and 0058 ARE applied.
