@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
- * Design tokens. Light theme only (as before). Names that existed before this
+ * Design tokens. Light by default; the dark set follows below. Names that existed before this
  * file was refined (--color-bg, -surface, -border, -text, -muted, -primary,
  * -primary-fg, -success, -warning, -danger) are kept so every page keeps working.
  *
@@ -63,6 +63,92 @@
   --space-card: 1.25rem;
 
   --tap: 2.75rem; /* 44px minimum touch target */
+}
+
+/*
+ * Dark theme (design plan: Light / Dark / Same as phone, good contrast). "Same as phone" = no data-theme, so it follows
+ * the device; data-theme="light" / "dark" is this device's own choice (lib/ui/appearance.ts). Only colours change.
+ */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --color-bg: #121110;
+  --color-surface: #1c1b19;
+  --color-surface-2: #282622;
+  --color-border: #34312c;
+  --color-border-strong: #4a463f;
+  --color-text: #f3f0e9;
+  --color-text-2: #d6d1c6;
+  --color-muted: #a8a295; /* 6.9:1 on the dark surface */
+  --color-faint: #827c70;
+
+  /* a lighter blue with dark text on it, so both buttons and links stay readable */
+  --color-primary: #5ea4ff;
+  --color-primary-hover: #7db5ff;
+  --color-primary-soft: #172a44;
+  --color-primary-fg: #08111f;
+
+  --ink-c: #38bdf8;
+  --ink-m: #f472b6;
+  --ink-y: #fbbf24;
+  --ink-k: #f3f0e9;
+
+  --color-success: #4ade80;
+  --color-success-soft: #13291c;
+  --color-success-ink: #a7f3c0;
+  --color-warning: #f5a524;
+  --color-warning-soft: #2f2310;
+  --color-warning-ink: #fcd98a;
+  --color-danger: #f87171;
+  --color-danger-soft: #311616;
+  --color-danger-ink: #fecaca;
+
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 14px -6px rgb(0 0 0 / 0.5);
+  --shadow-pop: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -4px rgb(0 0 0 / 0.55), 0 24px 48px -12px rgb(0 0 0 / 0.6);
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) {
+    color-scheme: dark;
+    --color-bg: #121110;
+    --color-surface: #1c1b19;
+    --color-surface-2: #282622;
+    --color-border: #34312c;
+    --color-border-strong: #4a463f;
+    --color-text: #f3f0e9;
+    --color-text-2: #d6d1c6;
+    --color-muted: #a8a295; /* 6.9:1 on the dark surface */
+    --color-faint: #827c70;
+
+    /* a lighter blue with dark text on it, so both buttons and links stay readable */
+    --color-primary: #5ea4ff;
+    --color-primary-hover: #7db5ff;
+    --color-primary-soft: #172a44;
+    --color-primary-fg: #08111f;
+
+    --ink-c: #38bdf8;
+    --ink-m: #f472b6;
+    --ink-y: #fbbf24;
+    --ink-k: #f3f0e9;
+
+    --color-success: #4ade80;
+    --color-success-soft: #13291c;
+    --color-success-ink: #a7f3c0;
+    --color-warning: #f5a524;
+    --color-warning-soft: #2f2310;
+    --color-warning-ink: #fcd98a;
+    --color-danger: #f87171;
+    --color-danger-soft: #311616;
+    --color-danger-ink: #fecaca;
+
+    --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 14px -6px rgb(0 0 0 / 0.5);
+    --shadow-pop: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -4px rgb(0 0 0 / 0.55), 0 24px 48px -12px rgb(0 0 0 / 0.6);
+  }
+}
+
+/* Larger text on this device: the whole page scales, so the many fixed small sizes grow too (like browser zoom). */
+html[data-text="large"] body {
+  zoom: 1.125;
 }
 
 @theme inline {
