@@ -3,6 +3,7 @@ import { Inter } from "next/font/google";
 import "./globals.css";
 import { PwaBoot } from "@/components/pwa/PwaBoot";
 import { PWA_ICON_PATHS } from "@/lib/pwa/manifest";
+import { APPEARANCE_BOOT_SCRIPT } from "@/lib/ui/appearance";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 
@@ -24,7 +25,12 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={inter.variable}>
+    // suppressHydrationWarning: the boot script sets data-theme / data-text on <html> before React hydrates.
+    <html lang="en" className={inter.variable} suppressHydrationWarning>
+      <head>
+        {/* This device's Light / Dark / Larger text choice, applied before the first paint (lib/ui/appearance.ts). */}
+        <script dangerouslySetInnerHTML={{ __html: APPEARANCE_BOOT_SCRIPT }} />
+      </head>
       <body className="min-h-dvh antialiased">
         {children}
         <PwaBoot />

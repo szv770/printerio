@@ -201,7 +201,8 @@ export default async function AdminOverviewPage() {
         <NeedsAttention items={attention} />
       </div>
       <RightNow rows={rightNow} />
-      <div className="mb-6">
+      {/* Phones only: from md up the sidebar's Print button is the one Print entry (design plan: no duplicates). */}
+      <div className="mb-6 md:hidden">
         <BigPrintCard />
       </div>
       <section aria-labelledby="recent">
