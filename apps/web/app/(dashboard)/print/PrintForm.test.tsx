@@ -14,15 +14,16 @@ const raw = { id: "p1", label: "Kyocera", description: null, isRaw: true, declar
 describe("PrintForm: the quick controls (static markup, the clean start)", () => {
   const html = renderToStaticMarkup(<PrintForm printerProfiles={[raw]} maxUploadBytes={50 * 1024 * 1024} />);
 
-  it("shows Sides, Paper size and Booklet on the main card, Paper type under More options, and starts clean", () => {
+  it("shows Sides and Booklet on the main card, Paper size and Paper type under More options, and starts clean", () => {
     // Paper size is a dropdown with a search: closed, it shows the chosen size and its measurements.
     expect(html).toContain("Paper size");
     expect(html).toContain("8.5 × 11 in");
     expect(html).toContain('aria-haspopup="listbox"');
-    for (const label of ["Single-sided", "Double-sided", "Letter", "Left binding", "Right binding", "More options", "Paper type", "Plain paper"]) {
+    for (const label of ["Single-sided", "Double-sided", "Letter", "Left binding", "Right binding", "More options", "Paper type"]) {
       expect(html, label).toContain(label);
     }
-    // The paper type sits inside the More options section, after the main card.
+    // Paper size and type sit inside More options, after the main card.
+    expect(html.indexOf("Paper size")).toBeGreaterThan(html.indexOf("More options"));
     expect(html.indexOf("Paper type")).toBeGreaterThan(html.indexOf("More options"));
     expect(html).toContain("Normal copy paper");
     // The clean start: single-sided, Letter, plain, no booklet.
@@ -52,7 +53,6 @@ describe("PrintForm: the quick controls (static markup, the clean start)", () =>
     const q = renderToStaticMarkup(<PrintForm printerProfiles={[queue]} maxUploadBytes={50 * 1024 * 1024} />);
     expect(q).not.toContain("Paper size");
     expect(q).not.toContain("Paper type");
-    expect(q).not.toContain("More options");
     expect(q).not.toContain('name="paperType"');
     expect(q).toContain("Single-sided");
   });
