@@ -5,14 +5,14 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { routes } from "@/lib/routes";
 import { jobStatusDisplay } from "@/lib/job-status-labels";
-import { JOB_STAGE_LABELS, buildJobProgress, jobProgressPosition } from "@/lib/job-progress";
+import { JOB_STAGE_LABELS, buildJobProgress } from "@/lib/job-progress";
 import { jobHeadline } from "@/lib/job-headline";
 import { jobWaiting } from "@/lib/job-waiting";
 import { AlertTriangle, ListChecks } from "lucide-react";
 import { ButtonLink, Card, Collapsible } from "@/components/ui";
 import type { Tables } from "@/lib/database.types";
 import { LocalTime } from "../LocalTime";
-import { JobProgressBar } from "../JobProgressBar";
+import { PlainJobSteps } from "./PlainJobSteps";
 import { JobProgressStepper } from "./JobProgressStepper";
 import { HeldBookletCard } from "./HeldBookletCard";
 import { BOOKLET_BINDING_REASON } from "@/lib/gateway/ipp-choices";
@@ -151,7 +151,6 @@ export function JobStatusLive({
       }),
     [job, eventTypes, rejectionReason],
   );
-  const position = jobProgressPosition(progress);
 
   // Guaranteed backstop, independent of Realtime: a real user's job sat on
   // this page for the better part of a minute and completed without ever
@@ -213,18 +212,11 @@ export function JobStatusLive({
             </p>
           )}
           <p className="mt-1.5 pl-[1.625rem] text-[13px] leading-5 text-[var(--color-muted)]">
-            {/* A step counter only means something while the job is still moving - on a stopped job it would read
-             *  as progress that is not happening. */}
-            {!progress.halted && (
-              <>
-                Step {position.step} of {position.total}: {stageLabel} ·{" "}
-              </>
-            )}
             Updated <LocalTime iso={job.updated_at} />
           </p>
         </div>
 
-        <JobProgressBar status={job.status} policyAction={job.policy_action} progress={progress} large />
+        <PlainJobSteps progress={progress} />
 
         {/* Says plainly what this row is, so nobody reading the job list or an audit trail later mistakes an
          *  admin's queue check for a person's print job - and so the two deliberately-skipped stages need no

@@ -9,6 +9,8 @@ import {
   jobAttentionLine,
   jobListBucket,
   jobProgressPosition,
+  PLAIN_STEPS,
+  plainSteps,
   type JobStageId,
   type JobProgressInput,
 } from "./job-progress";
@@ -413,5 +415,42 @@ describe("unknown status", () => {
     const progress = buildJobProgress({ status: "some_future_state" });
     expect(progress.currentStageId).toBe("submitted");
     expect(progress.explanation).toBeNull();
+  });
+});
+
+describe("plainSteps", () => {
+  const steps = (input: Parameters<typeof buildJobProgress>[0]) =>
+    plainSteps(buildJobProgress(input)).map((s) => `${s.id}:${s.state}`).join(" ");
+
+  it("covers all seven stages exactly once, in order", () => {
+    expect(PLAIN_STEPS.flatMap((s) => s.stages)).toEqual([...JOB_STAGES]);
+  });
+
+  it("waiting for approval is still the Received step", () => {
+    expect(steps({ status: "pending_approval", policyAction: "require_approval" })).toBe(
+      "received:current waiting:upcoming sent:upcoming printed:upcoming",
+    );
+  });
+
+  it("an approved job waits for the printer", () => {
+    expect(steps({ status: "approved", policyAction: "allow" })).toBe("received:done waiting:current sent:upcoming printed:upcoming");
+  });
+
+  it("printing is Sent to the printer", () => {
+    expect(steps({ status: "printing", policyAction: "allow" })).toBe("received:done waiting:done sent:current printed:upcoming");
+  });
+
+  it("a completed job has every step done", () => {
+    expect(steps({ status: "completed", policyAction: "allow" })).toBe("received:done waiting:done sent:done printed:done");
+  });
+
+  it("a denied job stops at Received and nothing after it happens", () => {
+    expect(steps({ status: "denied", policyAction: "deny" })).toBe(
+      "received:failed waiting:unreachable sent:unreachable printed:unreachable",
+    );
+  });
+
+  it("a printer failure stops at Sent to the printer", () => {
+    expect(steps({ status: "failed", policyAction: "allow", attemptCount: 3, maxAttempts: 3 })).toMatch(/^received:done waiting:done sent:failed printed:/);
   });
 });
