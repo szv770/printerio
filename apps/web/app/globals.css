@@ -234,8 +234,25 @@ p { text-wrap: pretty; }
 @keyframes printio-spin { to { transform: rotate(360deg); } }
 .printio-spin { animation: printio-spin 700ms linear infinite; }
 
+/* A finished step or a printed job: the tick grows in once, quickly (design plan: subtle and quick only). */
+@keyframes printio-pop {
+  0% { opacity: 0; transform: scale(0.5); }
+  70% { opacity: 1; transform: scale(1.12); }
+  100% { opacity: 1; transform: scale(1); }
+}
+.printio-pop { animation: printio-pop 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+
 @media (prefers-reduced-motion: reduce) {
-  .printio-rise { animation: none; }
+  .printio-rise, .printio-pop { animation: none; }
   .printio-spin { animation-duration: 1.6s; }
   html { scroll-behavior: auto; }
+  /* Backstop for anything that moves without its own motion-reduce rule. Loading spinners keep turning (slowly): they
+     say "still working", and a frozen one reads as stuck. */
+  *:not(.animate-spin):not(.printio-spin),
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

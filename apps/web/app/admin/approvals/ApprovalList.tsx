@@ -129,8 +129,6 @@ function ApprovalCard({
 
   return (
     <li className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-card)]">
-      {/* The yellow edge is the "waiting" ink colour used for waiting states everywhere. */}
-      <div className="h-1.5 bg-[var(--ink-y)]" aria-hidden="true" />
       <div className="flex flex-col gap-4 p-4 sm:p-5">
         <div className="flex items-center gap-3">
           <span
@@ -168,9 +166,12 @@ function ApprovalCard({
         </ul>
 
         {job.policy_reasons.length > 0 && (
-          <div className="rounded-[var(--radius-control)] bg-[var(--color-warning-soft)] px-3.5 py-3 text-sm text-[var(--color-warning-ink)]">
-            <p className="font-medium">Why it needs approval</p>
-            <ul className="mt-1 list-inside list-disc">
+          <div className="text-sm">
+            <p className="flex items-center gap-2 text-[13px] font-medium text-[var(--color-muted)]">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--ink-y)]" aria-hidden="true" />
+              Why it needs approval
+            </p>
+            <ul className="mt-1 flex flex-col gap-0.5 pl-4 text-[var(--color-text)]">
               {job.policy_reasons.map((r, i) => (
                 <li key={i}>{r}</li>
               ))}
