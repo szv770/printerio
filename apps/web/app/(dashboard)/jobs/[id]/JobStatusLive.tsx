@@ -8,7 +8,7 @@ import { jobStatusDisplay } from "@/lib/job-status-labels";
 import { JOB_STAGE_LABELS, buildJobProgress } from "@/lib/job-progress";
 import { jobHeadline } from "@/lib/job-headline";
 import { jobWaiting } from "@/lib/job-waiting";
-import { AlertTriangle, ListChecks } from "lucide-react";
+import { AlertTriangle, Check, ListChecks } from "lucide-react";
 import { ButtonLink, Card, Collapsible } from "@/components/ui";
 import type { Tables } from "@/lib/database.types";
 import { LocalTime } from "../LocalTime";
@@ -206,7 +206,13 @@ export function JobStatusLive({
               {headline.tone === "live" && (
                 <span className={`absolute inset-0 animate-ping rounded-full opacity-50 motion-reduce:animate-none ${HEADLINE_DOT.live}`} />
               )}
-              <span className={`relative h-3.5 w-3.5 rounded-full ${HEADLINE_DOT[headline.tone]}`} />
+              {headline.tone === "success" ? (
+                <span className={`printio-pop relative -m-1 flex h-[1.375rem] w-[1.375rem] items-center justify-center rounded-full text-white ${HEADLINE_DOT.success}`}>
+                  <Check className="h-3.5 w-3.5" strokeWidth={3} />
+                </span>
+              ) : (
+                <span className={`relative h-3.5 w-3.5 rounded-full ${HEADLINE_DOT[headline.tone]}`} />
+              )}
             </span>
             <h2 className="text-2xl font-semibold leading-8 tracking-[-0.01em] sm:text-[1.75rem] sm:leading-9">{headline.sentence}</h2>
           </div>

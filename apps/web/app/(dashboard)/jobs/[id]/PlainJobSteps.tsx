@@ -25,14 +25,14 @@ export function PlainJobSteps({ progress, waitingDetail }: { progress: JobProgre
             {!last && (
               <span
                 aria-hidden
-                className={`absolute left-[11px] top-6 bottom-0 w-0.5 ${step.state === "done" ? "bg-[var(--color-success)]" : "bg-[var(--color-border)]"}`}
+                className={`absolute left-[11px] top-6 bottom-0 w-0.5 transition-colors duration-500 ${step.state === "done" ? "bg-[var(--color-success)]" : "bg-[var(--color-border)]"}`}
               />
             )}
             <span
               aria-hidden
               className={`relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold transition-colors motion-reduce:transition-none ${DOT[step.state]}`}
             >
-              {step.state === "done" && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
+              {step.state === "done" && <Check className="printio-pop h-3.5 w-3.5" strokeWidth={3} />}
               {step.state === "failed" && <X className="h-3.5 w-3.5" strokeWidth={3} />}
               {step.state === "current" && i + 1}
             </span>
