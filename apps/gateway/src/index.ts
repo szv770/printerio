@@ -14,6 +14,7 @@ import { JobRegistry } from "./job-registry.js";
 import { createGatewayServer } from "./server.js";
 import { createWebIntakeStorage } from "./storage.js";
 import { createWebClient } from "./web-client.js";
+import { createGatewayCredential, defaultAgentStoragePath, loadServerKey } from "./server-key.js";
 import { UploadGuard } from "./upload-guard.js";
 import { installService, uninstallService } from "./windows-service.js";
 
@@ -25,14 +26,28 @@ async function start(): Promise<void> {
   const config = loadConfig();
   const logger = createLogger(config.logLevel);
 
+  // Sign in to the web app with this server's own key (scoped to its school, revocable); the shared secret is only the
+  // fallback for one release.
+  const storagePath = config.agentStoragePath ?? defaultAgentStoragePath();
+  const credential = await createGatewayCredential({
+    sharedSecret: config.sharedSecret,
+    load: () => loadServerKey({ storagePath }),
+    onWarn: (m, f) => logger.warn(m, f),
+  });
+  logger.info("gateway credentials", { kind: credential.kind() });
+  if (credential.kind() === "shared-secret") logger.warn("signing in with the old shared secret: register the Printio agent on this PC so the gateway can use the server key");
+  const secret = (): string => credential.current();
+  const onUnauthorized = (): void => void credential.refresh();
+
   const registry = new JobRegistry();
   const web = createWebClient({
     baseUrl: config.webBaseUrl,
-    secret: config.sharedSecret,
+    secret,
+    onUnauthorized,
     onWarn: (m, f) => logger.warn(m, f),
   });
   // Documents go to the web app, which keeps them on the print server's disk (no Supabase Storage any more).
-  const storage = createWebIntakeStorage({ baseUrl: config.webBaseUrl, secret: config.sharedSecret, onWarn: (m, f) => logger.warn(m, f) });
+  const storage = createWebIntakeStorage({ baseUrl: config.webBaseUrl, secret, onUnauthorized, onWarn: (m, f) => logger.warn(m, f) });
   const server = createGatewayServer({
     deps: { web, storage, logger, printerName: config.printerName, finishings: config.advertiseFinishings === "basic" ? [3] : undefined, registry, startedAt: Date.now() },
     baseDomain: config.baseDomain,

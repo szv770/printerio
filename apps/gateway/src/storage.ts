@@ -24,7 +24,10 @@ export class IntakeRefusedError extends Error {
 
 export interface WebIntakeOptions {
   baseUrl: string;
-  secret: string;
+  /** The bearer credential: a fixed value, or a function read on every call (the server key can be re-read). */
+  secret: string | (() => string);
+  /** Called on a 401, so the caller can re-read the server key (the agent may have rotated it). */
+  onUnauthorized?: () => void;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
   onWarn?: (msg: string, fields?: Record<string, unknown>) => void;
@@ -43,7 +46,7 @@ export function createWebIntakeStorage(opts: WebIntakeOptions): IntakeStorage {
       try {
         res = await f(`${base}/api/gateway/intake?deviceId=${encodeURIComponent(deviceId)}`, {
           method: "PUT",
-          headers: { authorization: `Bearer ${opts.secret}`, "content-type": "application/pdf" },
+          headers: { authorization: `Bearer ${typeof opts.secret === "function" ? opts.secret() : opts.secret}`, "content-type": "application/pdf" },
           body: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength),
           // Never follow a redirect with the secret attached.
           redirect: "error",
@@ -68,7 +71,8 @@ export function createWebIntakeStorage(opts: WebIntakeOptions): IntakeStorage {
         return path;
       }
       if (res.status === 401) {
-        warn("web API rejected the gateway secret (401): check GATEWAY_SHARED_SECRET on both sides");
+        warn("web API rejected the gateway credentials (401): is this server revoked, or its key rotated? (or check GATEWAY_SHARED_SECRET on both sides)");
+        opts.onUnauthorized?.();
         throw new Error("intake upload failed: the web app rejected the gateway credentials");
       }
       if (res.status === 404 && json.error === undefined) {

@@ -59,8 +59,8 @@ function looksLikePdf(bytes: Uint8Array): boolean {
 }
 
 export async function PUT(request: Request) {
-  const denied = authenticateGateway(request);
-  if (denied) return denied;
+  const caller = await authenticateGateway(request);
+  if (caller instanceof Response) return caller;
 
   const deviceId = new URL(request.url).searchParams.get("deviceId") ?? "";
   if (!UUID.test(deviceId)) return gatewayError(400, "invalid_request", "deviceId must be a device id.");
@@ -68,7 +68,7 @@ export async function PUT(request: Request) {
   const supabase = createServiceRoleClient();
   try {
     // Checked before the body is read: an unknown or turned-off device costs no disk and no memory.
-    const lookup = await loadUsableDevice(supabase, deviceId);
+    const lookup = await loadUsableDevice(supabase, deviceId, caller);
     if (!lookup.ok) return lookup.response;
 
     const body = await readCapped(request, MAX_INTAKE_BYTES);

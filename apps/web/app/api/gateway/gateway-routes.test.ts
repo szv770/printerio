@@ -16,6 +16,7 @@ import { POST as finalizePOST } from "./jobs/finalize/route";
 import { GET as statusGET } from "./jobs/[jobId]/route";
 import { POST as cancelPOST } from "./jobs/[jobId]/cancel/route";
 import { PUT as intakePUT } from "./intake/route";
+import { hashDeviceSecret } from "@/lib/agent-auth";
 // Files now live in the print server's file store (lib/files/store.ts); its calls are routed onto the current fake,
 // which records them as "storage:<bucket>" exactly as it did for Supabase Storage.
 vi.mock("@/lib/files/store", async (importOriginal) => ({
@@ -629,5 +630,75 @@ describe("PUT /api/gateway/intake (the gateway hands over a print-dialog PDF)", 
     const res = await intakePUT(putIntake(PDF_BYTES));
     expect(res.status).toBe(507);
     expect(await res.json()).toMatchObject({ error: "disk_full" });
+  });
+});
+
+describe("server key (a print server signing in with its own key)", () => {
+  const AGENT_ID = "77777777-7777-4777-8777-777777777777";
+  const AGENT_SECRET = "server-secret-value-123";
+  const OTHER_ORG = "88888888-8888-4888-8888-888888888888";
+  const serverAuth = `Bearer ${AGENT_ID}.${AGENT_SECRET}`;
+
+  function useServerAgent(agent: { status?: string; organization_id?: string } | null, over: Parameters<typeof standardResponder>[0] = {}) {
+    const base = standardResponder(over);
+    use((call) => {
+      if (call.table === "agents" && call.op === "select") {
+        return ok(
+          agent && {
+            id: AGENT_ID,
+            organization_id: agent.organization_id ?? ORG_ID,
+            status: agent.status ?? "active",
+            paused: false,
+            device_secret_hash: hashDeviceSecret(AGENT_SECRET),
+          },
+        );
+      }
+      return base(call);
+    });
+  }
+
+  it("resolves a device of its own school", async () => {
+    useServerAgent({});
+    const res = await resolvePOST(req("/api/gateway/device/resolve", { tokenHash: HASH }, { auth: serverAuth }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ deviceId: DEVICE_ID, organizationId: ORG_ID });
+  });
+
+  it("works even where no shared secret is configured", async () => {
+    delete process.env.GATEWAY_SHARED_SECRET;
+    useServerAgent({});
+    const res = await resolvePOST(req("/api/gateway/device/resolve", { tokenHash: HASH }, { auth: serverAuth }));
+    expect(res.status).toBe(200);
+  });
+
+  it("treats another school's device as not registered, on every device route", async () => {
+    useServerAgent({ organization_id: OTHER_ORG });
+    const resolve = await resolvePOST(req("/api/gateway/device/resolve", { tokenHash: HASH }, { auth: serverAuth }));
+    expect(resolve.status).toBe(404);
+    expect(await resolve.json()).toMatchObject({ error: "unknown_device" });
+    const events = await eventsPOST(req("/api/gateway/events", { deviceId: DEVICE_ID, type: "info" }, { auth: serverAuth }));
+    expect(events.status).toBe(404);
+    const cancel = await cancelPOST(req(`/api/gateway/jobs/${JOB_ID}/cancel`, { deviceId: DEVICE_ID }, { auth: serverAuth }), jobParams);
+    expect(cancel.status).toBe(404);
+    const intake = await intakePUT(putIntake(PDF_BYTES, { auth: serverAuth }));
+    expect(intake.status).toBe(404);
+    expect(createPrintJob).not.toHaveBeenCalled();
+  });
+
+  it("does not show another school's job status", async () => {
+    useServerAgent({ organization_id: OTHER_ORG }, { job: { id: JOB_ID, organization_id: ORG_ID, status: "approved" } });
+    const res = await statusGET(req(`/api/gateway/jobs/${JOB_ID}?deviceId=${DEVICE_ID}`, undefined, { auth: serverAuth }), jobParams);
+    expect(res.status).toBe(404);
+  });
+
+  it("refuses a wrong secret, an unknown server and a revoked server", async () => {
+    useServerAgent({});
+    const wrong = await resolvePOST(req("/api/gateway/device/resolve", { tokenHash: HASH }, { auth: `Bearer ${AGENT_ID}.nope` }));
+    expect(wrong.status).toBe(401);
+    useServerAgent(null);
+    expect((await resolvePOST(req("/api/gateway/device/resolve", { tokenHash: HASH }, { auth: serverAuth }))).status).toBe(401);
+    useServerAgent({ status: "revoked" });
+    expect((await resolvePOST(req("/api/gateway/device/resolve", { tokenHash: HASH }, { auth: serverAuth }))).status).toBe(401);
+    expect(fake.calls.some((c) => c.table === "member_devices")).toBe(false);
   });
 });

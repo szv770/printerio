@@ -29,6 +29,16 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   one-time links; price per page + monthly report.
 
 ## In progress
+- **Per-server keys, step 1 (PR "Gateway signs in with its server's key")**: the gateway reads the agent's stored key
+  (DPAPI file in C:\ProgramData\Printio\Agent) and sends `agentId.secret`; every /api/gateway route now refuses devices
+  and jobs of other schools for such a caller (404) and a revoked server gets 401. The old GATEWAY_SHARED_SECRET still
+  works for one release (print server page shows a note while it is used). Untested on the real PC. Owner check after
+  Update server: gateway log line `gateway credentials {"kind":"server-key"}`, and print once from the print dialog.
+  Then: remove GATEWAY_SHARED_SECRET from both .env files, and a later PR drops the shared-secret path.
+- **Next big direction (owner, 2026-12-20): each school's server runs its own Printio.** Plan + owner's choices:
+  `docs/PLAN-SCHOOL-SERVERS.md` (data on the school server via local Postgres + PostgREST, hub-brokered sign-in,
+  hub email relay). Replaces phase D's Supabase tokens. Next: step 1, the local-database spike in a container.
+  On the print server page the owner can now see "Print dialog: signs in with this server's own key" (no logs needed).
 - **BUG (owner, 2026-12-19), WORKING NOW (owner, 2026-12-20, after updating: Hebrew-only preview shows; font was the uploaded SBL Hebrew, 314 KB, no Latin). Cause never found; if it comes back, ask for the "(Reason: ...)" text:** Library > Daily study, choosing only the original text (no English translation):
   the next page (choose layout) shows "network error loading booklet" plus another error. Seen on 2 devices; on the Pixel 8 the
   same study WITH English worked. Also: it adds a cover page with no option to leave it out.

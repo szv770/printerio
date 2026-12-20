@@ -19,15 +19,15 @@ const MAX_DETAIL_BYTES = 4000;
  * Appends to device_events and updates last_seen_at / last_user_agent / first_job_at.
  */
 export async function POST(request: Request) {
-  const denied = authenticateGateway(request);
-  if (denied) return denied;
+  const caller = await authenticateGateway(request);
+  if (caller instanceof Response) return caller;
 
   const body = await parseBody(request, bodySchema);
   if (!body.ok) return body.response;
 
   try {
     const supabase = createServiceRoleClient();
-    const device = await loadUsableDevice(supabase, body.data.deviceId);
+    const device = await loadUsableDevice(supabase, body.data.deviceId, caller);
     if (!device.ok) return device.response;
 
     const detail = body.data.detail && JSON.stringify(body.data.detail).length <= MAX_DETAIL_BYTES ? body.data.detail : undefined;

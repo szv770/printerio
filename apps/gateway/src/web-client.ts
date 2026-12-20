@@ -68,7 +68,10 @@ export class WebUnavailableError extends Error {}
 
 export interface WebClientOptions {
   baseUrl: string;
-  secret: string;
+  /** The bearer credential: a fixed value, or a function read on every call (the server key can be re-read). */
+  secret: string | (() => string);
+  /** Called on a 401, so the caller can re-read the server key (the agent may have rotated it). */
+  onUnauthorized?: () => void;
   timeoutMs?: number;
   /** Finalize downloads, preflights and runs policy server-side, so it gets a longer timeout. */
   finalizeTimeoutMs?: number;
@@ -118,7 +121,7 @@ export function createWebClient(opts: WebClientOptions): WebApi {
       res = await f(`${base}${path}`, {
         method,
         headers: {
-          authorization: `Bearer ${opts.secret}`,
+          authorization: `Bearer ${typeof opts.secret === "function" ? opts.secret() : opts.secret}`,
           ...(body !== undefined ? { "content-type": "application/json" } : {}),
         },
         body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -129,7 +132,8 @@ export function createWebClient(opts: WebClientOptions): WebApi {
     }
     if (res.status >= 500) throw new WebUnavailableError(`web API answered ${res.status}`);
     if (res.status === 401) {
-      warn("web API rejected the gateway secret (401): check GATEWAY_SHARED_SECRET on both sides");
+      warn("web API rejected the gateway credentials (401): is this server revoked, or its key rotated? (or check GATEWAY_SHARED_SECRET on both sides)");
+      opts.onUnauthorized?.();
       throw new WebUnavailableError("web API rejected the gateway credentials");
     }
     let json: Record<string, unknown> = {};
