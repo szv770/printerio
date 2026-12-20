@@ -29,7 +29,7 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   one-time links; price per page + monthly report.
 
 ## In progress
-- **BUG (owner, 2026-12-19), being looked into:** Library > Daily study, choosing only the original text (no English translation):
+- **BUG (owner, 2026-12-19), WORKING NOW (owner, 2026-12-20, after updating: Hebrew-only preview shows; font was the uploaded SBL Hebrew, 314 KB, no Latin). Cause never found; if it comes back, ask for the "(Reason: ...)" text:** Library > Daily study, choosing only the original text (no English translation):
   the next page (choose layout) shows "network error loading booklet" plus another error. Seen on 2 devices; on the Pixel 8 the
   same study WITH English worked. Also: it adds a cover page with no option to leave it out.
   Findings (2026-12-20): not reproduced. Hebrew-only builds, passes the print checks and previews (bound right) with the repo's
@@ -58,7 +58,7 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   (migration 0061), copies up to 999, the 300-sheet block is gone. End-of-day: held big print-dialog jobs expire at the next
   local midnight (`organization_settings.timezone`, migration 0062, Admin > Settings); the 08:00 sweep marks them expired.
   Duplicate guard built 2026-12-17 (same person + same file + same settings within 2 min; no migration). Per-printer
-  limits built 2026-12-17 (printer Access page, managers + admins, lower limit asks first, migration 0063, applied to the live DB 2026-12-17). Next migration: 0066. 0065 (print presets) applied to the live DB 2026-12-18. Dark mode + Larger text (per device, Profile > Look) built 2026-12-18, no migration. 2026-12-19 polish: printed tick + steps fill (reduce-motion backstop in globals.css), phone Users list folds to one line, approvals card lost its orange strip and filled reason box (owner: thick coloured edges look AI-made - avoid them).
+  limits built 2026-12-17 (printer Access page, managers + admins, lower limit asks first, migration 0063, applied to the live DB 2026-12-17). Next migration: 0066. 0065 (print presets) applied to the live DB 2026-12-18. Dark mode + Larger text (per device, Profile > Look) built 2026-12-18, no migration. 2026-12-19 polish: printed tick + steps fill (reduce-motion backstop in globals.css), phone Users list folds to one line, approvals card lost its orange strip and filled reason box (owner: thick coloured edges look AI-made - avoid them). 2026-12-20 "slightly more sleek": card radius 14px (controls 10px), one-line card shadow, section/stat icons plain (no tinted squares).
 - **Files on the print server's disk (2026-12-17, owner: "full move", every future server keeps its own files):**
   `apps/web/lib/files/` (store shaped like the Supabase bucket API, several drives via `PRINTIO_FILES_DIRS` ";"-separated,
   default `C:\ProgramData\Printio\files`, 1 GB kept free `PRINTIO_FILES_RESERVE_MB`; when only that is left a job may still use it down to 100 MB `PRINTIO_FILES_FLOOR_MB` to PRINT, and its files are deleted as soon as it completes: `finishing.deleteAfterPrint`), signed links `/api/files/<token>`

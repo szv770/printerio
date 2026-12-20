@@ -46,13 +46,13 @@
   --color-danger-ink: #7f1d1d;
 
   /* radii: controls < cards < overlays */
-  --radius-control: 0.875rem;
-  --radius-card: 1.25rem;
+  --radius-control: 0.625rem;
+  --radius-card: 0.875rem;
   --radius-pill: 999px;
 
   /* soft layered shadows */
   --shadow-xs: 0 1px 2px rgb(40 30 10 / 0.06);
-  --shadow-card: 0 1px 2px rgb(40 30 10 / 0.04), 0 4px 14px -6px rgb(40 30 10 / 0.10);
+  --shadow-card: 0 1px 2px rgb(40 30 10 / 0.04);
   --shadow-pop: 0 1px 2px rgb(40 30 10 / 0.06), 0 8px 24px -4px rgb(40 30 10 / 0.16), 0 24px 48px -12px rgb(40 30 10 / 0.18);
 
   /* focus ring: 2px gap + 2px accent, visible on any surface */
@@ -103,7 +103,7 @@ html[data-theme="dark"] {
   --color-danger-ink: #fecaca;
 
   --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 14px -6px rgb(0 0 0 / 0.5);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
   --shadow-pop: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -4px rgb(0 0 0 / 0.55), 0 24px 48px -12px rgb(0 0 0 / 0.6);
 }
 @media (prefers-color-scheme: dark) {
@@ -141,7 +141,7 @@ html[data-theme="dark"] {
     --color-danger-ink: #fecaca;
 
     --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
-    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 14px -6px rgb(0 0 0 / 0.5);
+    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
     --shadow-pop: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -4px rgb(0 0 0 / 0.55), 0 24px 48px -12px rgb(0 0 0 / 0.6);
   }
 }
