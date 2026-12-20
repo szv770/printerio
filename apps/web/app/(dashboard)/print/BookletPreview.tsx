@@ -1,5 +1,6 @@
 "use client";
 
+import { errorReason } from "@/lib/ui/error-reason";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Spinner } from "@/components/ui";
@@ -131,6 +132,7 @@ export function BookletPreview({ data }: { data: BookletPreviewData }) {
   const [doc, setDoc] = useState<Doc | null>(null);
   const [sides, setSides] = useState(data.sheets * 2);
   const [failed, setFailed] = useState(false);
+  const [failReason, setFailReason] = useState<string | null>(null);
   const [someBlank, setSomeBlank] = useState(false);
   // The real sheet shape (Letter landscape for a regular booklet, 11x17 landscape for the large one), known after page 1.
   const [ratio, setRatio] = useState(792 / 612);
@@ -156,8 +158,12 @@ export function BookletPreview({ data }: { data: BookletPreviewData }) {
         setRatio(base.width / base.height);
         setSides(pdf.numPages);
         setDoc(loaded);
-      } catch {
-        if (!cancelled) setFailed(true);
+      } catch (e) {
+        console.error("booklet preview could not be drawn", e);
+        if (!cancelled) {
+          setFailed(true);
+          setFailReason(errorReason(e));
+        }
       }
     })();
     return () => {
@@ -257,7 +263,7 @@ export function BookletPreview({ data }: { data: BookletPreviewData }) {
           <Side key={i} i={i} ratio={ratio} root={scroller} draw={draw} failed={failed} onBlank={onBlank} />
         ))}
       </div>
-      {failed && <p className="mt-2 text-sm text-[var(--color-danger)]">The preview could not be drawn in this browser. Printing is not affected.</p>}
+      {failed && <p className="mt-2 text-sm text-[var(--color-danger)]">The preview could not be drawn in this browser. Printing is not affected.{failReason ? ` (Reason: ${failReason})` : ""}</p>}
       {!failed && someBlank && (
         <p className="mt-2 text-sm text-[var(--color-warning-ink)]">Some pages could not be drawn here, so they may look blank. The booklet itself is still built and will print normally.</p>
       )}

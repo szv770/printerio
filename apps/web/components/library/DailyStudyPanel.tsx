@@ -1,5 +1,6 @@
 "use client";
 
+import { withReason } from "@/lib/ui/error-reason";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ChevronLeft, ChevronRight, Printer } from "lucide-react";
@@ -48,6 +49,7 @@ const HEBREW_FAMILY_KEY = "printio.daily.hebrewFamily";
 const LATIN_FAMILY_KEY = "printio.daily.latinFamily";
 const ROLES_KEY = "printio.daily.fontRoles";
 const COLUMNS_KEY = "printio.daily.columns";
+const COVER_KEY = "printio.daily.cover";
 const readSaved = (key: string): string | null => {
   try {
     return localStorage.getItem(key);
@@ -134,6 +136,7 @@ export function DailyStudyPanel({ api }: { /** Stand-ins for the server actions,
   const [language, setLanguage] = useState<Language>("both");
   const [sheet, setSheet] = useState<"letter" | "tabloid">("letter");
   const [columns, setColumns] = useState<ColumnSplit>("auto");
+  const [cover, setCover] = useState(true);
   const [error, setError] = useState<string | undefined>();
   const [fonts, setFonts] = useState<FontOption[]>([]);
   const [facts, setFacts] = useState<Record<string, FontFacts>>({});
@@ -153,6 +156,7 @@ export function DailyStudyPanel({ api }: { /** Stand-ins for the server actions,
       setDate(localIsoDate());
       const saved = readSaved(COLUMNS_KEY);
       if (saved === "auto" || saved === "even" || saved === "wider" || saved === "much") setColumns(saved);
+      if (readSaved(COVER_KEY) === "off") setCover(false);
     }, 0);
     return () => clearTimeout(t);
   }, []);
@@ -260,6 +264,7 @@ export function DailyStudyPanel({ api }: { /** Stand-ins for the server actions,
           language,
           sheet,
           columns,
+          cover,
           ...resolveFontIds({ language, hebrew: hebrewPlan, hebrewOverrides: overrides.he, english: englishPlan, englishOverrides: overrides.en }),
         });
         if (!res.ok) return setError(res.message);
@@ -268,8 +273,9 @@ export function DailyStudyPanel({ api }: { /** Stand-ins for the server actions,
         if (notes.length > 0) return setHeld({ file, direction: res.direction, notes, font: !!res.fontWarning });
         putBuiltBooklet(file);
         router.push(builderPrintUrl(res.direction, sheet));
-      } catch {
-        setError("Something went wrong on our side. Try again.");
+      } catch (e) {
+        console.error("daily study build failed", e);
+        setError(withReason("Something went wrong on our side. Try again.", e));
       }
     });
   }
@@ -391,6 +397,15 @@ export function DailyStudyPanel({ api }: { /** Stand-ins for the server actions,
               />
             </>
           )}
+          <Checkbox
+            label="Front page"
+            description="A first page with the dates and what is inside. Off: the text starts on page 1 under a title."
+            checked={cover}
+            onChange={(e) => {
+              setCover(e.target.checked);
+              saveChoice(COVER_KEY, e.target.checked ? "on" : "off");
+            }}
+          />
           <Segmented<Language>
             label="Language"
             value={language}
@@ -463,7 +478,7 @@ export function DailyStudyPanel({ api }: { /** Stand-ins for the server actions,
               {language !== "he" && <RoleSelects heading="English" plan={englishPlan} overrides={overrides.en} onChange={(role, v) => setOverride("en", role, v)} />}
             </div>
           </Collapsible>
-          <p className="text-[13px] text-[var(--color-muted)]">The text fills every page edge to edge, using the fewest sheets that stay easy to read. The front page lists what is inside. Hebrew-only booklets bind on the right.</p>
+          <p className="text-[13px] text-[var(--color-muted)]">The text fills every page edge to edge, using the fewest sheets that stay easy to read. {cover ? "The front page lists what is inside. " : ""}Hebrew-only booklets bind on the right.</p>
           {error && <FormError message={error} />}
           {held && (
             <div role="alert" className="space-y-2 rounded-[var(--radius-control)] border border-[var(--color-border-strong)] p-3 text-sm">

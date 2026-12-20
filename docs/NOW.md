@@ -32,6 +32,10 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
 - **BUG (owner, 2026-12-19), being looked into:** Library > Daily study, choosing only the original text (no English translation):
   the next page (choose layout) shows "network error loading booklet" plus another error. Seen on 2 devices; on the Pixel 8 the
   same study WITH English worked. Also: it adds a cover page with no option to leave it out.
+  Findings (2026-12-20): not reproduced. Hebrew-only builds, passes the print checks and previews (bound right) with the repo's
+  fixtures; the only branch between the two choices is the binding side (rtl). No daily job on 12-18/19 besides the English one,
+  so it failed before Print. Not yet tested: the org's uploaded Hebrew fonts. Now the error lines end with "(Reason: ...)" and the
+  browser console logs the error: ask the owner for the exact text after "Update server". Front page is now a choice (saved per device).
 - **Rebuilding account A's batch 2 on top of #147** (branch `claude/pensive-mccarthy-0g9v76`). Its old commits built a second,
   different printer access (`printer_access` table, `restricted` column) - DROPPED, #147's version wins. Still to carry over from
   those commits (67cec92 file types, d7243d3 More options, 5940a74 security review):

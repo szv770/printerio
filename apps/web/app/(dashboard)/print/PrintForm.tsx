@@ -1,5 +1,6 @@
 "use client";
 
+import { withReason } from "@/lib/ui/error-reason";
 import { printerStatusLabel } from "@/lib/printers/status-label";
 import { useActionState, useEffect, useRef, useState, startTransition } from "react";
 import { AlertTriangle, BookOpen, FileText, FileUp, ListOrdered, Lock, Minus, Palette, Paperclip, Plus, Printer, SlidersHorizontal } from "lucide-react";
@@ -707,8 +708,12 @@ export function PrintForm({
         signature,
         data: { pdfUrl: res.pdfUrl, bindingSide: res.bindingSide, sheets: res.sheets, blankPagesAdded: res.blankPagesAdded },
       });
-    } catch {
-      setPreview({ status: "error", error: "The preview didn't load (the connection dropped or the file is too large to preview). Printing is not affected." });
+    } catch (e) {
+      console.error("booklet preview failed", e);
+      setPreview({
+        status: "error",
+        error: withReason("The preview didn't load (the connection dropped or the file is too large to preview). Printing is not affected.", e),
+      });
     }
   }
 

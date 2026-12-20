@@ -225,6 +225,8 @@ export interface BuildDailyInput {
   sheet: "letter" | "tabloid";
   /** Both languages side by side: how the width is shared. Default "auto" (measured; English usually gets more). */
   columns?: ColumnSplit;
+  /** A front page with the dates and what is inside. Default on; off starts the text on page 1 under a title. */
+  cover?: boolean;
   /** An uploaded Hebrew font of the member's organization (the Hebrew text); leave out for Printio's own (Ezra SIL). */
   fontId?: string | null;
   /** An uploaded Hebrew font for the Hebrew titles (the family's Bold); leave out to use the same font as the text. */
@@ -332,7 +334,7 @@ export async function buildDailyBookletAction(input: BuildDailyInput): Promise<B
       page: tabloid ? { width: 612, height: 792 } : { width: 396, height: 612 },
       margin: tabloid ? 40 : 28,
       credit: DAILY_CREDIT,
-      cover: { ...when, contents: merged.contents },
+      ...(input?.cover === false ? {} : { cover: { ...when, contents: merged.contents } }),
       footer: { text: when.dateEn, textHe: when.dateHe },
       hebrewFont,
       titleFont,
