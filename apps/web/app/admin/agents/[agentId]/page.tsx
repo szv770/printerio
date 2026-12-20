@@ -17,7 +17,7 @@ import { AgentDetail } from "./AgentDetail";
 import { CommandAutoRefresh } from "./CommandAutoRefresh";
 import { refreshIntervalMs } from "@/lib/ui/command-refresh";
 import { deriveWebUpdateView } from "@/lib/web-update-status";
-import { lastSharedSecretUse } from "@/lib/gateway/http";
+import { lastServerKeyUse, lastSharedSecretUse } from "@/lib/gateway/http";
 
 /** How many recently-issued remote commands to show. Enough to see whether the
  *  button you just pressed was actually picked up and what the Agent answered,
@@ -142,6 +142,7 @@ export default async function AgentDetailPage({ params }: { params: Promise<{ ag
   // Rollback watch: a print-dialog gateway still signing in with the old shared password (this website process, last day).
   const sharedUse = lastSharedSecretUse();
   const oldGatewaySignIn = session.membership.role === "org_admin" && sharedUse !== null && nowMs - sharedUse.getTime() < 24 * 60 * 60 * 1000;
+  const keyUse = lastServerKeyUse(agent.id);
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -160,6 +161,12 @@ export default async function AgentDetailPage({ params }: { params: Promise<{ ag
         description={agent.hostname ? `${agent.hostname} — ${connection.detail}` : connection.detail}
       />
 
+      {keyUse ? (
+        <p data-testid="gateway-server-key" className="mb-4 flex items-start gap-2 text-sm text-[var(--color-muted)]">
+          <span aria-hidden className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--color-success)]" />
+          <span>Print dialog: signs in with this server&apos;s own key (last {keyUse.toLocaleString()}).</span>
+        </p>
+      ) : null}
       {oldGatewaySignIn ? (
         <p data-testid="old-gateway-secret" className="mb-4 flex items-start gap-2 text-sm text-[var(--color-muted)]">
           <span aria-hidden className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--ink-y)]" />

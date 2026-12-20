@@ -44,6 +44,12 @@ export interface GatewayCaller {
 const SERVER_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\./i;
 
 let lastSharedSecretUseAt: number | null = null;
+const lastServerKeyUseAt = new Map<string, number>();
+/** When this server's gateway last signed in with the server's own key (this process only), or null. */
+export function lastServerKeyUse(agentId: string): Date | null {
+  const at = lastServerKeyUseAt.get(agentId);
+  return at === undefined ? null : new Date(at);
+}
 /** When a gateway last signed in with the old shared secret (this process only), or null. */
 export function lastSharedSecretUse(): Date | null {
   return lastSharedSecretUseAt === null ? null : new Date(lastSharedSecretUseAt);
@@ -61,6 +67,7 @@ export async function authenticateGateway(request: Request): Promise<GatewayCall
   if (SERVER_KEY.test(provided)) {
     const agent = await authenticateAgentRequest(request).catch(() => null);
     if (!agent) return gatewayError(401, "unauthorized", "Missing or wrong gateway credentials.");
+    lastServerKeyUseAt.set(agent.id, Date.now());
     return { organizationId: agent.organizationId, agentId: agent.id };
   }
 
