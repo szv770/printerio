@@ -125,7 +125,7 @@ export function Collapsible({
           className="flex min-h-14 w-full items-center gap-3 rounded-[var(--radius-card)] px-4 py-3 text-left transition-colors hover:bg-[var(--color-surface-2)] focus-visible:outline-none focus-visible:shadow-[var(--ring)] sm:px-5"
         >
           {icon && (
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--color-primary-soft)] text-[var(--color-primary)]">
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center text-[var(--color-muted)] [&_svg]:h-[18px] [&_svg]:w-[18px]">
               {icon}
             </span>
           )}

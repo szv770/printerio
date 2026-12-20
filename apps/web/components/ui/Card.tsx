@@ -36,7 +36,7 @@ export function CardHeader({
     <div className="mb-4 flex items-start justify-between gap-3">
       <div className="flex min-w-0 items-start gap-3">
         {Icon && (
-          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--color-primary-soft)] text-[var(--color-primary)]">
+          <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center text-[var(--color-muted)] [&_svg]:h-[18px] [&_svg]:w-[18px]">
             <Icon className="h-4 w-4" aria-hidden="true" />
           </span>
         )}
