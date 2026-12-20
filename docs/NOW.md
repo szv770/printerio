@@ -29,6 +29,16 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   one-time links; price per page + monthly report.
 
 ## In progress
+- **Per-server keys, step 1 (PR "Gateway signs in with its server's key")**: the gateway reads the agent's stored key
+  (DPAPI file in C:\ProgramData\Printio\Agent) and sends `agentId.secret`; every /api/gateway route now refuses devices
+  and jobs of other schools for such a caller (404) and a revoked server gets 401. The old GATEWAY_SHARED_SECRET still
+  works for one release (print server page shows a note while it is used). Untested on the real PC. Owner check after
+  Update server: gateway log line `gateway credentials {"kind":"server-key"}`, and print once from the print dialog.
+  Then: remove GATEWAY_SHARED_SECRET from both .env files, and a later PR drops the shared-secret path.
+- **Direction from the owner (2026-12-20), to plan before step 2:** "less rely on my Supabase account" - each school's
+  server should do more of its own work (sign-ins, keys, notifications) instead of everything going through the owner's
+  Supabase. The owner first picked "full Supabase 1-hour tokens" for phase D, then raised this; step 2 (token swap +
+  database functions) is paused until that is planned with the owner. See TARGET-ARCHITECTURE.md sec 5-6.
 - **BUG (owner, 2026-12-19), WORKING NOW (owner, 2026-12-20, after updating: Hebrew-only preview shows; font was the uploaded SBL Hebrew, 314 KB, no Latin). Cause never found; if it comes back, ask for the "(Reason: ...)" text:** Library > Daily study, choosing only the original text (no English translation):
   the next page (choose layout) shows "network error loading booklet" plus another error. Seen on 2 devices; on the Pixel 8 the
   same study WITH English worked. Also: it adds a cover page with no option to leave it out.

@@ -45,8 +45,8 @@ async function deleteIntake(path: string) {
  * Intake objects are kept only when we answer 5xx, so the gateway can retry without re-uploading.
  */
 export async function POST(request: Request) {
-  const denied = authenticateGateway(request);
-  if (denied) return denied;
+  const caller = await authenticateGateway(request);
+  if (caller instanceof Response) return caller;
 
   const body = await parseBody(request, bodySchema);
   if (!body.ok) return body.response;
@@ -60,7 +60,7 @@ export async function POST(request: Request) {
 
   const supabase = createServiceRoleClient();
   try {
-    const lookup = await loadUsableDevice(supabase, deviceId);
+    const lookup = await loadUsableDevice(supabase, deviceId, caller);
     if (!lookup.ok) return lookup.response;
     const { device, member } = lookup;
 

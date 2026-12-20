@@ -2,7 +2,10 @@ import { z } from "zod";
 
 const schema = z.object({
   WEB_BASE_URL: z.string().url(),
-  GATEWAY_SHARED_SECRET: z.string().min(32, "GATEWAY_SHARED_SECRET must be at least 32 characters"),
+  /** Old rollback path: the gateway now signs in with this server's own key (src/server-key.ts). Optional; kept for one release. */
+  GATEWAY_SHARED_SECRET: z.string().min(32, "GATEWAY_SHARED_SECRET must be at least 32 characters").optional(),
+  /** Where the Printio agent keeps its stored key; defaults to the agent's own default folder. */
+  PRINTIO_LOCAL_STORAGE_PATH: z.string().optional(),
   /** No longer used: documents go to the web app (PUT /api/gateway/intake). Still accepted so an old .env keeps starting. */
   SUPABASE_URL: z.string().url().optional(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
@@ -29,7 +32,8 @@ const schema = z.object({
 
 export interface GatewayConfig {
   webBaseUrl: string;
-  sharedSecret: string;
+  sharedSecret?: string;
+  agentStoragePath?: string;
   baseDomain: string;
   port: number;
   printerName: string;
@@ -56,6 +60,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
   return {
     webBaseUrl: e.WEB_BASE_URL.replace(/\/+$/, ""),
     sharedSecret: e.GATEWAY_SHARED_SECRET,
+    agentStoragePath: e.PRINTIO_LOCAL_STORAGE_PATH?.trim() || undefined,
     baseDomain: e.BASE_DOMAIN.toLowerCase().replace(/^\.+/, ""),
     port: e.PORT,
     printerName: e.PRINTER_NAME,

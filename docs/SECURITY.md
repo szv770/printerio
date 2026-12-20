@@ -7,7 +7,7 @@ Written for the owner. No jargon. Last reviewed 2026-10-26 (two independent read
 1. **Cut the front door.** Turn off the print gateway computer (or unplug its network). This is the only part of Printio that is open to the internet, and it holds the most access. Staff can still use the website; only printing from the phone/laptop print dialog stops.
 2. **Rotate the keys** (a new key makes the old, possibly stolen one useless):
    - Supabase dashboard -> Project settings -> API: reset the **service role key** and the JWT secret. Then paste the new service role key into Vercel (Project -> Settings -> Environment Variables) and on the gateway and agent computers, and redeploy.
-   - Vercel -> Environment Variables: change `GATEWAY_SHARED_SECRET` (and `CRON_SECRET`), set the same new value on the gateway computer, redeploy.
+   - The print-dialog gateway signs in with its print server's own key (since the per-server-keys PR). To cut one server off, revoke or rotate it on Admin -> Print servers: its agent and its gateway both lose access at once. If the old `GATEWAY_SHARED_SECRET` is still set on the website, change it (and `CRON_SECRET`) there and on the gateway computer, or remove it from both.
 3. **Look at what happened:** Printio -> Admin -> Audit log, and Admin -> All jobs. Look for jobs, people or settings you do not recognise. Supabase dashboard -> Logs shows sign-ins.
 4. **Remove people:** Admin -> Users -> the person -> Remove / disable. Revoke devices you do not recognise (Admin -> Devices).
 5. **Tell me** (the next session) exactly what you saw. Do not delete anything yet: the logs are the evidence.

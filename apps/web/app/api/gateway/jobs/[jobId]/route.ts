@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { logger } from "@/lib/logger";
-import { authenticateGateway, gatewayError, jobMessage, jobWaitingKind } from "@/lib/gateway/http";
+import { authenticateGateway, gatewayError, jobMessage, jobWaitingKind, outsideCallerSchool } from "@/lib/gateway/http";
 
 const idSchema = z.string().uuid();
 
@@ -11,8 +11,8 @@ const idSchema = z.string().uuid();
  * A revoked device can still read the state of jobs it already sent.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ jobId: string }> }) {
-  const denied = authenticateGateway(request);
-  if (denied) return denied;
+  const caller = await authenticateGateway(request);
+  if (caller instanceof Response) return caller;
 
   const { jobId } = await params;
   const deviceId = new URL(request.url).searchParams.get("deviceId");
@@ -23,13 +23,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ jobI
     const supabase = createServiceRoleClient();
     const { data: job, error } = await supabase
       .from("print_jobs")
-      .select("id, status, held_reason, policy_reasons, error_message")
+      .select("id, organization_id, status, held_reason, policy_reasons, error_message")
       .eq("id", jobId)
       .eq("device_id", deviceId as string)
       .eq("source", "ipp")
       .maybeSingle();
     if (error) return gatewayError(500, "internal_error", "Could not look up the job.");
-    if (!job) return gatewayError(404, "unknown_job", "Job not found.");
+    if (!job || outsideCallerSchool(caller, job.organization_id)) return gatewayError(404, "unknown_job", "Job not found.");
 
     const message = jobMessage({
       status: job.status,

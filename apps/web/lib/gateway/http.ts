@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ZodType } from "zod";
 import type { Database } from "@/lib/database.types";
 import { getGatewayEnv } from "@/lib/env";
+import { authenticateAgentRequest } from "@/lib/agent-auth";
 import { DEVICE_COLUMNS, type DeviceRow } from "@/lib/devices/devices";
 import { friendlyFailureMessage } from "@/lib/job-failure";
 import { jobWaiting } from "@/lib/job-waiting";
@@ -27,11 +28,42 @@ export function secretsMatch(provided: string, expected: string): boolean {
 }
 
 /**
- * Checks `Authorization: Bearer <GATEWAY_SHARED_SECRET>`. Returns null when the caller is the gateway, otherwise
- * the response to send: 401 for a missing/wrong secret, 503 when this deployment has no secret configured (so a
- * misconfiguration is visible, and nothing can ever authenticate against an unset secret).
+ * Who is calling a gateway route.
+ * - A print server signing in with its own key (`Bearer <agentId>.<deviceSecret>`, the same key its agent uses): it
+ *   may only touch devices and jobs of its own school (`organizationId`), and loses access the moment the server is
+ *   revoked.
+ * - The old shared secret (`Bearer <GATEWAY_SHARED_SECRET>`): one value for every school, so not scoped
+ *   (`organizationId: null`). Still accepted for one release as the rollback path; every use is remembered so the
+ *   Servers page can say it is still in use.
  */
-export function authenticateGateway(request: Request): Response | null {
+export interface GatewayCaller {
+  organizationId: string | null;
+  agentId: string | null;
+}
+
+const SERVER_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\./i;
+
+let lastSharedSecretUseAt: number | null = null;
+/** When a gateway last signed in with the old shared secret (this process only), or null. */
+export function lastSharedSecretUse(): Date | null {
+  return lastSharedSecretUseAt === null ? null : new Date(lastSharedSecretUseAt);
+}
+
+/**
+ * Checks the caller. Returns the caller, or the response to send: 401 for a missing/wrong credential, 503 when a
+ * shared secret is offered but this deployment has none configured (so a misconfiguration is visible, and nothing
+ * can ever authenticate against an unset secret).
+ */
+export async function authenticateGateway(request: Request): Promise<GatewayCaller | Response> {
+  const header = request.headers.get("authorization") ?? "";
+  const provided = header.startsWith("Bearer ") ? header.slice("Bearer ".length).trim() : "";
+
+  if (SERVER_KEY.test(provided)) {
+    const agent = await authenticateAgentRequest(request).catch(() => null);
+    if (!agent) return gatewayError(401, "unauthorized", "Missing or wrong gateway credentials.");
+    return { organizationId: agent.organizationId, agentId: agent.id };
+  }
+
   let secret: string | null;
   try {
     secret = getGatewayEnv().sharedSecret;
@@ -39,13 +71,16 @@ export function authenticateGateway(request: Request): Response | null {
     secret = null;
   }
   if (!secret) return gatewayError(503, "gateway_not_configured", "The gateway is not set up on this server yet.");
-
-  const header = request.headers.get("authorization") ?? "";
-  const provided = header.startsWith("Bearer ") ? header.slice("Bearer ".length).trim() : "";
   if (!provided || !secretsMatch(provided, secret)) {
     return gatewayError(401, "unauthorized", "Missing or wrong gateway credentials.");
   }
-  return null;
+  lastSharedSecretUseAt = Date.now();
+  return { organizationId: null, agentId: null };
+}
+
+/** True when a server-key caller is asking about another school's row (answer as if it does not exist). */
+export function outsideCallerSchool(caller: GatewayCaller, organizationId: string): boolean {
+  return caller.organizationId !== null && caller.organizationId !== organizationId;
 }
 
 /** Parses the JSON body with a zod schema. Never throws: a bad body is a 400 response. */
@@ -80,14 +115,18 @@ export type DeviceLookup =
  * Never trust a deviceId from the request: it must exist, not be revoked, and its owner must still be an active
  * member of the device's organization. Returns the member the job runs as.
  */
-export async function loadUsableDevice(supabase: Client, deviceId: string): Promise<DeviceLookup> {
+export async function loadUsableDevice(supabase: Client, deviceId: string, caller: GatewayCaller): Promise<DeviceLookup> {
   const { data: device, error } = await supabase.from("member_devices").select(DEVICE_COLUMNS).eq("id", deviceId).maybeSingle();
   if (error) return { ok: false, response: gatewayError(500, "internal_error", "Could not look up the device.") };
   if (!device) return { ok: false, response: gatewayError(404, "unknown_device", "This device is not registered.") };
-  return checkDeviceUsable(supabase, device as unknown as DeviceRow);
+  return checkDeviceUsable(supabase, device as unknown as DeviceRow, caller);
 }
 
-export async function checkDeviceUsable(supabase: Client, device: DeviceRow): Promise<DeviceLookup> {
+/** A device of another school is "not registered" to a server-key caller: it must not even learn it exists. */
+export async function checkDeviceUsable(supabase: Client, device: DeviceRow, caller: GatewayCaller): Promise<DeviceLookup> {
+  if (outsideCallerSchool(caller, device.organization_id)) {
+    return { ok: false, response: gatewayError(404, "unknown_device", "This device is not registered.") };
+  }
   if (device.revoked_at) {
     return { ok: false, response: gatewayError(403, "revoked", "This device was turned off. Add it again from My devices.") };
   }
