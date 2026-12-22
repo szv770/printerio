@@ -72,3 +72,27 @@ export function summarizeAdvanced(c: { punchAvailable: boolean; punch: boolean }
   if (!c.punchAvailable) return "Saved choices";
   return c.punch ? "Hole punch on" : "Hole punch off";
 }
+
+/** Closed "More options" on the Print page: only what is not plain default, so a normal job reads short.
+ *  Booklet lives on the main card, so it is not repeated here. */
+export function summarizeMoreOptions(c: {
+  paperSize?: string | null;
+  pages: string;
+  colorMode?: "bw" | "color" | null;
+  staple: StapleChoice;
+  booklet: BookletChoice;
+  punch: boolean;
+  paperType?: string | null;
+}): string {
+  const parts: string[] = [];
+  if (c.paperSize) parts.push(c.paperSize);
+  parts.push(c.pages);
+  if (c.colorMode) parts.push(c.colorMode === "color" ? "Colour" : "Black & white");
+  if (c.booklet === "none") {
+    const finishing = summarizeFinishing({ staple: c.staple, booklet: "none", punch: false });
+    parts.push(finishing === "No stapling or booklet" ? "No staple" : finishing);
+  }
+  if (c.punch) parts.push("Hole punch");
+  if (c.paperType) parts.push(c.paperType);
+  return parts.join(" · ");
+}

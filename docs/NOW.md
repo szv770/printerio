@@ -29,6 +29,23 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   one-time links; price per page + monthly report.
 
 ## In progress
+- **Per-server keys, step 1 (PR "Gateway signs in with its server's key")**: the gateway reads the agent's stored key
+  (DPAPI file in C:\ProgramData\Printio\Agent) and sends `agentId.secret`; every /api/gateway route now refuses devices
+  and jobs of other schools for such a caller (404) and a revoked server gets 401. The old GATEWAY_SHARED_SECRET still
+  works for one release (print server page shows a note while it is used). Untested on the real PC. Owner check after
+  Update server: gateway log line `gateway credentials {"kind":"server-key"}`, and print once from the print dialog.
+  Then: remove GATEWAY_SHARED_SECRET from both .env files, and a later PR drops the shared-secret path.
+- **Next big direction (owner, 2026-12-20): each school's server runs its own Printio.** Plan + owner's choices:
+  `docs/PLAN-SCHOOL-SERVERS.md` (data on the school server via local Postgres + PostgREST, hub-brokered sign-in,
+  hub email relay). Replaces phase D's Supabase tokens. Next: step 1, the local-database spike in a container.
+  On the print server page the owner can now see "Print dialog: signs in with this server's own key" (no logs needed).
+- **BUG (owner, 2026-12-19), WORKING NOW (owner, 2026-12-20, after updating: Hebrew-only preview shows; font was the uploaded SBL Hebrew, 314 KB, no Latin). Cause never found; if it comes back, ask for the "(Reason: ...)" text:** Library > Daily study, choosing only the original text (no English translation):
+  the next page (choose layout) shows "network error loading booklet" plus another error. Seen on 2 devices; on the Pixel 8 the
+  same study WITH English worked. Also: it adds a cover page with no option to leave it out.
+  Findings (2026-12-20): not reproduced. Hebrew-only builds, passes the print checks and previews (bound right) with the repo's
+  fixtures; the only branch between the two choices is the binding side (rtl). No daily job on 12-18/19 besides the English one,
+  so it failed before Print. Not yet tested: the org's uploaded Hebrew fonts. Now the error lines end with "(Reason: ...)" and the
+  browser console logs the error: ask the owner for the exact text after "Update server". Front page is now a choice (saved per device).
 - **Rebuilding account A's batch 2 on top of #147** (branch `claude/pensive-mccarthy-0g9v76`). Its old commits built a second,
   different printer access (`printer_access` table, `restricted` column) - DROPPED, #147's version wins. Still to carry over from
   those commits (67cec92 file types, d7243d3 More options, 5940a74 security review):
@@ -47,13 +64,34 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   Owner test once 0060 is applied and the new agent runs: (1) home shows green "Printer ready"; (2) Admin > Printers > Kyocera >
   Edit printer lists the trays about a minute later -> "Use suggestions" -> check them -> Save; (3) empty Cassette 2 -> home
   says "Ledger (11x17) is empty" within ~2 min; (4) stop the agent -> grey "not known" after ~7 min. Toner shows only to admins.
-- **Duplicate guard + big-job check (build order item 4): NOT built; paused 2026-12-08 for usage.** Owner's final answers:
+- **Big-job question: built 2026-12-17 (PR after #159)** - website asks, print-dialog jobs held, limits in Admin > Settings
+  (migration 0061), copies up to 999, the 300-sheet block is gone. End-of-day: held big print-dialog jobs expire at the next
+  local midnight (`organization_settings.timezone`, migration 0062, Admin > Settings); the 08:00 sweep marks them expired.
+  Duplicate guard built 2026-12-17 (same person + same file + same settings within 2 min; no migration). Per-printer
+  limits built 2026-12-17 (printer Access page, managers + admins, lower limit asks first, migration 0063, applied to the live DB 2026-12-17). Next migration: 0066. 0065 (print presets) applied to the live DB 2026-12-18. Dark mode + Larger text (per device, Profile > Look) built 2026-12-18, no migration. 2026-12-19 polish: printed tick + steps fill (reduce-motion backstop in globals.css), phone Users list folds to one line, approvals card lost its orange strip and filled reason box (owner: thick coloured edges look AI-made - avoid them). 2026-12-20 "slightly more sleek": card radius 14px (controls 10px), one-line card shadow, section/stat icons plain (no tinted squares).
+- **Files on the print server's disk (2026-12-17, owner: "full move", every future server keeps its own files):**
+  `apps/web/lib/files/` (store shaped like the Supabase bucket API, several drives via `PRINTIO_FILES_DIRS` ";"-separated,
+  default `C:\ProgramData\Printio\files`, 1 GB kept free `PRINTIO_FILES_RESERVE_MB`; when only that is left a job may still use it down to 100 MB `PRINTIO_FILES_FLOOR_MB` to PRINT, and its files are deleted as soon as it completes: `finishing.deleteAfterPrint`), signed links `/api/files/<token>`
+  (agent downloads through them, over the public site URL), resumable 8 MB chunk uploads `/api/uploads/<token>` with a
+  progress bar, old Supabase files moved by the daily 03:00 cleanup (300 per bucket, 60 s budget) then read from Supabase
+  only as a fallback. Folder locked to SYSTEM + Administrators by `tools/self-host/files-folder.ps1` (run on every update).
+  Default largest file 100 MB, editable 1-200 MB in Admin > Settings (migration 0064, applied 2026-12-17). Browser links are same-site (relative); only the agent gets an absolute one. "Delete the file" on a job page
+  already existed and now deletes from the disk. When the website leaves the PC (phase H) the store needs a remote backend
+  that talks to the school's server: the seam is `fileBucket()`.
+- **Watch (owner, 2026-12-17: security is top priority):** bigger files need stronger checks before they reach the PDF
+  tools and the printer (parser exploits, decompression bombs, huge page counts; sandboxed low-rights conversion is in
+  PLAN's threat model), and the server must not get bloated (retention + orphan + abandoned-upload sweeps run daily; add a
+  disk-usage line to Admin > Storage and an alert when free space runs low). Not built yet: keep an eye on both.
+- **Owner's order (2026-12-17):** finish this school's items first (duplicate guard, per-printer limits, uploads to the PC,
+  design polish), then other organizations starting with per-server keys (TARGET-ARCHITECTURE phase D).
+- **#159 (2026-12-17):** one-sided jobs stamp page 1 again (a 102-page one-sided job, 204 with stamped backs, printed
+  nothing on 12-14 and showed "completed"); a job the printer never confirmed now says so on its job page (warning).
+- **Duplicate guard + big-job check (build order item 4): both built (above).** Owner's final answers:
   duplicate = same person + byte-identical file + SAME settings within 2 min; big job = physical sheets x copies, defaults
   1000 B&W / 150 colour, everyone gets the prompt; website asks before creating the job ("Print anyway" / "Yes, print it",
   server re-checks); print-dialog jobs use the EXISTING `held` status (`forcedHeldReason` in `lib/jobs/create-print-job.ts`)
   and are cancelled at END OF DAY (org time zone; add `organization_settings.timezone`, default America/New_York); admins set
   limits in existing Admin > Settings; printer managers set per-printer limits for their OWN printer now (0058 manager role).
-  Next migration number: 0061.
 - **Speed fix part 1: merged (#150), live after the owner's next "Update server"; not tried on the printer yet** (test: two jobs
   sent close together both print in order and both say "Printer confirmed N of N pages"). A printer's next job no longer waits for the
   previous job's page-counter confirmation (PLAN "Speed, measured and fixed"). Part 2 (13% of jobs hang 15+ s fetching the
@@ -62,6 +100,13 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
 - **Build order (owner-confirmed, PLAN rounds 4-9):** (1) speed fix (above);
   (2) batch 2 above; (3) printer status on home (built, above); (4) duplicate guard + big-job check; (5) uploads to the PC (resumable, clear errors);
   (6) design polish with mockups (PLAN "Design direction" + "Front-end answers").
+- **Design polish (in progress, 2026-12-18):** mockups made (Home with status pill + big Print + last 3 jobs + presets; Print page
+  with copies/sides/booklet + "More options"; Job page 4 steps; Admin home "Needs attention"; one Print button on desktop) and sent
+  to the owner. Built so far: Job page 4 plain steps (`PlainJobSteps`, `plainSteps()` in lib/job-progress.ts; the 7-stage
+  stepper stays under "Step by step"); member Home (pill beside the greeting, one big Print, a quiet allowance line
+  instead of the two status cards, last 3 jobs, Print again on printed ones). Presets built (migration 0065, each person their own, max 8). Not built: "N ahead" in the queue (needs a server count that respects RLS). Print page
+  built (one printer = one quiet line; paper size, pages, finishing, colour, paper type, hole punch all under one "More
+  options" with a one-line summary). Not built: Admin "Needs attention", theme/larger text. Each lands as its own small PR merged to the default branch.
 - **Migration 0055 (library cache) is NOT applied** in Supabase. Check what uses it before applying. 0054 and 0058 ARE applied.
 - All owner answers (11 grilling rounds, design, security): `docs/PLAN-2026-12-08.md`.
 

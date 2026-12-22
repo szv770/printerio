@@ -15,6 +15,15 @@ vi.mock("@/lib/jobs/ensure-user-code", () => ({ ensureMemberUserCode: async () =
 import { POST as finalizePOST } from "./jobs/finalize/route";
 import { GET as statusGET } from "./jobs/[jobId]/route";
 import { POST as cancelPOST } from "./jobs/[jobId]/cancel/route";
+import { PUT as intakePUT } from "./intake/route";
+import { hashDeviceSecret } from "@/lib/agent-auth";
+// Files now live in the print server's file store (lib/files/store.ts); its calls are routed onto the current fake,
+// which records them as "storage:<bucket>" exactly as it did for Supabase Storage.
+vi.mock("@/lib/files/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/files/store")>()),
+  fileBucket: (bucket: string) => (fake.client as unknown as { storage: { from(b: string): unknown } }).storage.from(bucket),
+}));
+
 
 const SECRET = "s".repeat(40);
 const DEVICE_ID = "11111111-1111-4111-8111-111111111111";
@@ -79,6 +88,17 @@ function req(path: string, body?: unknown, opts: { auth?: string | null; method?
 }
 
 const jobParams = { params: Promise.resolve({ jobId: JOB_ID }) };
+const PDF_BYTES = new TextEncoder().encode("%PDF-1.7\n% a tiny test document\n%%EOF\n");
+
+function putIntake(body: BodyInit | null, opts: { deviceId?: string; auth?: string; headers?: Record<string, string> } = {}): Request {
+  return new Request(`https://printio.test/api/gateway/intake?deviceId=${opts.deviceId ?? DEVICE_ID}`, {
+    method: "PUT",
+    headers: { authorization: opts.auth ?? `Bearer ${SECRET}`, "content-type": "application/pdf", ...(opts.headers ?? {}) },
+    body,
+    ...(body instanceof ReadableStream ? { duplex: "half" } : {}),
+  } as RequestInit);
+}
+const fileStoreOps = (op: string) => fake.calls.filter((c) => c.table === "storage:print-jobs" && c.op === op);
 
 beforeEach(() => {
   process.env.GATEWAY_SHARED_SECRET = SECRET;
@@ -99,6 +119,7 @@ describe("bearer authentication (every gateway route)", () => {
     ],
     ["jobs/[jobId] GET", (r) => statusGET(r, jobParams), `/api/gateway/jobs/${JOB_ID}?deviceId=${DEVICE_ID}`, undefined],
     ["jobs/[jobId]/cancel", (r) => cancelPOST(r, jobParams), `/api/gateway/jobs/${JOB_ID}/cancel`, { deviceId: DEVICE_ID }],
+    ["intake PUT", (r) => intakePUT(new Request(r.url, { method: "PUT", headers: r.headers, body: PDF_BYTES })), `/api/gateway/intake?deviceId=${DEVICE_ID}`, undefined],
   ];
 
   it.each(handlers)("%s: 401 without a header, with the wrong secret, with a near miss, and without the Bearer scheme", async (_n, call, path, body) => {
@@ -551,5 +572,133 @@ describe("POST /api/gateway/jobs/<jobId>/cancel", () => {
     use(standardResponder({ device: { ...device, revoked_at: "2026-10-02T00:00:00Z" }, job: jobRow("held") }));
     expect((await cancelPOST(req(url, { deviceId: DEVICE_ID }), jobParams)).status).toBe(403);
     expect((await cancelPOST(req(url, { deviceId: "x" }), jobParams)).status).toBe(400);
+  });
+});
+
+describe("PUT /api/gateway/intake (the gateway hands over a print-dialog PDF)", () => {
+  it("saves the bytes under THIS device's intake folder with a name the server picks, and answers the path", async () => {
+    const res = await intakePUT(putIntake(PDF_BYTES));
+    expect(res.status).toBe(201);
+    const json = (await res.json()) as { storagePath: string; sizeBytes: number };
+    expect(json.storagePath).toMatch(new RegExp(`^gateway-intake/${DEVICE_ID}/[0-9a-f-]{36}\\.pdf$`));
+    expect(json.sizeBytes).toBe(PDF_BYTES.byteLength);
+    const uploads = fileStoreOps("upload");
+    expect(uploads).toHaveLength(1);
+    expect((uploads[0]!.values as { path: string }).path).toBe(json.storagePath);
+    // The path then passes finalize's own check (same device folder).
+    expect(json.storagePath.startsWith(`gateway-intake/${DEVICE_ID}/`)).toBe(true);
+  });
+
+  it("never trusts the deviceId: not a uuid 400, unknown 404, revoked 403, inactive member 403; nothing is written", async () => {
+    expect((await intakePUT(putIntake(PDF_BYTES, { deviceId: "../../etc" }))).status).toBe(400);
+    use(standardResponder({ device: null }));
+    expect((await intakePUT(putIntake(PDF_BYTES))).status).toBe(404);
+    use(standardResponder({ device: { ...device, revoked_at: "2026-10-23T00:00:00Z" } }));
+    expect((await intakePUT(putIntake(PDF_BYTES))).status).toBe(403);
+    use(standardResponder({ member: { ...member, status: "inactive" } }));
+    expect((await intakePUT(putIntake(PDF_BYTES))).status).toBe(403);
+    expect(fileStoreOps("upload")).toHaveLength(0);
+  });
+
+  it("refuses an over-limit body by its declared length, and an endless body while reading it (413), writing nothing", async () => {
+    const declared = await intakePUT(putIntake(PDF_BYTES, { headers: { "content-length": String(100 * 1024 * 1024 + 1) } }));
+    expect(declared.status).toBe(413);
+    let sent = 0;
+    const chunk = new Uint8Array(1024 * 1024);
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+    });
+    const streamed = await intakePUT(putIntake(endless));
+    expect(streamed.status).toBe(413);
+    expect(sent).toBeLessThan(110 * 1024 * 1024);
+    expect(fileStoreOps("upload")).toHaveLength(0);
+  });
+
+  it("refuses an empty body (400) and something that is not a PDF (422 bad_pdf)", async () => {
+    expect((await intakePUT(putIntake(new Uint8Array(0)))).status).toBe(400);
+    const notPdf = await intakePUT(putIntake(new TextEncoder().encode("MZ this is an exe")));
+    expect(notPdf.status).toBe(422);
+    expect(await notPdf.json()).toMatchObject({ error: "bad_pdf" });
+    expect(fileStoreOps("upload")).toHaveLength(0);
+  });
+
+  it("a full disk is a clear 5xx (the gateway asks the phone to retry later)", async () => {
+    use((call) => (call.table === "storage:print-jobs" && call.op === "upload" ? ({ data: null, error: { message: "full", code: "disk_full" } } as FakeResult) : standardResponder()(call)));
+    const res = await intakePUT(putIntake(PDF_BYTES));
+    expect(res.status).toBe(507);
+    expect(await res.json()).toMatchObject({ error: "disk_full" });
+  });
+});
+
+describe("server key (a print server signing in with its own key)", () => {
+  const AGENT_ID = "77777777-7777-4777-8777-777777777777";
+  const AGENT_SECRET = "server-secret-value-123";
+  const OTHER_ORG = "88888888-8888-4888-8888-888888888888";
+  const serverAuth = `Bearer ${AGENT_ID}.${AGENT_SECRET}`;
+
+  function useServerAgent(agent: { status?: string; organization_id?: string } | null, over: Parameters<typeof standardResponder>[0] = {}) {
+    const base = standardResponder(over);
+    use((call) => {
+      if (call.table === "agents" && call.op === "select") {
+        return ok(
+          agent && {
+            id: AGENT_ID,
+            organization_id: agent.organization_id ?? ORG_ID,
+            status: agent.status ?? "active",
+            paused: false,
+            device_secret_hash: hashDeviceSecret(AGENT_SECRET),
+          },
+        );
+      }
+      return base(call);
+    });
+  }
+
+  it("resolves a device of its own school", async () => {
+    useServerAgent({});
+    const res = await resolvePOST(req("/api/gateway/device/resolve", { tokenHash: HASH }, { auth: serverAuth }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ deviceId: DEVICE_ID, organizationId: ORG_ID });
+  });
+
+  it("works even where no shared secret is configured", async () => {
+    delete process.env.GATEWAY_SHARED_SECRET;
+    useServerAgent({});
+    const res = await resolvePOST(req("/api/gateway/device/resolve", { tokenHash: HASH }, { auth: serverAuth }));
+    expect(res.status).toBe(200);
+  });
+
+  it("treats another school's device as not registered, on every device route", async () => {
+    useServerAgent({ organization_id: OTHER_ORG });
+    const resolve = await resolvePOST(req("/api/gateway/device/resolve", { tokenHash: HASH }, { auth: serverAuth }));
+    expect(resolve.status).toBe(404);
+    expect(await resolve.json()).toMatchObject({ error: "unknown_device" });
+    const events = await eventsPOST(req("/api/gateway/events", { deviceId: DEVICE_ID, type: "info" }, { auth: serverAuth }));
+    expect(events.status).toBe(404);
+    const cancel = await cancelPOST(req(`/api/gateway/jobs/${JOB_ID}/cancel`, { deviceId: DEVICE_ID }, { auth: serverAuth }), jobParams);
+    expect(cancel.status).toBe(404);
+    const intake = await intakePUT(putIntake(PDF_BYTES, { auth: serverAuth }));
+    expect(intake.status).toBe(404);
+    expect(createPrintJob).not.toHaveBeenCalled();
+  });
+
+  it("does not show another school's job status", async () => {
+    useServerAgent({ organization_id: OTHER_ORG }, { job: { id: JOB_ID, organization_id: ORG_ID, status: "approved" } });
+    const res = await statusGET(req(`/api/gateway/jobs/${JOB_ID}?deviceId=${DEVICE_ID}`, undefined, { auth: serverAuth }), jobParams);
+    expect(res.status).toBe(404);
+  });
+
+  it("refuses a wrong secret, an unknown server and a revoked server", async () => {
+    useServerAgent({});
+    const wrong = await resolvePOST(req("/api/gateway/device/resolve", { tokenHash: HASH }, { auth: `Bearer ${AGENT_ID}.nope` }));
+    expect(wrong.status).toBe(401);
+    useServerAgent(null);
+    expect((await resolvePOST(req("/api/gateway/device/resolve", { tokenHash: HASH }, { auth: serverAuth }))).status).toBe(401);
+    useServerAgent({ status: "revoked" });
+    expect((await resolvePOST(req("/api/gateway/device/resolve", { tokenHash: HASH }, { auth: serverAuth }))).status).toBe(401);
+    expect(fake.calls.some((c) => c.table === "member_devices")).toBe(false);
   });
 });

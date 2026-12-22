@@ -5,14 +5,15 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { routes } from "@/lib/routes";
 import { jobStatusDisplay } from "@/lib/job-status-labels";
-import { JOB_STAGE_LABELS, buildJobProgress, jobProgressPosition } from "@/lib/job-progress";
+import { JOB_STAGE_LABELS, buildJobProgress } from "@/lib/job-progress";
 import { jobHeadline } from "@/lib/job-headline";
 import { jobWaiting } from "@/lib/job-waiting";
-import { AlertTriangle, ListChecks } from "lucide-react";
+import { AlertTriangle, Check, ListChecks } from "lucide-react";
 import { ButtonLink, Card, Collapsible } from "@/components/ui";
 import type { Tables } from "@/lib/database.types";
 import { LocalTime } from "../LocalTime";
-import { JobProgressBar } from "../JobProgressBar";
+import { PlainJobSteps } from "./PlainJobSteps";
+import { jobsAheadText } from "@/lib/jobs/jobs-ahead";
 import { JobProgressStepper } from "./JobProgressStepper";
 import { HeldBookletCard } from "./HeldBookletCard";
 import { BOOKLET_BINDING_REASON } from "@/lib/gateway/ipp-choices";
@@ -56,6 +57,7 @@ export function JobStatusLive({
   printerNote,
   printerConfirmation,
   actions,
+  jobsAhead = null,
 }: {
   job: PrintJob;
   /** print_job_events.event_type for this job, oldest first - what tells the stepper how far a stopped job actually got. */
@@ -67,6 +69,8 @@ export function JobStatusLive({
   /** The Agent's completed-report words when the printer confirmed every page ("Printer confirmed 4 of 4 pages"), from the JOB_COMPLETED event. */
   printerConfirmation?: string | null;
   /** The primary buttons (Cancel / Try again / Print again), rendered by the server page so each keeps its own action wiring. */
+  /** Jobs ahead on the same printer while this one waits (server count, refreshed with the page). */
+  jobsAhead?: number | null;
   actions?: React.ReactNode;
 }) {
   const router = useRouter();
@@ -151,7 +155,6 @@ export function JobStatusLive({
       }),
     [job, eventTypes, rejectionReason],
   );
-  const position = jobProgressPosition(progress);
 
   // Guaranteed backstop, independent of Realtime: a real user's job sat on
   // this page for the better part of a minute and completed without ever
@@ -203,7 +206,13 @@ export function JobStatusLive({
               {headline.tone === "live" && (
                 <span className={`absolute inset-0 animate-ping rounded-full opacity-50 motion-reduce:animate-none ${HEADLINE_DOT.live}`} />
               )}
-              <span className={`relative h-3.5 w-3.5 rounded-full ${HEADLINE_DOT[headline.tone]}`} />
+              {headline.tone === "success" ? (
+                <span className={`printio-pop relative -m-1 flex h-[1.375rem] w-[1.375rem] items-center justify-center rounded-full text-white ${HEADLINE_DOT.success}`}>
+                  <Check className="h-3.5 w-3.5" strokeWidth={3} />
+                </span>
+              ) : (
+                <span className={`relative h-3.5 w-3.5 rounded-full ${HEADLINE_DOT[headline.tone]}`} />
+              )}
             </span>
             <h2 className="text-2xl font-semibold leading-8 tracking-[-0.01em] sm:text-[1.75rem] sm:leading-9">{headline.sentence}</h2>
           </div>
@@ -213,18 +222,11 @@ export function JobStatusLive({
             </p>
           )}
           <p className="mt-1.5 pl-[1.625rem] text-[13px] leading-5 text-[var(--color-muted)]">
-            {/* A step counter only means something while the job is still moving - on a stopped job it would read
-             *  as progress that is not happening. */}
-            {!progress.halted && (
-              <>
-                Step {position.step} of {position.total}: {stageLabel} ·{" "}
-              </>
-            )}
             Updated <LocalTime iso={job.updated_at} />
           </p>
         </div>
 
-        <JobProgressBar status={job.status} policyAction={job.policy_action} progress={progress} large />
+        <PlainJobSteps progress={progress} waitingDetail={jobsAheadText(jobsAhead)} />
 
         {/* Says plainly what this row is, so nobody reading the job list or an audit trail later mistakes an
          *  admin's queue check for a person's print job - and so the two deliberately-skipped stages need no

@@ -4,13 +4,17 @@ const sweepRetention = vi.fn();
 const sweepOrphans = vi.fn();
 const pruneHousekeeping = vi.fn();
 const prunePrivateRateLimits = vi.fn();
-vi.mock("@/lib/supabase/service-role", () => ({ createServiceRoleClient: () => ({ marker: "service" }) }));
+vi.mock("@/lib/supabase/service-role", () => ({ createServiceRoleClient: () => ({ marker: "service", storage: { from: () => ({}) } }) }));
 vi.mock("@/lib/retention", () => ({ sweepRetention: (...a: unknown[]) => sweepRetention(...a) }));
 vi.mock("@/lib/cleanup", () => ({
   sweepOrphans: (...a: unknown[]) => sweepOrphans(...a),
   pruneHousekeeping: (...a: unknown[]) => pruneHousekeeping(...a),
   prunePrivateRateLimits: (...a: unknown[]) => prunePrivateRateLimits(...a),
 }));
+
+const moveLegacyBucket = vi.fn();
+vi.mock("@/lib/files/move-legacy", () => ({ moveLegacyBucket: (...a: unknown[]) => moveLegacyBucket(...a) }));
+vi.mock("@/lib/files/store", () => ({ fileStore: () => ({ marker: "store" }) }));
 
 import { GET } from "./route";
 
@@ -23,6 +27,7 @@ beforeEach(() => {
   sweepOrphans.mockReset().mockResolvedValue({ intakeDeleted: 1, jobOrphansDeleted: 2, orphanPaths: [], truncated: false });
   pruneHousekeeping.mockReset().mockResolvedValue({ remoteCommandsDeleted: 5 });
   prunePrivateRateLimits.mockReset().mockResolvedValue(9);
+  moveLegacyBucket.mockReset().mockResolvedValue({ moved: 0, deleted: 0, failed: [], truncated: false });
 });
 
 describe("GET /api/cron/cleanup", () => {

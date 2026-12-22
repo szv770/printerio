@@ -1,4 +1,4 @@
-import { browserUpload, stageLargeFile } from "@/lib/pdf/direct-upload";
+import { stageLargeFile, type StageDeps } from "@/lib/pdf/direct-upload";
 import { extensionOf, isHeic, officeExtensionOf, pdfNameFor, type FileKind } from "./file-kind";
 import type { PictureOptions } from "./image-layout";
 
@@ -7,7 +7,7 @@ import type { PictureOptions } from "./image-layout";
  * upload) runs on it.
  * - Pictures and text: converted here, in the browser. HEIC (iPhone photos) is decoded natively where the browser can (Safari),
  *   else with heic-to (libheif compiled to WebAssembly), loaded only for that case. No picture is decoded on the server.
- * - Office files: uploaded to Storage, then converted by the school's own print agent with LibreOffice (never by the website
+ * - Office files: uploaded to the print server, then converted by the school's own print agent with LibreOffice (never by the website
  *   process, which runs as SYSTEM); this module waits for the PDF (lib/convert/conversions.ts).
  */
 
@@ -76,7 +76,9 @@ export interface OfficeDeps {
   getSlot(ext: string, bytes: number): Promise<{ ok: true; path: string; token: string } | { ok: false; error: string }>;
   start(path: string, ext: string): Promise<{ ok: true; id: string } | { ok: false; error: string }>;
   status(id: string): Promise<{ status: "pending" } | { status: "failed"; message: string } | { status: "done"; url: string; path: string }>;
-  upload?: typeof browserUpload;
+  /** Overridable in tests. Defaults to the chunked uploader (lib/files/upload-protocol.ts). */
+  upload?: StageDeps["upload"];
+  onProgress?: StageDeps["onProgress"];
   wait?: (ms: number) => Promise<void>;
   fetchPdf?: (url: string) => Promise<Blob>;
 }
@@ -89,7 +91,7 @@ export const POLL_MAX_MS = 4 * 60_000;
 
 export async function officeFileToPdf(file: File, deps: OfficeDeps, isCurrent: () => boolean = () => true): Promise<ConvertResult> {
   const ext = officeExtensionOf(file) ?? extensionOf(file.name);
-  const staged = await stageLargeFile(file, { getSlot: (bytes) => deps.getSlot(ext, bytes), upload: deps.upload ?? browserUpload });
+  const staged = await stageLargeFile(file, { getSlot: (bytes) => deps.getSlot(ext, bytes), upload: deps.upload, onProgress: deps.onProgress });
   if (!staged.ok) return { ok: false, reason: staged.error };
   if (!isCurrent()) return { ok: false, reason: "" };
   let started;
@@ -118,7 +120,7 @@ export async function officeFileToPdf(file: File, deps: OfficeDeps, isCurrent: (
     if (view.status === "done") {
       try {
         const blob = await (deps.fetchPdf ?? defaultFetchPdf)(view.url);
-        // The PDF is already in Storage under the member's own staged path: Print reuses it instead of uploading it again.
+        // The PDF is already on the print server under the member's own staged path: Print reuses it instead of uploading it again.
         return { ok: true, file: new File([blob], pdfNameFor(file.name), { type: "application/pdf" }), stagedPath: view.path };
       } catch {
         return { ok: false, reason: "The converted PDF did not download. Try again." };

@@ -6,6 +6,7 @@ import {
   Collapsible,
   Field,
   FieldError,
+  Input,
   SAVE_BAR_CLEARANCE,
   SaveBar,
   Select,
@@ -19,6 +20,9 @@ import {
   updateAdminsBypassRestrictionsAction,
   updateStampSettingsAction,
   updateAutoRetryFailedPrintsAction,
+  updateBigJobLimitsAction,
+  updateUploadLimitAction,
+  updateTimezoneAction,
   type SettingsActionState,
 } from "./actions";
 import { STAMP_SHOW_OPTIONS, STAMP_STRENGTH_OPTIONS, type StampSettings } from "@/lib/jobs/user-code";
@@ -35,6 +39,7 @@ import {
   type SettingsActionId,
   type SettingsValues,
 } from "@/lib/settings-form";
+import { MAX_UPLOAD_LIMIT_MB } from "@/lib/pdf/client-precheck";
 
 // The existing server actions are unchanged; the unified Save calls each one
 // that has changes, in this order, with exactly the form fields it always read.
@@ -43,6 +48,9 @@ const ACTIONS: Record<SettingsActionId, (prev: SettingsActionState, fd: FormData
   bindingSide: updateDefaultBookletBindingSideAction,
   adminBypass: updateAdminsBypassRestrictionsAction,
   autoRetry: updateAutoRetryFailedPrintsAction,
+  bigJob: updateBigJobLimitsAction,
+  uploadLimit: updateUploadLimitAction,
+  timezone: updateTimezoneAction,
   stamp: updateStampSettingsAction,
 };
 
@@ -51,8 +59,22 @@ const ACTION_LABEL: Record<SettingsActionId, string> = {
   bindingSide: "Booklet binding side",
   adminBypass: "Admin exceptions",
   autoRetry: "Automatic retry",
+  bigJob: "Big-job limits",
+  uploadLimit: "Largest file",
+  timezone: "Time zone",
   stamp: "Print stamp",
 };
+
+/** Every time zone the browser knows, with the saved one always present. */
+function timeZoneOptions(current: string): string[] {
+  let all: string[] = [];
+  try {
+    all = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? [];
+  } catch {
+    all = [];
+  }
+  return all.includes(current) ? all : [current, ...all];
+}
 
 type Errors = Partial<Record<SettingsActionId, string>>;
 
@@ -63,6 +85,9 @@ export function SettingsPanel({
   defaultBookletBindingSide,
   adminsBypassRestrictions,
   autoRetryFailedPrints,
+  bigJobLimits,
+  maxUploadMb,
+  timezone,
   stamp,
   canManage,
 }: {
@@ -72,6 +97,9 @@ export function SettingsPanel({
   defaultBookletBindingSide: "left" | "right";
   adminsBypassRestrictions: boolean;
   autoRetryFailedPrints: boolean;
+  bigJobLimits: { bw: number; color: number };
+  maxUploadMb: number;
+  timezone: string;
   stamp: StampSettings;
   canManage: boolean;
 }) {
@@ -82,6 +110,10 @@ export function SettingsPanel({
     bindingSide: defaultBookletBindingSide,
     adminsBypass: adminsBypassRestrictions,
     autoRetry: autoRetryFailedPrints,
+    bigJobBw: String(bigJobLimits.bw),
+    bigJobColor: String(bigJobLimits.color),
+    maxUploadMb: String(maxUploadMb),
+    timezone,
     stampEnabled: stamp.enabled,
     stampShow: stamp.show,
     stampStrength: stamp.strength,
@@ -278,6 +310,67 @@ export function SettingsPanel({
             />
             <FieldError message={errors.autoRetry} />
           </div>
+          <div>
+            <p className="text-sm font-medium">Big jobs: ask &quot;Print anyway?&quot; above this many sheets</p>
+            <p id="bigJob-desc" className="mt-0.5 text-xs text-[var(--color-muted)]">
+              Counted as sheets of paper (pages times copies, halved when double-sided). Nothing is refused: the website asks first, and a job from the print
+              dialog waits until it is sent from the website. Everyone gets the question, admins too.
+            </p>
+            <div className="mt-2 grid gap-4 sm:grid-cols-2">
+              <Field label="Black and white" htmlFor="bigJobBw">
+                <Input
+                  id="bigJobBw"
+                  inputMode="numeric"
+                  value={v.bigJobBw}
+                  onChange={(e) => change("bigJobBw", e.target.value)}
+                  disabled={dis}
+                  invalid={!!errors.bigJob}
+                  aria-describedby="bigJob-desc"
+                />
+              </Field>
+              <Field label="Colour" htmlFor="bigJobColor">
+                <Input
+                  id="bigJobColor"
+                  inputMode="numeric"
+                  value={v.bigJobColor}
+                  onChange={(e) => change("bigJobColor", e.target.value)}
+                  disabled={dis}
+                  invalid={!!errors.bigJob}
+                  aria-describedby="bigJob-desc"
+                />
+              </Field>
+            </div>
+            <FieldError message={errors.bigJob} />
+          </div>
+          <Field
+            label="Largest file (MB)"
+            htmlFor="maxUploadMb"
+            help={`The biggest file a member can upload, from 1 to ${MAX_UPLOAD_LIMIT_MB} MB. Files are kept on your print server's disk, so a lower limit keeps it from filling up.`}
+            error={errors.uploadLimit}
+          >
+            <Input id="maxUploadMb" inputMode="numeric" value={v.maxUploadMb} onChange={(e) => change("maxUploadMb", e.target.value)} disabled={dis} invalid={!!errors.uploadLimit} />
+          </Field>
+          <Field
+            label="Time zone"
+            htmlFor="timezone"
+            help="Your organization's day ends at midnight here. A big job sent from the print dialog waits until then, then it is removed."
+            error={errors.timezone}
+          >
+            <Select
+              id="timezone"
+              name="timezone"
+              value={v.timezone}
+              onChange={(e) => change("timezone", e.target.value)}
+              disabled={dis}
+              invalid={!!errors.timezone}
+            >
+              {timeZoneOptions(v.timezone).map((tz) => (
+                <option key={tz} value={tz}>
+                  {tz.replace(/_/g, " ")}
+                </option>
+              ))}
+            </Select>
+          </Field>
         </div>
       </Collapsible>
 
@@ -290,8 +383,8 @@ export function SettingsPanel({
       >
         <div className="flex flex-col gap-5">
           <Switch
-            label="Stamp a code on the back of every sheet"
-            description="A small, faint code in the bottom-right corner of each sheet's back, so you can tell at the printer whose pile is whose. One-sided jobs print double-sided with only the code on the back. Booklet covers and every copy carry it. Each person's code is set on the Users page. Applies to new jobs only."
+            label="Stamp a code on every printout"
+            description="A small, faint code in the bottom-right corner, so you can tell at the printer whose pile is whose. Double-sided jobs carry it on every sheet's back; one-sided jobs on the first page. Booklet covers and every copy carry it. Each person's code is set on the Users page. Applies to new jobs only."
             checked={v.stampEnabled}
             onChange={(e) => change("stampEnabled", e.target.checked)}
             disabled={dis}

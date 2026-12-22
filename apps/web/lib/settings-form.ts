@@ -15,13 +15,20 @@ export interface SettingsValues extends Record<string, unknown> {
   bindingSide: "left" | "right";
   adminsBypass: boolean;
   autoRetry: boolean;
+  /** Big-job question limits (sheets), as typed. */
+  bigJobBw: string;
+  bigJobColor: string;
+  /** Largest file a member may upload, in MB, as typed. */
+  maxUploadMb: string;
+  /** IANA time zone (end of the day for held big print-dialog jobs). */
+  timezone: string;
   stampEnabled: boolean;
   stampShow: string;
   stampStrength: string;
 }
 
 /** One entry per existing server action in app/admin/settings/actions.ts. */
-export type SettingsActionId = "domains" | "bindingSide" | "adminBypass" | "autoRetry" | "stamp";
+export type SettingsActionId = "domains" | "bindingSide" | "adminBypass" | "autoRetry" | "bigJob" | "uploadLimit" | "timezone" | "stamp";
 export type SettingsSectionId = "signin" | "printing" | "stamp" | "admins";
 
 export const ACTION_FIELDS: Record<SettingsActionId, Array<keyof SettingsValues>> = {
@@ -31,6 +38,9 @@ export const ACTION_FIELDS: Record<SettingsActionId, Array<keyof SettingsValues>
   bindingSide: ["bindingSide"],
   adminBypass: ["adminsBypass"],
   autoRetry: ["autoRetry"],
+  bigJob: ["bigJobBw", "bigJobColor"],
+  uploadLimit: ["maxUploadMb"],
+  timezone: ["timezone"],
   stamp: ["stampEnabled", "stampShow", "stampStrength"],
 };
 
@@ -38,12 +48,15 @@ export const ACTION_SECTION: Record<SettingsActionId, SettingsSectionId> = {
   domains: "signin",
   bindingSide: "printing",
   autoRetry: "printing",
+  bigJob: "printing",
+  uploadLimit: "printing",
+  timezone: "printing",
   stamp: "stamp",
   adminBypass: "admins",
 };
 
 /** Fixed order the unified Save runs the actions in. */
-export const ACTION_ORDER: SettingsActionId[] = ["domains", "bindingSide", "autoRetry", "adminBypass", "stamp"];
+export const ACTION_ORDER: SettingsActionId[] = ["domains", "bindingSide", "autoRetry", "bigJob", "uploadLimit", "timezone", "adminBypass", "stamp"];
 
 /** Actions that have at least one changed field, in save order. */
 export function dirtyActions(initial: SettingsValues, current: SettingsValues): SettingsActionId[] {
@@ -63,6 +76,12 @@ export function actionFormFields(action: SettingsActionId, v: SettingsValues): R
       return v.adminsBypass ? { adminsBypassRestrictions: "on" } : {};
     case "autoRetry":
       return v.autoRetry ? { autoRetryFailedPrints: "on" } : {};
+    case "bigJob":
+      return { bigJobBwSheets: v.bigJobBw, bigJobColorSheets: v.bigJobColor };
+    case "uploadLimit":
+      return { maxUploadMb: v.maxUploadMb };
+    case "timezone":
+      return { timezone: v.timezone };
     case "stamp":
       return { ...(v.stampEnabled ? { stampEnabled: "on" } : {}), stampShow: v.stampShow, stampStrength: v.stampStrength };
   }

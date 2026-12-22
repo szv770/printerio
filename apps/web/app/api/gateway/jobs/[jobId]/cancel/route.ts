@@ -19,8 +19,8 @@ const RESERVED = new Set(["pending_approval", "approved"]);
  * ends a job before it prints.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ jobId: string }> }) {
-  const denied = authenticateGateway(request);
-  if (denied) return denied;
+  const caller = await authenticateGateway(request);
+  if (caller instanceof Response) return caller;
 
   const body = await parseBody(request, bodySchema);
   if (!body.ok) return body.response;
@@ -29,7 +29,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ job
 
   try {
     const supabase = createServiceRoleClient();
-    const lookup = await loadUsableDevice(supabase, body.data.deviceId);
+    const lookup = await loadUsableDevice(supabase, body.data.deviceId, caller);
     if (!lookup.ok) return lookup.response;
 
     const { data: job, error } = await supabase

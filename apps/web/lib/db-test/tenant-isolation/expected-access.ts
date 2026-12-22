@@ -463,6 +463,24 @@ export const EXPECTED: Record<string, TableAccess> = {
       params: [c.T.org, who(c)],
     }),
   },
+  print_presets: {
+    why: "A person's own saved print presets (0065, owner 2026-12-18: each person saves their own). OWN ROWS ONLY for everyone, admins included: nobody reads, changes or removes another user's presets, in either school; nothing for anon.",
+    school: ORG,
+    owner: "t.user_id",
+    select: { admin: "own", approver: "own", member: "own" },
+    insert: "member",
+    update: "member",
+    delete: "member",
+    ownOnly: true,
+    // Aimed at the actor's own school it is the actor's own preset; aimed anywhere else it is a preset for that school's member: the attack.
+    makeInsert: (c) => {
+      const own = c.actor.userId !== null && Object.values(c.T.users).includes(c.actor.userId);
+      return {
+        sql: `insert into print_presets (organization_id, user_id, name, settings) values ($1, $2, 'Test', '{}'::jsonb)`,
+        params: [c.T.org, own ? c.actor.userId! : c.T.users.member],
+      };
+    },
+  },
   user_print_preferences: {
     why: "A person's own print-page preferences (0056: 'Remember my last print choices' and the last choices). OWN ROW ONLY for everyone, admins included: nobody reads or changes another user's row, in either school; no delete (the row goes with the profile); nothing for anon.",
     school: "(select m.organization_id from organization_members m where m.user_id = t.user_id limit 1)",

@@ -201,8 +201,9 @@ export default async function AdminOverviewPage() {
         <NeedsAttention items={attention} />
       </div>
       <RightNow rows={rightNow} />
-      <div className="mb-6">
-        <BigPrintCard hint="Upload a PDF and choose a printer and options." />
+      {/* Phones only: from md up the sidebar's Print button is the one Print entry (design plan: no duplicates). */}
+      <div className="mb-6 md:hidden">
+        <BigPrintCard />
       </div>
       <section aria-labelledby="recent">
         <div className="mb-3 flex items-center justify-between">

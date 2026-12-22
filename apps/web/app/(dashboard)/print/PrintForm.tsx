@@ -1,5 +1,6 @@
 "use client";
 
+import { withReason } from "@/lib/ui/error-reason";
 import { printerStatusLabel } from "@/lib/printers/status-label";
 import { useActionState, useEffect, useRef, useState, startTransition } from "react";
 import { AlertTriangle, BookOpen, FileText, FileUp, ListOrdered, Lock, Minus, Palette, Paperclip, Plus, Printer, SlidersHorizontal } from "lucide-react";
@@ -33,14 +34,17 @@ import {
   type PaperValue,
 } from "@/lib/print-choice-rules";
 import type { PrintAgainFormChoices } from "@/lib/jobs/print-again";
+import { presetAsAgain, type PresetChoices, type PrintPreset } from "@/lib/print-presets";
+import { PresetBar } from "./PresetBar";
 import { CLEAN_START, resolveStartChoices, type RememberedChoices } from "@/lib/print-start-choices";
-import { liveSummaryLine, summarizeAdvanced, summarizeColor, summarizeFinishing, summarizePages } from "@/lib/print-form-summary";
+import { liveSummaryLine, summarizeMoreOptions, summarizePages } from "@/lib/print-form-summary";
 import dynamic from "next/dynamic";
 import { submitPrintJobAction, type SubmitJobState } from "./actions";
 import { previewBookletAction, type BookletPreviewState } from "./preview-action";
 import { createUploadSlotAction } from "./stage-upload-action";
 import { conversionStatusAction, createConvertUploadSlotAction, startConversionAction } from "./convert-actions";
-import { DIRECT_UPLOAD_THRESHOLD_BYTES, browserUpload, stageLargeFile } from "@/lib/pdf/direct-upload";
+import { DIRECT_UPLOAD_THRESHOLD_BYTES, stageLargeFile } from "@/lib/pdf/direct-upload";
+import { percent, type UploadProgress } from "@/lib/files/upload-protocol";
 import type { BookletPreviewData } from "./BookletPreview";
 
 // Loaded only when a preview is asked for: it pulls in pdfjs-dist, which most visits never need.
@@ -68,6 +72,18 @@ interface PrinterOption {
   /** What the printer itself reports (see lib/printers/status-label.ts); absent in older callers. */
   printerStatus?: string;
   printerDetail?: string | null;
+}
+
+/** A plain group inside "More options" (one level down already, so not a second fold). */
+function OptionGroup({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
+  return (
+    <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-20 border-t border-[var(--color-border)] pt-5 first:border-t-0 first:pt-0">
+      <h3 id={`${id}-title`} className="mb-3 text-sm font-semibold">
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
 }
 
 /** Ready, Offline, or the printer's own words when it needs someone (paper out, a jam). */
@@ -125,7 +141,10 @@ export function PrintForm({
   again,
   remembered,
   seeOnlyPrinters = [],
+  presets,
 }: {
+  /** This person's own saved presets. Undefined: no preset row at all (previews, tests). */
+  presets?: PrintPreset[];
   /** Restricted printers this member may see but not use (greyed out, with who to ask). Never selectable. */
   seeOnlyPrinters?: { id: string; label: string }[];
   /** "Print again": the earlier job's choices. Applied once after mount, over the remembered ones; every control stays changeable. */
@@ -162,13 +181,17 @@ export function PrintForm({
   const formRef = useRef<HTMLFormElement>(null);
   /** True only while the member's explicit click on "Add blank pages & print" is submitting the form. */
   const confirmingRef = useRef(false);
+  const confirmingBigRef = useRef(false);
+  const bigJobConfirmRef = useRef<HTMLDivElement>(null);
   /** In-memory copy of the picked file, taken on the first Print press so the answer to the blank-pages question
    *  re-sends it however long the member waits (the browser's handle on the disk file can go stale; lib/print-submit.ts). */
   const fileSnapshots = useRef(createFileSnapshotCache());
-  /** A large file already uploaded straight to storage (see prepareLargeFile); reused by the answer to the blank-pages question and by Preview. */
+  /** A large file already uploaded to the print server (see prepareLargeFile); reused by the answer to the blank-pages question and by Preview. */
   const staged = useRef<{ file: File | null; path: string; at: number } | null>(null);
-  /** True while a large file is on its way to storage (before the print action itself runs). */
+  /** True while a large file is on its way to the print server (before the print action itself runs). */
   const [uploading, setUploading] = useState(false);
+  /** How far that upload is, for the "Uploading... 42%" line. Null before the first chunk. */
+  const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
   /** Bumped whenever a different file is picked, so the booklet prompt below cannot outlive the file it asked about. */
   const [fileVersion, setFileVersion] = useState(0);
   /** Bumped by every file-input change; an older, still-running onFileChange sees the mismatch and stops writing. */
@@ -225,7 +248,16 @@ export function PrintForm({
       } catch {
         /* storage unavailable - nothing to clean up */
       }
-      const c = resolveStartChoices({ printers: printerProfiles, remembered, again, search: window.location.search });
+      applyStart(resolveStartChoices({ printers: printerProfiles, remembered, again, search: window.location.search }), false);
+      setRestored(true);
+    }, 0);
+    return () => clearTimeout(t);
+    // Runs once; the printer list does not change while the page is open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** Puts a set of start choices on the page (the start itself, or a preset tapped later; a preset keeps the chosen pages). */
+  function applyStart(c: ReturnType<typeof resolveStartChoices>, keepPages: boolean) {
       if (c.profileId) setProfileId(c.profileId);
       const startRaw = (printerProfiles.find((p) => p.id === (c.profileId ?? printerProfiles[0]?.id)) ?? printerProfiles[0])?.isRaw ?? false;
       // A handoff (the booklet builder, Print again) may bring a mix that does not fit together: the booklet wins, silently, before anything is touched.
@@ -247,15 +279,12 @@ export function PrintForm({
       setCopiesText(String(c.copies));
       setColorMode(c.colorMode);
       setBookletFit(c.bookletFit);
-      setPagesMode(c.pagesMode);
-      setPageRange(c.pageRange);
+      if (!keepPages) {
+        setPagesMode(c.pagesMode);
+        setPageRange(c.pageRange);
+      }
       if (c.autoPreview) setAutoPreview(true);
-      setRestored(true);
-    }, 0);
-    return () => clearTimeout(t);
-    // Runs once; the printer list does not change while the page is open.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }
 
   const copiesNumber = /^\d+$/.test(copiesText.trim()) ? parseInt(copiesText, 10) : NaN;
   const copiesValid = Number.isInteger(copiesNumber) && copiesNumber >= 1 && copiesNumber <= MAX_COPIES;
@@ -296,6 +325,9 @@ export function PrintForm({
   const formSignature = JSON.stringify([fileVersion, profileId, effBooklet, effSides, effStaple, copiesText.trim(), rangeText]);
   const needsBookletConfirm =
     state.needsBookletConfirm && askedSignature === formSignature && dismissedState !== state ? state.needsBookletConfirm : undefined;
+  // The big-job / duplicate question ("Yes, print it", lib/jobs/big-job.ts + duplicate-guard.ts): same rules as the booklet question.
+  const needsConfirm = state.needsConfirm && askedSignature === formSignature && dismissedState !== state ? state.needsConfirm : undefined;
+  const asking = !!needsBookletConfirm || !!needsConfirm;
   // The Type 3 answer is shown as the yellow choice card instead of a red error.
   const serverError = state.error && !state.needsPictureCopy && state.error !== state.fieldErrors?.pageRange ? state.error : null;
 
@@ -307,6 +339,12 @@ export function PrintForm({
     card?.scrollIntoView({ block: "start", behavior: "smooth" });
     card?.focus({ preventScroll: true });
   }, [needsBookletConfirm]);
+  useEffect(() => {
+    if (!needsConfirm) return;
+    const card = bigJobConfirmRef.current;
+    card?.scrollIntoView({ block: "start", behavior: "smooth" });
+    card?.focus({ preventScroll: true });
+  }, [needsConfirm]);
 
   /** Clears the picked file and explains why, so the user can't sit through a slow upload of something the server was always going to reject. */
   function rejectSelectedFile(input: HTMLInputElement, reason: string) {
@@ -394,7 +432,15 @@ export function PrintForm({
     } else {
       result = await officeFileToPdf(
         source.file,
-        { getSlot: createConvertUploadSlotAction, start: startConversionAction, status: conversionStatusAction },
+        {
+          getSlot: createConvertUploadSlotAction,
+          start: startConversionAction,
+          status: conversionStatusAction,
+          // While the file is still on its way, the line says how far it is; once it is all there, back to "Converting...".
+          onProgress: (p) => {
+            if (!superseded()) setConverting(p.sent >= p.total && !p.resuming ? convertingLabel("office") : uploadProgressLabel(p));
+          },
+        },
         () => !superseded(),
       );
     }
@@ -490,8 +536,9 @@ export function PrintForm({
   }
 
   /**
-   * Vercel rejects Server Action bodies over about 4.5 MB, so a bigger PDF is uploaded straight to storage first and
-   * the action gets only its staged path (lib/jobs/staged-upload.ts). Small files keep travelling inside the form.
+   * A bigger PDF is uploaded to the print server first, in resumable chunks with a progress line (one big form post would
+   * start again from zero after any dropped connection), and the action gets only its staged path
+   * (lib/jobs/staged-upload.ts). Small files keep travelling inside the form.
    * Returns an error message (shown to the member) or null once `data` carries stagedPath + fileName instead of the file.
    */
   async function prepareLargeFile(data: FormData, snapshot: File): Promise<string | null> {
@@ -499,13 +546,15 @@ export function PrintForm({
     let path = reusableStagedPath(staged.current, snapshot);
     if (!path) {
       setUploading(true);
+      setUploadProgress(null);
       try {
-        const r = await stageLargeFile(snapshot, { getSlot: createUploadSlotAction, upload: browserUpload });
+        const r = await stageLargeFile(snapshot, { getSlot: createUploadSlotAction, onProgress: setUploadProgress });
         if (!r.ok) return r.error;
         path = r.path;
         staged.current = { file: snapshot, path, at: stagedNow() };
       } finally {
         setUploading(false);
+        setUploadProgress(null);
       }
     }
     data.delete("file");
@@ -518,6 +567,8 @@ export function PrintForm({
   const serverAsksPictureCopy = !!state.needsPictureCopy && submittedFileVersion === fileVersion;
   const type3Ask = type3 === "ask" || (serverAsksPictureCopy && type3 !== "agreed");
   const canSubmit = hasPrinters && !rangeError && copiesValid && !fileError && !type3Ask && !converting;
+  /** What the Print button says while busy: the upload's progress, then the server's work on the file. */
+  const busyLabel = uploading ? uploadProgressLabel(uploadProgress) : preparingLabel(estimatedPages);
 
   /** "Choose another file" on the Type 3 card: clears the pick and opens the file picker again. */
   function chooseAnotherFile() {
@@ -577,6 +628,10 @@ export function PrintForm({
     // No extra question for a booklet: blank pages are simply added at the end (the inline note says how many).
     if (confirming || effBooklet !== "none") data.set("confirmBookletPadding", "true");
     if (type3 === "agreed") data.set("pictureCopy", "agreed");
+    if (confirmingBigRef.current && needsConfirm) {
+      data.set("confirmBigJob", "true");
+      data.set("confirmDuplicate", "true");
+    }
     const picked = data.get("file");
     if (picked instanceof File && picked.size > 0) {
       try {
@@ -604,6 +659,15 @@ export function PrintForm({
       formRef.current?.requestSubmit();
     } finally {
       confirmingRef.current = false;
+    }
+  }
+
+  function confirmBigJob() {
+    confirmingBigRef.current = true;
+    try {
+      formRef.current?.requestSubmit();
+    } finally {
+      confirmingBigRef.current = false;
     }
   }
 
@@ -644,8 +708,12 @@ export function PrintForm({
         signature,
         data: { pdfUrl: res.pdfUrl, bindingSide: res.bindingSide, sheets: res.sheets, blankPagesAdded: res.blankPagesAdded },
       });
-    } catch {
-      setPreview({ status: "error", error: "The preview didn't load (the connection dropped or the file is too large to preview). Printing is not affected." });
+    } catch (e) {
+      console.error("booklet preview failed", e);
+      setPreview({
+        status: "error",
+        error: withReason("The preview didn't load (the connection dropped or the file is too large to preview). Printing is not affected.", e),
+      });
     }
   }
 
@@ -677,6 +745,34 @@ export function PrintForm({
   // A raw printer shows hole punch next to the staple choices; a Windows queue keeps it under Advanced.
   const showPunchFinishing = isRaw && caps.punch;
   const effPunch = eff.punch;
+  /** The page's choices as a preset (Save these settings). Pages are never part of a preset. */
+  const currentPresetChoices = (): PresetChoices => ({
+    profileId: profile?.id ?? null,
+    sides: effBooklet !== "none" ? "two" : effSides,
+    flip: eff.edge === "short" ? "short" : null,
+    paper: eff.paper,
+    staple: effBooklet !== "none" ? "none" : effStaple,
+    booklet: effBooklet,
+    copies,
+    punch: effPunch,
+    colorMode: caps.color ? colorMode : "bw",
+    paperSize: eff.size === "tabloid" ? tabloidValue : letterValue,
+    bookletFit,
+    bookletSheet: eff.size === "tabloid" ? "tabloid" : "letter",
+  });
+  const applyPreset = (p: PrintPreset) =>
+    applyStart(resolveStartChoices({ printers: printerProfiles, remembered: null, again: presetAsAgain(p.choices), search: "" }), true);
+
+  // The closed "More options" line: what is set down there, in a few words.
+  const moreSummary = summarizeMoreOptions({
+    paperSize: offersTabloid ? (eff.size === "tabloid" ? "11x17" : "Letter") : null,
+    pages: summarizePages(rangeText, estimatedPages, selectedPages),
+    colorMode: showColor ? (caps.color ? colorMode : "bw") : null,
+    staple: effStaple,
+    booklet: effBooklet,
+    punch: (showPunch || showPunchFinishing) && effPunch,
+    paperType: isRaw && eff.paper !== "plain" ? (paperTypeById(eff.paper)?.label ?? eff.paper) : null,
+  });
   const liveLine = liveSummaryLine({
     pages: selectedPages,
     copies,
@@ -688,10 +784,49 @@ export function PrintForm({
     size: eff.size,
     paper: isRaw ? eff.paper : "plain",
   });
-  const barError = needsBookletConfirm ? null : (clientError ?? serverError);
+  const barError = asking ? null : (clientError ?? serverError);
 
   return (
     <form ref={formRef} onSubmit={onSubmit} className="flex flex-col gap-4">
+      {needsConfirm && (
+        <div
+          ref={bigJobConfirmRef}
+          tabIndex={-1}
+          role="alertdialog"
+          aria-labelledby="bigjob-confirm-title"
+          aria-describedby="bigjob-confirm-body"
+          className="scroll-mt-20 rounded-[var(--radius-card)] border-2 border-[var(--color-warning)] bg-[var(--color-warning-soft)] p-4 text-sm shadow-[var(--shadow-card)] outline-none focus-visible:shadow-[var(--ring)] sm:p-5"
+        >
+          <p id="bigjob-confirm-title" className="text-lg font-semibold leading-6">
+            {needsConfirm.duplicate ? "You just sent this" : "This is a big job"}
+          </p>
+          <div id="bigjob-confirm-body" className="mt-1 flex flex-col gap-1">
+            {needsConfirm.duplicate && (
+              <p>
+                You sent this same file with the same settings{" "}
+                {needsConfirm.duplicate.minutesAgo < 1 ? "less than a minute" : `${needsConfirm.duplicate.minutesAgo} minute${needsConfirm.duplicate.minutesAgo === 1 ? "" : "s"}`}{" "}
+                ago ({needsConfirm.duplicate.jobNumber}). Print it again?
+              </p>
+            )}
+            {needsConfirm.bigJob && (
+              <p>
+                It will use about {needsConfirm.bigJob.sheets.toLocaleString()} sheets of paper (more than {needsConfirm.bigJob.limit.toLocaleString()}). Check
+                the copies and pages, then print it if that is right.
+              </p>
+            )}
+          </div>
+          <FormError message={clientError ?? serverError} />
+          <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap">
+            <Button type="button" variant="outline" size="lg" onClick={() => setDismissedState(state)}>
+              Go back
+            </Button>
+            {/* type="button": only this click (via confirmBigJob) ever sends the confirm flags. `pending` stops a double-tap printing it twice. */}
+            <Button type="button" size="lg" pending={pending || uploading} pendingLabel={busyLabel} onClick={confirmBigJob}>
+              {needsConfirm.duplicate ? "Yes, print it again" : "Yes, print it"}
+            </Button>
+          </div>
+        </div>
+      )}
       {needsBookletConfirm && (
         <div
           ref={bookletConfirmRef}
@@ -736,7 +871,7 @@ export function PrintForm({
                 Enter in Copies/Pages submits nothing while this question is open (no submit button exists).
                 `pending` matters because this re-uploads the whole file: a double-tap would otherwise print the
                 booklet twice. */}
-            <Button type="button" size="lg" pending={pending || uploading} pendingLabel={uploading ? "Uploading your file..." : "Submitting..."} onClick={confirmBookletPadding}>
+            <Button type="button" size="lg" pending={pending || uploading} pendingLabel={busyLabel} onClick={confirmBookletPadding}>
               Add blank pages &amp; print
             </Button>
           </div>
@@ -882,9 +1017,10 @@ export function PrintForm({
 
       {/* 2. The basics: printer (only a choice when there is one), copies, sides. Everything else is one level down. */}
       <Card className="flex flex-col gap-5" data-tour="print-options">
+        {presets && <PresetBar initial={presets} current={currentPresetChoices} onApply={applyPreset} />}
         {/* Always rendered (the tour points at it), but it only asks for a choice when there is one to make. */}
         <fieldset className="flex min-w-0 flex-col gap-2" data-tour="print-printer-fieldset">
-          <legend className="mb-1.5 text-sm font-medium">Printer</legend>
+          <legend className={printerProfiles.length > 1 ? "mb-1.5 text-sm font-medium" : "sr-only"}>Printer</legend>
           {!hasPrinters && (
             <div className="flex items-start gap-2 rounded-xl bg-[var(--color-warning-soft)] p-3 text-sm text-[var(--color-warning-ink)]">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -896,12 +1032,10 @@ export function PrintForm({
           {printerProfiles.length === 1 && profile && (
             <>
               <input type="hidden" name="printerProfileId" value={profile.id} />
-              <div className="flex items-center gap-3 rounded-xl bg-[var(--color-surface-2)] p-3 text-sm">
-                <Printer className="h-5 w-5 shrink-0 text-[var(--color-muted)]" aria-hidden="true" />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate font-medium">{profile.label}</span>
-                  {profile.description && <span className="truncate text-xs text-[var(--color-muted)]">{profile.description}</span>}
-                </span>
+              {/* One printer: nothing to choose (design plan), so one quiet line says where it prints and how it is. */}
+              <div className="flex items-center gap-2 text-[13px] text-[var(--color-muted)]">
+                <Printer className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate">{profile.label}</span>
                 <StatusDot tone={statusFor(profile).tone}>{statusFor(profile).label}</StatusDot>
               </div>
             </>
@@ -1016,17 +1150,6 @@ export function PrintForm({
 
         {/* The hidden input carries the printer's own spelling of the size (a raw printer asks for "11x17"). */}
         <input type="hidden" name="paperSize" value={eff.size === "tabloid" ? tabloidValue : letterValue} />
-        {offersTabloid && (
-          <SearchSelect<SizeValue>
-            label="Paper size"
-            value={eff.size}
-            onChange={(v) => tap({ kind: "size", value: v })}
-            options={PAPER_SIZE_OPTIONS}
-            matches={(q, o) => paperSizeMatches(q, paperSizeById(o.value)!)}
-            placeholder="Search: tabloid, ledger, 11x17..."
-            emptyText="No paper size on this printer matches"
-          />
-        )}
 
         {caps.booklet && caps.duplex && (
           <div>
@@ -1113,15 +1236,27 @@ export function PrintForm({
         )}
       </Card>
 
-      {/* 3. One level down. Every section starts closed and says in one line what it is set to. */}
-      <div className="flex flex-col gap-3">
-        <Collapsible
-          id="print-pages"
-          title="Pages"
-          icon={<ListOrdered className="h-4 w-4" aria-hidden="true" />}
-          summary={rangeError ? <span className="text-[var(--color-danger)]">{rangeError}</span> : summarizePages(rangeText, estimatedPages, selectedPages)}
-          forceOpen={!!rangeError}
-        >
+      {/* 3. One level down (design plan): everything past copies, sides and booklet, closed, with one line saying what it is set to. */}
+      <Collapsible
+        id="print-options-more"
+        title="More options"
+        icon={<SlidersHorizontal className="h-4 w-4" aria-hidden="true" />}
+        summary={rangeError ? <span className="text-[var(--color-danger)]">{rangeError}</span> : moreSummary}
+        forceOpen={!!rangeError}
+      >
+      <div className="flex flex-col gap-5">
+        {offersTabloid && (
+          <SearchSelect<SizeValue>
+            label="Paper size"
+            value={eff.size}
+            onChange={(v) => tap({ kind: "size", value: v })}
+            options={PAPER_SIZE_OPTIONS}
+            matches={(q, o) => paperSizeMatches(q, paperSizeById(o.value)!)}
+            placeholder="Search: tabloid, ledger, 11x17..."
+            emptyText="No paper size on this printer matches"
+          />
+        )}
+        <OptionGroup id="print-pages" title="Pages">
           <div className="flex flex-col gap-4">
             <Segmented<"all" | "range">
               label="Which pages?"
@@ -1180,14 +1315,9 @@ export function PrintForm({
               </div>
             )}
           </div>
-        </Collapsible>
+        </OptionGroup>
 
-        <Collapsible
-          id="print-finishing"
-          title="Finishing"
-          icon={<Paperclip className="h-4 w-4" aria-hidden="true" />}
-          summary={summarizeFinishing({ staple: effStaple, booklet: effBooklet, punch: showPunchFinishing && effPunch })}
-        >
+        <OptionGroup id="print-finishing" title="Finishing">
           <div className="flex flex-col gap-5">
             <Segmented<StapleValue>
               name="staple"
@@ -1220,16 +1350,10 @@ export function PrintForm({
               />
             )}
           </div>
-        </Collapsible>
+        </OptionGroup>
 
         {isRaw && (
-          <Collapsible
-            id="print-more"
-            title="More options"
-            icon={<FileText className="h-4 w-4" aria-hidden="true" />}
-            summary={eff.paper === "plain" ? "Plain paper" : `${paperTypeById(eff.paper)?.label ?? eff.paper}${paperTypeById(eff.paper)?.proven ? "" : " · New - untested"}`}
-            forceOpen={eff.paper !== "plain"}
-          >
+          <OptionGroup id="print-more" title="Paper type">
             <div className="flex flex-col gap-4">
               <div>
                 <SearchSelect<PaperValue>
@@ -1259,16 +1383,11 @@ export function PrintForm({
                 </Button>
               </div>
             </div>
-          </Collapsible>
+          </OptionGroup>
         )}
 
         {showColor && (
-          <Collapsible
-            id="print-paper"
-            title="Color"
-            icon={<Palette className="h-4 w-4" aria-hidden="true" />}
-            summary={summarizeColor({ colorMode: caps.color ? colorMode : "bw" })}
-          >
+          <OptionGroup id="print-paper" title="Color">
             <div className="flex flex-col gap-5">
               <Segmented<"bw" | "color">
                 name="colorMode"
@@ -1281,16 +1400,11 @@ export function PrintForm({
                 ]}
               />
             </div>
-          </Collapsible>
+          </OptionGroup>
         )}
 
         {(showPunch || remembered !== undefined) && (
-        <Collapsible
-          id="print-advanced"
-          title="Advanced"
-          icon={<SlidersHorizontal className="h-4 w-4" aria-hidden="true" />}
-          summary={summarizeAdvanced({ punchAvailable: showPunch, punch: effPunch })}
-        >
+        <OptionGroup id="print-advanced" title="Advanced">
           <div className="flex flex-col gap-4">
             {showPunch && (
               <Switch name="punch" label="Hole punch" description="Punches holes along the left edge." checked={effPunch} onChange={(e) => tap({ kind: "punch", value: e.target.checked })} />
@@ -1304,9 +1418,10 @@ export function PrintForm({
               </div>
             )}
           </div>
-        </Collapsible>
+        </OptionGroup>
         )}
       </div>
+      </Collapsible>
 
       {/* 4. The action bar. On a phone it floats just above the tab bar (--sticky-bottom, set by the member shell);
           from sm up it is a card that sticks to the bottom of the window. */}
@@ -1342,7 +1457,7 @@ export function PrintForm({
             <FormError message={barError} />
           </div>
         )}
-        {needsBookletConfirm ? (
+        {asking ? (
           <p className="mt-2 text-sm font-medium">Answer the question at the top of the page to continue.</p>
         ) : (
           <Button
@@ -1350,7 +1465,7 @@ export function PrintForm({
             size="lg"
             data-tour="print-submit-button"
             pending={pending || uploading}
-            pendingLabel={uploading ? "Uploading your file..." : "Sending..."}
+            pendingLabel={busyLabel}
             disabled={!canSubmit || !fileName}
             className="mt-3 min-h-14 w-full text-lg font-semibold"
             title={hasPrinters ? undefined : "No printer is connected yet."}
@@ -1359,12 +1474,24 @@ export function PrintForm({
             Print
           </Button>
         )}
-        {!needsBookletConfirm && summary && (
+        {!asking && summary && (
           <p className="mt-2 hidden text-center text-xs text-[var(--color-faint)] sm:block">Sheets and any approval needed are confirmed after you press Print.</p>
         )}
       </div>
     </form>
   );
+}
+
+/** "Uploading... 42%", or "Connection dropped - resuming..." while the uploader waits to carry on after a dropped connection. */
+function uploadProgressLabel(p: UploadProgress | null): string {
+  if (p?.resuming) return "Connection dropped - resuming...";
+  return `Uploading... ${p ? percent(p) : 0}%`;
+}
+
+/** After the upload, while the server checks and prepares the file; the page count is the browser's own, when it has one. */
+function preparingLabel(pages: number | null): string {
+  if (!pages) return "Preparing your file...";
+  return `Preparing ${pages} ${pages === 1 ? "page" : "pages"}...`;
 }
 
 const STEPPER_BUTTON =

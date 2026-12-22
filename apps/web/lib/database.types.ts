@@ -1024,7 +1024,10 @@ export type Database = {
           retention_failed_days: number
           retention_pending_days: number | null
           retention_rejected_days: number
+          big_job_bw_sheets: number
+          big_job_color_sheets: number
           stamp_enabled: boolean
+          timezone: string
           stamp_show: string
           stamp_strength: string
           updated_at: string
@@ -1043,7 +1046,10 @@ export type Database = {
           retention_failed_days?: number
           retention_pending_days?: number | null
           retention_rejected_days?: number
+          big_job_bw_sheets?: number
+          big_job_color_sheets?: number
           stamp_enabled?: boolean
+          timezone?: string
           stamp_show?: string
           stamp_strength?: string
           updated_at?: string
@@ -1062,7 +1068,10 @@ export type Database = {
           retention_failed_days?: number
           retention_pending_days?: number | null
           retention_rejected_days?: number
+          big_job_bw_sheets?: number
+          big_job_color_sheets?: number
           stamp_enabled?: boolean
+          timezone?: string
           stamp_show?: string
           stamp_strength?: string
           updated_at?: string
@@ -1408,6 +1417,36 @@ export type Database = {
           },
         ]
       }
+      print_presets: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          organization_id: string
+          settings: Json
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+          organization_id: string
+          settings: Json
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          organization_id?: string
+          settings?: Json
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       printer_profiles: {
         Row: {
           agent_id: string
@@ -1516,6 +1555,8 @@ export type Database = {
       printers: {
         Row: {
           access_mode: string
+          big_job_bw_sheets: number | null
+          big_job_color_sheets: number | null
           visible_to_all: boolean
           created_at: string
           id: string
@@ -1535,6 +1576,8 @@ export type Database = {
         }
         Insert: {
           access_mode?: string
+          big_job_bw_sheets?: number | null
+          big_job_color_sheets?: number | null
           visible_to_all?: boolean
           created_at?: string
           id?: string
@@ -1554,6 +1597,8 @@ export type Database = {
         }
         Update: {
           access_mode?: string
+          big_job_bw_sheets?: number | null
+          big_job_color_sheets?: number | null
           visible_to_all?: boolean
           created_at?: string
           id?: string

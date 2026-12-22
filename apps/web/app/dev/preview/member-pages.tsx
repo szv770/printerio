@@ -14,6 +14,12 @@ import { UsageView } from "@/app/(dashboard)/usage/UsageView";
 import { ProfileView } from "@/app/(dashboard)/profile/ProfileView";
 import { JobListItem } from "@/app/(dashboard)/jobs/JobListItem";
 import type { JobRow } from "@/app/(dashboard)/jobs/JobsList";
+import { parsePresetSettings, type PrintPreset } from "@/lib/print-presets";
+
+const PREVIEW_PRESETS: PrintPreset[] = [
+  { id: "00000000-0000-0000-0000-000000000001", name: "30 copies · Two-sided · Staple", choices: parsePresetSettings({ copies: 30, sides: "two", staple: "top-left" })! },
+  { id: "00000000-0000-0000-0000-000000000002", name: "Booklet · 11x17", choices: parsePresetSettings({ booklet: "left", bookletSheet: "tabloid", paperSize: "11x17" })! },
+];
 
 /** DEV-ONLY sample data for the teacher-side pages. Nothing here touches auth or the database. */
 
@@ -57,7 +63,7 @@ export function PrintPreview({ shell, variant }: { shell?: string; variant?: str
     <Framed shell={shell} path="/print">
       <main className="mx-auto max-w-2xl px-4 py-6 sm:py-10">
         <PageHeader title="Print a document" description="Choose a file, check the basics, press Print." />
-        <PrintForm printerProfiles={printers} maxUploadBytes={25 * 1024 * 1024} />
+        <PrintForm printerProfiles={printers} maxUploadBytes={25 * 1024 * 1024} presets={PREVIEW_PRESETS} />
       </main>
     </Framed>
   );
@@ -104,6 +110,7 @@ const EVENTS: Record<string, string[]> = {
   completed: ["created", "approved", "claimed", "downloaded", "printing", "completed"],
   failed: ["created", "approved", "claimed", "failed"],
   pending_approval: ["created"],
+  approved: ["created", "approved"],
 };
 
 export function JobPreview({ shell, variant = "printing" }: { shell?: string; variant?: string }) {
@@ -114,7 +121,9 @@ export function JobPreview({ shell, variant = "printing" }: { shell?: string; va
         ? sampleJob({ status: "failed", error_message: "The printer is offline. Check that it is switched on and has paper.", updated_at: ago(3) })
         : variant === "approval"
           ? sampleJob({ status: "pending_approval", policy_action: "require_approval", policy_reasons: ["More than 100 copies needs approval"], updated_at: ago(30) })
-          : sampleJob({});
+          : variant === "waiting"
+            ? sampleJob({ status: "approved", updated_at: ago(1) })
+            : sampleJob({});
   const types = EVENTS[job.status] ?? EVENTS.printing!;
   const canRetry = job.status === "failed";
   const canCancel = ["pending_approval", "failed"].includes(job.status);
@@ -136,7 +145,7 @@ export function JobPreview({ shell, variant = "printing" }: { shell?: string; va
           <h1 className="break-words text-xl font-semibold leading-7 sm:text-2xl sm:leading-8">{job.original_file_name}</h1>
           <p className="mt-0.5 text-sm text-[var(--color-muted)]">{job.job_number} · Sent 6 minutes ago</p>
         </div>
-        <JobStatusLive job={job} eventTypes={types} rejectionReason={null} actions={actions} />
+        <JobStatusLive job={job} eventTypes={types} rejectionReason={null} actions={actions} jobsAhead={job.status === "approved" ? 2 : null} />
         <div className="mt-4 flex flex-col gap-3">
           <Collapsible
             id="job-details"

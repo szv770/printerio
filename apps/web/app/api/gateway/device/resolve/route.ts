@@ -17,8 +17,8 @@ const bodySchema = z.object({ tokenHash: z.string().regex(/^[0-9a-f]{64}$/, "tok
  * (Contract: docs/superpowers/specs/2026-10-22-gateway-contract.md.)
  */
 export async function POST(request: Request) {
-  const denied = authenticateGateway(request);
-  if (denied) return denied;
+  const caller = await authenticateGateway(request);
+  if (caller instanceof Response) return caller;
 
   const body = await parseBody(request, bodySchema);
   if (!body.ok) return body.response;
@@ -34,7 +34,7 @@ export async function POST(request: Request) {
     if (!data) return gatewayError(404, "unknown_device", "This device is not registered.");
     const device = data as unknown as DeviceRow;
 
-    const usable = await checkDeviceUsable(supabase, device);
+    const usable = await checkDeviceUsable(supabase, device, caller);
     if (!usable.ok) return usable.response;
 
     // last_seen_at is only a display value ("last active"), so it is rewritten at most every 5 minutes; the first

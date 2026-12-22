@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
- * Design tokens. Light theme only (as before). Names that existed before this
+ * Design tokens. Light by default; the dark set follows below. Names that existed before this
  * file was refined (--color-bg, -surface, -border, -text, -muted, -primary,
  * -primary-fg, -success, -warning, -danger) are kept so every page keeps working.
  *
@@ -46,13 +46,13 @@
   --color-danger-ink: #7f1d1d;
 
   /* radii: controls < cards < overlays */
-  --radius-control: 0.875rem;
-  --radius-card: 1.25rem;
+  --radius-control: 0.625rem;
+  --radius-card: 0.875rem;
   --radius-pill: 999px;
 
   /* soft layered shadows */
   --shadow-xs: 0 1px 2px rgb(40 30 10 / 0.06);
-  --shadow-card: 0 1px 2px rgb(40 30 10 / 0.04), 0 4px 14px -6px rgb(40 30 10 / 0.10);
+  --shadow-card: 0 1px 2px rgb(40 30 10 / 0.04);
   --shadow-pop: 0 1px 2px rgb(40 30 10 / 0.06), 0 8px 24px -4px rgb(40 30 10 / 0.16), 0 24px 48px -12px rgb(40 30 10 / 0.18);
 
   /* focus ring: 2px gap + 2px accent, visible on any surface */
@@ -63,6 +63,92 @@
   --space-card: 1.25rem;
 
   --tap: 2.75rem; /* 44px minimum touch target */
+}
+
+/*
+ * Dark theme (design plan: Light / Dark / Same as phone, good contrast). "Same as phone" = no data-theme, so it follows
+ * the device; data-theme="light" / "dark" is this device's own choice (lib/ui/appearance.ts). Only colours change.
+ */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --color-bg: #121110;
+  --color-surface: #1c1b19;
+  --color-surface-2: #282622;
+  --color-border: #34312c;
+  --color-border-strong: #4a463f;
+  --color-text: #f3f0e9;
+  --color-text-2: #d6d1c6;
+  --color-muted: #a8a295; /* 6.9:1 on the dark surface */
+  --color-faint: #827c70;
+
+  /* a lighter blue with dark text on it, so both buttons and links stay readable */
+  --color-primary: #5ea4ff;
+  --color-primary-hover: #7db5ff;
+  --color-primary-soft: #172a44;
+  --color-primary-fg: #08111f;
+
+  --ink-c: #38bdf8;
+  --ink-m: #f472b6;
+  --ink-y: #fbbf24;
+  --ink-k: #f3f0e9;
+
+  --color-success: #4ade80;
+  --color-success-soft: #13291c;
+  --color-success-ink: #a7f3c0;
+  --color-warning: #f5a524;
+  --color-warning-soft: #2f2310;
+  --color-warning-ink: #fcd98a;
+  --color-danger: #f87171;
+  --color-danger-soft: #311616;
+  --color-danger-ink: #fecaca;
+
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-pop: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -4px rgb(0 0 0 / 0.55), 0 24px 48px -12px rgb(0 0 0 / 0.6);
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) {
+    color-scheme: dark;
+    --color-bg: #121110;
+    --color-surface: #1c1b19;
+    --color-surface-2: #282622;
+    --color-border: #34312c;
+    --color-border-strong: #4a463f;
+    --color-text: #f3f0e9;
+    --color-text-2: #d6d1c6;
+    --color-muted: #a8a295; /* 6.9:1 on the dark surface */
+    --color-faint: #827c70;
+
+    /* a lighter blue with dark text on it, so both buttons and links stay readable */
+    --color-primary: #5ea4ff;
+    --color-primary-hover: #7db5ff;
+    --color-primary-soft: #172a44;
+    --color-primary-fg: #08111f;
+
+    --ink-c: #38bdf8;
+    --ink-m: #f472b6;
+    --ink-y: #fbbf24;
+    --ink-k: #f3f0e9;
+
+    --color-success: #4ade80;
+    --color-success-soft: #13291c;
+    --color-success-ink: #a7f3c0;
+    --color-warning: #f5a524;
+    --color-warning-soft: #2f2310;
+    --color-warning-ink: #fcd98a;
+    --color-danger: #f87171;
+    --color-danger-soft: #311616;
+    --color-danger-ink: #fecaca;
+
+    --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
+    --shadow-pop: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -4px rgb(0 0 0 / 0.55), 0 24px 48px -12px rgb(0 0 0 / 0.6);
+  }
+}
+
+/* Larger text on this device: the whole page scales, so the many fixed small sizes grow too (like browser zoom). */
+html[data-text="large"] body {
+  zoom: 1.125;
 }
 
 @theme inline {
@@ -148,8 +234,25 @@ p { text-wrap: pretty; }
 @keyframes printio-spin { to { transform: rotate(360deg); } }
 .printio-spin { animation: printio-spin 700ms linear infinite; }
 
+/* A finished step or a printed job: the tick grows in once, quickly (design plan: subtle and quick only). */
+@keyframes printio-pop {
+  0% { opacity: 0; transform: scale(0.5); }
+  70% { opacity: 1; transform: scale(1.12); }
+  100% { opacity: 1; transform: scale(1); }
+}
+.printio-pop { animation: printio-pop 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+
 @media (prefers-reduced-motion: reduce) {
-  .printio-rise { animation: none; }
+  .printio-rise, .printio-pop { animation: none; }
   .printio-spin { animation-duration: 1.6s; }
   html { scroll-behavior: auto; }
+  /* Backstop for anything that moves without its own motion-reduce rule. Loading spinners keep turning (slowly): they
+     say "still working", and a frozen one reads as stuck. */
+  *:not(.animate-spin):not(.printio-spin),
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

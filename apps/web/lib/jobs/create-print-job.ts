@@ -6,10 +6,12 @@ import { withSizeAliases } from "@/lib/paper-sizes";
 import { rasterizePdf } from "@/lib/pdf/type3-rasterize";
 import { bookletSheetChoice, padAndImposeBooklet, type BookletSheet } from "@/lib/pdf/booklet-build";
 import type { BookletFit } from "@/lib/pdf/imposition";
-import { buildPjlSettings, containsPjlEscape, PJL_ESCAPE_MESSAGE, computePrintMath, computeCostCents, computeBookletPadding, type MediaType, type PolicyAction, type PricingConfig, type OrgRole } from "@printio/shared";
+import { containsPjlEscape, PJL_ESCAPE_MESSAGE, computePrintMath, computeCostCents, computeBookletPadding, type MediaType, type PolicyAction, type PricingConfig, type OrgRole } from "@printio/shared";
 import { paperTypeNoun, skipsNameStamp } from "@/lib/paper-types";
 import { createPageSubsetPdf } from "@/lib/pdf/page-subset";
 import { stampBacks, stampFirstPage } from "@/lib/pdf/stamp";
+import { bigJobHeldReason, bigJobLimitFor, endOfLocalDay, orgTimeZone } from "@/lib/jobs/big-job";
+import { DUPLICATE_COUNTED_STATUSES, DUPLICATE_WINDOW_MS, duplicateHeldReason, duplicateKey, minutesAgo } from "@/lib/jobs/duplicate-guard";
 import { checkTextFidelity, TEXT_CHANGED_MESSAGE } from "@/lib/pdf/text-fidelity";
 import { buildStampText, normalizeStampSettings } from "@/lib/jobs/user-code";
 import { ensureMemberUserCode } from "@/lib/jobs/ensure-user-code";
@@ -18,6 +20,7 @@ import { evaluateJobPolicy } from "@/lib/policy/build-facts";
 import { approverSkipsApproval, didBypassChangeOutcome, isAdminExemptFromRestrictions } from "@/lib/policy/admin-bypass";
 import { adjustMonthlyUsage, usageAmountsForJob, type UsageAmounts } from "@/lib/quota";
 import { jobFilePath, PRINT_JOBS_BUCKET } from "@/lib/storage";
+import { DISK_FULL_MESSAGE, fileBucket } from "@/lib/files/store";
 import { logger } from "@/lib/logger";
 import { printerAccess, PRINTER_NOT_ALLOWED_MESSAGE } from "@/lib/printers/access";
 
@@ -44,6 +47,10 @@ export interface JobOptions {
   paperSize: string;
   punch: boolean;
   confirmBookletPadding: boolean;
+  /** The member already answered "Print anyway?" for a job over the organization's big-job limit (lib/jobs/big-job.ts). */
+  confirmBigJob?: boolean;
+  /** The member already answered "Print it again?" for the same file and settings sent minutes ago (lib/jobs/duplicate-guard.ts). */
+  confirmDuplicate?: boolean;
   /** Booklet jobs only. "fill" (default; also what IPP / gateway jobs get) crops the document's own blank margins so the content fills the page; "keep" scales the whole page as before. Stored in print_jobs.finishing. */
   bookletFit?: BookletFit;
   /** Booklet jobs only. "tabloid" = Letter pages at full size on an 11x17 sheet (whole page kept, no crop); default "letter" = regular statement-size pages. Stored in print_jobs.finishing; the row's paper_size becomes tabloid. */
@@ -65,8 +72,6 @@ export interface JobOptions {
   writeClient?: SupabaseClient<Database>;
 }
 
-/** The most sheets of paper one job may use (pages x copies, halved when double-sided). Applies to everyone, admins included. */
-export const MAX_SHEETS_PER_JOB = 300;
 /** How many jobs one person may have waiting or printing at the same time. */
 export const MAX_OPEN_JOBS_PER_USER = 10;
 const OPEN_JOB_STATUSES = ["held", "pending_approval", "approved", "claimed", "downloading", "downloaded", "printing", "submitted_to_spooler"];
@@ -108,7 +113,18 @@ export type CreatePrintJobResult =
       ok: false;
       kind: "needs_booklet_confirm";
       needsBookletConfirm: { sourcePages: number; paddedPages: number; blankPagesAdded: number };
+    }
+  | {
+      ok: false;
+      /** One question for the website before anything is uploaded: a big job, a duplicate, or both. "Yes" sends confirmBigJob + confirmDuplicate. */
+      kind: "needs_confirm";
+      needsConfirm: ConfirmQuestion;
     };
+
+export interface ConfirmQuestion {
+  bigJob?: { sheets: number; limit: number };
+  duplicate?: { jobNumber: string; minutesAgo: number };
+}
 
 function fail(error: string, code: CreatePrintJobErrorCode, fieldErrors?: { pageRange?: string }): CreatePrintJobResult {
   return { ok: false, kind: "error", error, code, ...(fieldErrors ? { fieldErrors } : {}) };
@@ -416,13 +432,58 @@ export async function createPrintJob(
     }
   }
 
+  // The big-job question (lib/jobs/big-job.ts) and the duplicate guard (lib/jobs/duplicate-guard.ts): never refused.
+  // The website asks first (one question for both); a print-dialog job is held until the end of the day (its sender is
+  // not on the site to answer). A job already held for another reason is left to that reason.
+  const dupKey = duplicateKey(originalBytes, {
+    printerProfileId,
+    choices,
+    colorMode,
+    paperSize,
+    punch: opts.punch,
+    bookletFit,
+    bookletSheet,
+  });
+  let heldUntilEndOfDay = false;
+  if (!held) {
+    const question: ConfirmQuestion = {};
+    const sheets = computePrintMath({ pageCount: effectivePageCount, copies, duplex, booklet }).physicalSheets;
+    // The printer's own limit (migration 0063) is read on its own and ignored if it cannot be read, so a missing
+    // column never stops printing; the lower of the two limits asks first.
+    const { data: printerLimits, error: printerLimitsError } = await supabase
+      .from("printers")
+      .select("big_job_bw_sheets, big_job_color_sheets")
+      .eq("id", printerProfile.printers.id)
+      .maybeSingle();
+    const limit = bigJobLimitFor(settings, printerLimitsError ? null : printerLimits, colorMode);
+    if (sheets > limit && !opts.confirmBigJob) question.bigJob = { sheets, limit };
+    if (!opts.confirmDuplicate) {
+      const { data: recent } = await supabase
+        .from("print_jobs")
+        .select("job_number, created_at")
+        .eq("created_by", session.userId)
+        .eq("organization_id", organizationId)
+        .eq("finishing->>duplicateKey", dupKey)
+        .in("status", [...DUPLICATE_COUNTED_STATUSES])
+        .gte("created_at", new Date(Date.now() - DUPLICATE_WINDOW_MS).toISOString())
+        .order("created_at", { ascending: false })
+        .limit(1);
+      const prev = Array.isArray(recent) ? recent[0] : undefined;
+      if (prev) question.duplicate = { jobNumber: prev.job_number, minutesAgo: minutesAgo(prev.created_at, new Date()) };
+    }
+    if (question.bigJob || question.duplicate) {
+      if (source !== "ipp") return { ok: false, kind: "needs_confirm", needsConfirm: question };
+      heldReason = question.duplicate ? duplicateHeldReason(question.duplicate.jobNumber) : bigJobHeldReason(sheets, limit);
+      held = true;
+      heldUntilEndOfDay = true;
+    }
+  }
+
   // The user code stamp (docs/superpowers/specs/2026-10-20-printio-setup-design.md, Phase 3). Applied LAST, to the
   // final file that will print (after page range, padding and booklet imposition), and the same for website and IPP
-  // jobs. Where it goes (owner, docs/PLAN-2026-12-08.md round 5): on the BACK of every sheet. Double-sided: every
-  // back side; single-sided: a stamp-only back after every page and the printer duplexes (recorded as
-  // finishing.stampBackPages, so the member's own choice in `duplex`, the sheet count and "print again" stay
-  // one-sided). Booklets keep the cover-sheet stamp; a single-sided job the printer cannot turn double-sided (no
-  // duplex, or a finishing combination not proven double-sided) keeps the page-1 stamp; special paper that cannot take a
+  // jobs. Where it goes (owner, docs/PLAN-2026-12-08.md round 5): on the BACK of every sheet for double-sided jobs
+  // (an odd count gets one stamp-only back, recorded as finishing.stampBackPages). Booklets keep the cover-sheet stamp;
+  // single-sided jobs keep the page-1 stamp (owner, 2026-12-17); special paper that cannot take a
   // back (labels, transparencies, envelopes, index tabs) and cardstock get none (skipsNameStamp in lib/paper-types.ts). Copies are made by the printer from this one file, so every copy carries it. A held job prints nothing
   // yet and is stamped when it is released (that re-runs this pipeline). The stored original is never stamped. If
   // stamping fails the job still goes through unstamped: losing a print is worse than losing a label.
@@ -443,26 +504,14 @@ export async function createPrintJob(
         stored: profile?.user_code ?? null,
       });
       const stampOpts = { text: buildStampText({ code, show: stamp.show, now: new Date() }), strength: stamp.strength };
-      const mode = booklet
-        ? null
-        : duplex
-          ? "duplex"
-          : canTurnDoubleSided({
-              raw: printerProfile.output_mode === "raw",
-              capabilities: printerProfile.declared_capabilities as { duplex?: boolean } | null,
-              copies,
-              colorMode,
-              staple: stapleStyle === "dual-left" ? "dual-left" : staple ? (staplePosition ?? "top-left") : null,
-              punch,
-            })
-            ? "single"
-            : null;
+      // One-sided jobs keep the page-1 stamp (owner, 2026-12-17): stamping every back doubled the pages sent, and a
+      // 102-page one-sided job (204 with backs) printed nothing on 2026-12-14.
+      const mode = booklet ? null : duplex ? "duplex" : null;
       if (mode) {
         const r = await stampBacks(derivedBytes ?? sourceBytes, { ...stampOpts, mode });
         derivedBytes = r.bytes;
         stampBackPages = r.pagesAdded;
-        // "single" with nothing added means nothing was stamped (empty text): the file is unchanged.
-        stampBacksMode = mode === "single" && r.pagesAdded === 0 ? null : mode;
+        stampBacksMode = mode;
       } else {
         derivedBytes = await stampFirstPage(derivedBytes ?? sourceBytes, stampOpts);
       }
@@ -499,12 +548,6 @@ export async function createPrintJob(
   if (derivedBytes && containsPjlEscape(derivedBytes)) return fail(PJL_ESCAPE_MESSAGE, "bad_pdf");
 
   const printMath = computePrintMath({ pageCount: effectivePageCount, copies, duplex, booklet });
-  if (printMath.physicalSheets > MAX_SHEETS_PER_JOB) {
-    return fail(
-      `This job would use about ${printMath.physicalSheets} sheets of paper, and the limit for one job is ${MAX_SHEETS_PER_JOB}. Print fewer copies or pages, or split it into several jobs.`,
-      "too_large",
-    );
-  }
   const pricing = (printerProfile.pricing as unknown as PricingConfig | null) ?? null;
   const costCents = computeCostCents({
     printedSides: printMath.printedSides,
@@ -621,7 +664,7 @@ export async function createPrintJob(
    */
   async function rollback(uploadedPaths: string[]) {
     try {
-      if (uploadedPaths.length > 0) await writer.storage.from(PRINT_JOBS_BUCKET).remove(uploadedPaths);
+      if (uploadedPaths.length > 0) await fileBucket(PRINT_JOBS_BUCKET).remove(uploadedPaths);
       if (reservesQuota) {
         await adjustMonthlyUsage(
           writer,
@@ -645,11 +688,15 @@ export async function createPrintJob(
   // concurrently rather than one after the other - on a booklet job that
   // halves the storage wait the user sits through after submitting.
   const [originalUpload, derivedUpload] = await Promise.all([
-    writer.storage.from(PRINT_JOBS_BUCKET).upload(originalPath, originalBytes, { contentType: "application/pdf" }),
+    fileBucket(PRINT_JOBS_BUCKET).upload(originalPath, originalBytes, { contentType: "application/pdf", reserveFallback: true }),
     derivedBytes && derivedPath
-      ? writer.storage.from(PRINT_JOBS_BUCKET).upload(derivedPath, derivedBytes, { contentType: "application/pdf" })
-      : Promise.resolve({ error: null }),
+      ? fileBucket(PRINT_JOBS_BUCKET).upload(derivedPath, derivedBytes, { contentType: "application/pdf", reserveFallback: true })
+      : Promise.resolve({ data: null as { inReserve?: boolean } | null, error: null as { message: string; code?: string } | null }),
   ]);
+  // Disk-full backup plan (owner, 2026-12-17): the disk was down to its reserve, so the file went into it. The job still
+  // prints, and its files are deleted as soon as the printer has it (app/api/agents/jobs/[jobId]/status).
+  const deleteAfterPrint = !!originalUpload.data?.inReserve || !!derivedUpload.data?.inReserve;
+  if (deleteAfterPrint) logger.warn("print server disk is full: this job's file is kept only until it prints", { jobId, organizationId });
   // A failed derived upload used to be swallowed entirely: the row was still
   // written pointing at a derived_file_path that did not exist, so the job
   // looked fine here and then failed at the Agent with nothing explaining why.
@@ -664,7 +711,9 @@ export async function createPrintJob(
       error: (originalUpload.error ?? derivedUpload.error)?.message,
     });
     await rollback(uploaded);
-    return fail("Could not upload your document. Check your connection and submit again.", "storage_failed");
+    // The print server's own disk is full: say so plainly (owner: a clear message, no fallback store).
+    if (originalUpload.error?.code === "disk_full" || derivedUpload.error?.code === "disk_full") return fail(DISK_FULL_MESSAGE, "storage_failed");
+    return fail("Could not save your document on the print server. Submit again; if it keeps failing, tell your Printio admin.", "storage_failed");
   }
 
   const now = new Date();
@@ -699,6 +748,10 @@ export async function createPrintJob(
       // Stamp-only back pages added to the derived file (stampBacks). > 0 on a one-sided job means the printer must
       // duplex it (download-url sends duplex then); the member's choice stays in `duplex`.
       ...(stampBackPages > 0 ? { stampBackPages } : {}),
+      // The duplicate guard's fingerprint of the original file + every choice (lib/jobs/duplicate-guard.ts).
+      duplicateKey: dupKey,
+      // Saved into the disk's reserve because it was full: delete the files right after printing.
+      ...(deleteAfterPrint ? { deleteAfterPrint: true } : {}),
     },
     // Per-job choices (migrations 0028 + 0030). staple_position is non-null exactly for a stapled raw job; a
     // booklet always records which edge it is bound on, so imposition, the Agent and a re-print agree.
@@ -717,7 +770,10 @@ export async function createPrintJob(
     expires_at:
       jobStatus === "pending_approval"
         ? new Date(now.getTime() + approvalExpiryHours * 3600 * 1000).toISOString()
-        : jobStatus === "held"
+        : jobStatus === "held" && heldUntilEndOfDay
+          ? // A held big or duplicate print-dialog job waits until the end of the day (organization time zone), then the sweep expires it.
+            endOfLocalDay(now, orgTimeZone(settings)).toISOString()
+          : jobStatus === "held"
           ? new Date(now.getTime() + HELD_EXPIRY_HOURS * 3600 * 1000).toISOString()
           : null,
       // IPP jobs record where they came from. Web jobs omit these columns (they default to 'web' / null), so the
@@ -776,27 +832,3 @@ export async function createPrintJob(
 }
 
 
-/**
- * Can a one-sided job be printed double-sided so every sheet's back carries the stamp? Only when the printer declares
- * duplex and, on the raw port, the same finishing is proven double-sided (two staples left is not, see
- * PROVEN_FINISHING_COMBOS); otherwise the stamp stays on page 1 rather than risk a wrong print.
- */
-export function canTurnDoubleSided(o: {
-  raw: boolean;
-  capabilities: { duplex?: boolean } | null;
-  copies: number;
-  colorMode: "bw" | "color";
-  staple: "top-left" | "top-right" | "dual-left" | null;
-  punch: boolean;
-}): boolean {
-  if (!o.capabilities?.duplex) return false;
-  if (!o.raw) return true;
-  return buildPjlSettings({
-    copies: o.copies,
-    colorMode: o.colorMode,
-    duplex: true,
-    jobName: "stamp check",
-    ...(o.staple ? { staple: o.staple } : {}),
-    punch: o.punch,
-  }).ok;
-}

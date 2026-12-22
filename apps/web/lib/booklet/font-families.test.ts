@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DAVID_LIBRE_BOLD_BASE64 } from "@/lib/booklet/fonts/david-libre-bold";
 import { DAVID_LIBRE_REGULAR_BASE64 } from "@/lib/booklet/fonts/david-libre-regular";
 import { EZRA_SIL_REGULAR_BASE64 } from "@/lib/booklet/fonts/ezra-sil-regular";
@@ -7,6 +7,14 @@ import { readFontFacts } from "./font-facts-read";
 import { loadOrgFontFacts } from "./org-font-facts";
 import { factsFromName, groupFamilies, nearestWeight, pickRoles, splitFontName, weightLabel } from "./font-families";
 import { effective, englishFamilyChoices, englishRolePlan, familyOfFont, hebrewFamilyChoices, hebrewRolePlan, resolveFontIds, validOverrides, withFacts, type UploadedFont } from "./font-roles";
+
+// Files now live in the print server's file store (lib/files/store.ts); here its calls are routed onto a recording fake.
+const fileStoreTarget = vi.hoisted(() => ({ client: null as unknown as { storage: { from(bucket: string): unknown } } }));
+vi.mock("@/lib/files/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/files/store")>()),
+  fileBucket: (bucket: string) => fileStoreTarget.client.storage.from(bucket),
+}));
+
 
 const bytes = (b64: string) => new Uint8Array(Buffer.from(b64, "base64"));
 const face = (id: string, family: string, weight: number) => ({ id, name: `${family} ${weightLabel(weight)}`, family, weight });
@@ -52,6 +60,7 @@ describe("loadOrgFontFacts: the uploaded files are read once, scoped to the orga
       if (call.op === "download") return call.values === "o1/bold.ttf" ? ok(new Blob([bytes(DAVID_LIBRE_BOLD_BASE64)])) : failure("not found");
       return failure("unexpected");
     });
+    fileStoreTarget.client = fake.client as never;
     const fonts = [{ id: "f-bold", name: "Mystery" }, { id: "f-gone", name: "Vilna Light" }, { id: "f-unlisted", name: "Other Bold" }];
     const first = await loadOrgFontFacts(fake.client as never, "o1", fonts);
     expect(first).toEqual({ "f-bold": { family: "David Libre", weight: 700 }, "f-gone": { family: "Vilna", weight: 300 }, "f-unlisted": { family: "Other", weight: 700 } });

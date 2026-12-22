@@ -5,6 +5,11 @@ import { PDFDocument } from "pdf-lib";
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+// The real builder, watched, so a test can see what the action asked it for.
+vi.mock("@/lib/library/daily/fill", async (orig) => {
+  const real = await orig<typeof import("@/lib/library/daily/fill")>();
+  return { ...real, buildFilledPdf: vi.fn(real.buildFilledPdf) };
+});
 const requireSessionOrRedirect = vi.fn();
 vi.mock("@/lib/auth/session", () => ({ requireSessionOrRedirect: () => requireSessionOrRedirect() }));
 
@@ -33,6 +38,7 @@ vi.mock("@/lib/supabase/service-role", () => ({
 }));
 
 import { buildDailyBookletAction, dailyDayAction } from "./daily-actions";
+import { buildFilledPdf } from "@/lib/library/daily/fill";
 
 const member = (role = "org_admin", early = false) => ({ userId: "u1", membership: { organization_id: "o1", role, early_tools: early } });
 const siteReturns = (body: string, status = 200) =>
@@ -114,6 +120,18 @@ describe("buildDailyBookletAction", () => {
     expect(doc.getPage(0).getSize()).toEqual({ width: 396, height: 612 });
     expect(res.fileName).toBe("Daily study 2026-11-02.pdf");
     expect(res.direction).toBe("ltr");
+  });
+
+  it("makes the front page unless the person turns it off", async () => {
+    state.rows = fixtureRows(["tanya"]);
+    const built = vi.mocked(buildFilledPdf);
+    built.mockClear();
+    expect((await buildDailyBookletAction({ date: DATE, studies: ["tanya"], language: "he", sheet: "letter" })).ok).toBe(true);
+    expect(built.mock.calls[0]![0].cover).toBeDefined();
+    const res = await buildDailyBookletAction({ date: DATE, studies: ["tanya"], language: "he", sheet: "letter", cover: false });
+    expect(res.ok).toBe(true);
+    expect(built.mock.calls[1]![0].cover).toBeUndefined();
+    if (res.ok) expect((await PDFDocument.load(Buffer.from(res.pdfBase64, "base64"))).getPageCount() % 4).toBe(0);
   });
 
   it("uses full Letter pages for the 11x17 sheet and binds Hebrew-only booklets on the right", async () => {

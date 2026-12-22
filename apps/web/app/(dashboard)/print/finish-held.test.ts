@@ -1,4 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+// Files live on the print server's disk now (lib/files/store.ts); routed here to the service-role fake's storage so the
+// assertions below still see every upload, download and signed link.
+vi.mock("@/lib/files/store", async (orig) => {
+  const { createServiceRoleClient } = await import("@/lib/supabase/service-role");
+  return { ...(await orig<typeof import("@/lib/files/store")>()), fileBucket: (b: string) => createServiceRoleClient().storage.from(b) };
+});
 
 class RedirectSignal extends Error {
   constructor(public readonly to: string) {

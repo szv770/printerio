@@ -2,6 +2,7 @@ import { z } from "zod";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { logger } from "@/lib/logger";
 import { PRINT_JOBS_BUCKET } from "@/lib/storage";
+import { fileBucket } from "@/lib/files/store";
 import { createPrintJob, type CreatePrintJobResult } from "@/lib/jobs/create-print-job";
 import { ippFileName, mapIppChoices } from "@/lib/gateway/ipp-choices";
 import { authenticateGateway, gatewayError, jobMessage, loadUsableDevice, parseBody } from "@/lib/gateway/http";
@@ -24,16 +25,18 @@ const bodySchema = z.object({
   }),
 });
 
-async function deleteIntake(supabase: ReturnType<typeof createServiceRoleClient>, path: string) {
+async function deleteIntake(path: string) {
   try {
-    await supabase.storage.from(PRINT_JOBS_BUCKET).remove([path]);
+    // Also removes the copy an older gateway may have put in Supabase Storage (fileBucket's legacy fallback).
+    await fileBucket(PRINT_JOBS_BUCKET).remove([path]);
   } catch (err) {
     logger.warn("could not delete a gateway intake object", { path, error: err instanceof Error ? err.message : String(err) });
   }
 }
 
 /**
- * POST /api/gateway/jobs/finalize - the gateway has uploaded a PDF to gateway-intake/<deviceId>/...; this turns it
+ * POST /api/gateway/jobs/finalize - the gateway has handed over a PDF (PUT /api/gateway/intake saved it at
+ * gateway-intake/<deviceId>/...); this turns it
  * into a normal print job for the device's member, through the same pipeline as the website
  * (lib/jobs/create-print-job.ts), then deletes the intake object.
  *
@@ -42,8 +45,8 @@ async function deleteIntake(supabase: ReturnType<typeof createServiceRoleClient>
  * Intake objects are kept only when we answer 5xx, so the gateway can retry without re-uploading.
  */
 export async function POST(request: Request) {
-  const denied = authenticateGateway(request);
-  if (denied) return denied;
+  const caller = await authenticateGateway(request);
+  if (caller instanceof Response) return caller;
 
   const body = await parseBody(request, bodySchema);
   if (!body.ok) return body.response;
@@ -57,7 +60,7 @@ export async function POST(request: Request) {
 
   const supabase = createServiceRoleClient();
   try {
-    const lookup = await loadUsableDevice(supabase, deviceId);
+    const lookup = await loadUsableDevice(supabase, deviceId, caller);
     if (!lookup.ok) return lookup.response;
     const { device, member } = lookup;
 
@@ -77,7 +80,9 @@ export async function POST(request: Request) {
       return gatewayError(503, "no_printer", "No printer is ready to receive jobs from the print dialog yet. Ask your administrator.");
     }
 
-    const { data: file, error: downloadError } = await supabase.storage.from(PRINT_JOBS_BUCKET).download(storagePath);
+    // On this server's disk (PUT /api/gateway/intake); an older gateway that still uploads to Supabase Storage is read
+    // through the file store's legacy fallback, so it keeps working until it is updated.
+    const { data: file, error: downloadError } = await fileBucket(PRINT_JOBS_BUCKET).download(storagePath);
     if (downloadError || !file) return gatewayError(404, "intake_not_found", "The uploaded document could not be found.");
     const bytes = new Uint8Array(await file.arrayBuffer());
 
@@ -105,13 +110,13 @@ export async function POST(request: Request) {
     }
 
     if (result.ok) {
-      await deleteIntake(supabase, storagePath);
+      await deleteIntake(storagePath);
       const message = jobMessage({ status: result.status, heldReason: result.heldReason, policyReasons: result.policyReasons });
       return Response.json({ jobId: result.jobId, jobNumber: result.jobNumber, status: result.status, ...(message ? { message } : {}) });
     }
 
-    if (result.kind === "needs_booklet_confirm") {
-      // Cannot happen (this route never asks for a booklet); answer safely rather than crash.
+    if (result.kind === "needs_booklet_confirm" || result.kind === "needs_confirm") {
+      // Cannot happen (this route never asks for a booklet, and a big or duplicate print-dialog job is held, never asked); answer safely rather than crash.
       logger.error("gateway job unexpectedly needed booklet confirmation", { deviceId });
       return gatewayError(500, "internal_error", "Something went wrong on our side. Try again.");
     }
@@ -119,13 +124,13 @@ export async function POST(request: Request) {
     switch (result.code) {
       case "bad_pdf":
       case "too_large":
-        await deleteIntake(supabase, storagePath);
+        await deleteIntake(storagePath);
         return gatewayError(422, "bad_pdf", result.error);
       case "quota_exceeded":
-        await deleteIntake(supabase, storagePath);
+        await deleteIntake(storagePath);
         return gatewayError(403, "quota_exceeded", result.error);
       case "rate_limited":
-        await deleteIntake(supabase, storagePath);
+        await deleteIntake(storagePath);
         return gatewayError(429, "rate_limited", result.error);
       case "printer_unavailable":
         return gatewayError(503, "no_printer", "No printer is ready to receive jobs from the print dialog yet. Ask your administrator.");

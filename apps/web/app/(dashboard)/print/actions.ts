@@ -8,9 +8,10 @@ import { routes } from "@/lib/routes";
 import { parseChoices } from "@/lib/print-choices";
 import { pipelineSettingsFromJob } from "@/lib/jobs/print-again";
 import { PRINT_JOBS_BUCKET } from "@/lib/storage";
+import { fileBucket } from "@/lib/files/store";
 import { readFormPdf } from "./form-pdf";
 import { BOOKLET_BINDING_REASON } from "@/lib/gateway/ipp-choices";
-import { createPrintJob, type JobOptions } from "@/lib/jobs/create-print-job";
+import { createPrintJob, type ConfirmQuestion, type JobOptions } from "@/lib/jobs/create-print-job";
 import { bookletSheetChoice } from "@/lib/pdf/booklet-build";
 import { lastChoicesFromSubmit, writeLastChoices } from "@/lib/print-preferences";
 
@@ -23,6 +24,8 @@ export interface SubmitJobState {
     paddedPages: number;
     blankPagesAdded: number;
   };
+  /** A big job and/or the same file and settings sent minutes ago: the member has not answered "Yes, print it" yet. */
+  needsConfirm?: ConfirmQuestion;
   /** The PDF has Type 3 fonts and the member has not chosen "Print as a picture copy" yet (the form shows the choice). */
   needsPictureCopy?: boolean;
 }
@@ -55,6 +58,7 @@ async function runPipeline(
     redirect(routes.job(result.jobId));
   }
   if (result.kind === "needs_booklet_confirm") return { needsBookletConfirm: result.needsBookletConfirm };
+  if (result.kind === "needs_confirm") return { needsConfirm: result.needsConfirm };
   if (result.code === "needs_picture_copy_choice") return { error: result.error, needsPictureCopy: true };
   return { error: result.error, ...(result.fieldErrors ? { fieldErrors: result.fieldErrors } : {}) };
 }
@@ -80,6 +84,9 @@ export async function submitPrintJobAction(_prev: SubmitJobState, formData: Form
     paperSize: String(formData.get("paperSize") ?? "letter"),
     punch: formData.get("punch") === "on",
     confirmBookletPadding: formData.get("confirmBookletPadding") === "true",
+    // Set only when the member pressed "Yes, print it" on the big-job / duplicate question.
+    confirmBigJob: formData.get("confirmBigJob") === "true",
+    confirmDuplicate: formData.get("confirmDuplicate") === "true",
     bookletFit: formData.get("bookletFit") === "keep" ? "keep" : "fill",
     bookletSheet: bookletSheetChoice(formData.get("bookletSheet")),
     // Set only when the member pressed "Print as a picture copy" on the yellow Type 3 card.
@@ -143,10 +150,9 @@ export async function reprintJobAction(_prev: SubmitJobState, formData: FormData
     };
   }
 
-  // Ownership is proven above (created_by + organization from the session), so the file itself is fetched with the
-  // service role: members have no direct read on a bucket path (migration 0034).
-  const service = createServiceRoleClient();
-  const { data: fileData, error: downloadError } = await service.storage.from(PRINT_JOBS_BUCKET).download(job.original_file_path);
+  // Ownership is proven above (created_by + organization from the session), so the file itself is read from the print
+  // server's disk by path: members never get a direct link to a stored file.
+  const { data: fileData, error: downloadError } = await fileBucket(PRINT_JOBS_BUCKET).download(job.original_file_path);
   if (downloadError || !fileData) {
     return { error: "The original file for this job is no longer available. Print again from the original document using New print job." };
   }
@@ -164,6 +170,9 @@ export async function reprintJobAction(_prev: SubmitJobState, formData: FormData
     paperSize: settings.paperSize,
     punch: settings.punch,
     confirmBookletPadding: true,
+    // Printing again a job the member already sent is deliberate: no big-job or duplicate question (as for booklet padding).
+    confirmBigJob: true,
+    confirmDuplicate: true,
     bookletFit: settings.bookletFit,
     bookletSheet: bookletSheetChoice(settings.bookletSheet),
     // "Same settings, print now" on a job the member already sent: a Type 3 file prints as a picture copy again
@@ -206,7 +215,7 @@ export async function finishHeldBookletAction(_prev: SubmitJobState, formData: F
   }
 
   const service = createServiceRoleClient();
-  const { data: fileData, error: downloadError } = await service.storage.from(PRINT_JOBS_BUCKET).download(job.original_file_path);
+  const { data: fileData, error: downloadError } = await fileBucket(PRINT_JOBS_BUCKET).download(job.original_file_path);
   if (downloadError || !fileData) return { error: "The original file for this job is no longer available." };
   const originalBytes = new Uint8Array(await fileData.arrayBuffer());
 
@@ -220,12 +229,16 @@ export async function finishHeldBookletAction(_prev: SubmitJobState, formData: F
     bookletFit: finishing.bookletFit === "keep" ? "keep" : "fill",
     bookletSheet: bookletSheetChoice(finishing.bookletSheet),
     writeClient: service,
+    // The member is finishing it on the website, one tap: no big-job or duplicate question.
+    confirmBigJob: true,
+    confirmDuplicate: true,
     // Finishing a job the member already sent: a Type 3 file becomes a picture copy, as it would have.
     pictureCopyConsent: true,
     ...(job.source === "ipp" ? { source: "ipp" as const, deviceId: job.device_id ?? undefined } : {}),
   });
   if (!result.ok) {
     if (result.kind === "needs_booklet_confirm") return { needsBookletConfirm: result.needsBookletConfirm };
+    if (result.kind === "needs_confirm") return { needsConfirm: result.needsConfirm };
     return { error: result.error, ...(result.fieldErrors ? { fieldErrors: result.fieldErrors } : {}) };
   }
 

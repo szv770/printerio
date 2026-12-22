@@ -2,6 +2,7 @@ import { apiError } from "@/lib/api-errors";
 import { loadLeasedConversion, requireAgent } from "@/lib/convert/agent-conversions";
 import { conversionResultPath, MAX_CONVERTED_PDF_BYTES } from "@/lib/convert/conversions";
 import { PRINT_JOBS_BUCKET } from "@/lib/storage";
+import { fileBucket } from "@/lib/files/store";
 import { readBodyCapped } from "@/lib/http/read-capped";
 /**
  * See docs/agent-api.md. The lease holder sends the PDF (body: application/pdf, at most 100 MB, must start with %PDF-). Stored
@@ -27,8 +28,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (new TextDecoder().decode(pdf.subarray(0, 5)) !== "%PDF-") return apiError(400, "invalid_body", "The body is not a PDF.");
 
   const resultPath = conversionResultPath(conversion.requested_by, conversion.id);
-  const bucket = db.storage.from(PRINT_JOBS_BUCKET);
+  const bucket = fileBucket(PRINT_JOBS_BUCKET);
   const { error: uploadError } = await bucket.upload(resultPath, pdf, { contentType: "application/pdf", upsert: true });
+  if (uploadError?.code === "disk_full") return apiError(507, "disk_full", "The print server's disk is full, so the PDF could not be stored.");
   if (uploadError) return apiError(500, "internal_error", "Failed to store the PDF.");
 
   const { data: closed, error } = await db

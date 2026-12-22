@@ -1,4 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// Files live on the print server's disk now (lib/files/store.ts); routed here to the service-role fake's storage so the
+// assertions below still see every upload, download and signed link.
+vi.mock("@/lib/files/store", async (orig) => {
+  const { createServiceRoleClient } = await import("@/lib/supabase/service-role");
+  return { ...(await orig<typeof import("@/lib/files/store")>()), fileBucket: (b: string) => createServiceRoleClient().storage.from(b) };
+});
 
 // The server actions are thin: parse the form, call the shared pipeline, redirect on success. These tests pin
 // that wrapper (the pipeline itself is covered in lib/jobs/create-print-job.test.ts).
@@ -51,6 +57,8 @@ describe("submitPrintJobAction", () => {
       paperSize: "letter",
       punch: false,
       confirmBookletPadding: false,
+      confirmBigJob: false,
+      confirmDuplicate: false,
       bookletFit: "fill",
       bookletSheet: "letter",
       pictureCopyConsent: false,
@@ -80,7 +88,7 @@ describe("submitPrintJobAction", () => {
     await expect(submitPrintJobAction({}, fd)).rejects.toBeInstanceOf(RedirectSignal);
     const [, sess, , , opts] = createPrintJob.mock.calls[0]!;
     expect(sess).toBe(session); // identity and organization come from the session only
-    expect(Object.keys(opts).sort()).toEqual(["bookletFit", "bookletSheet", "choices", "colorMode", "confirmBookletPadding", "paperSize", "pictureCopyConsent", "printerProfileId", "punch", "writeClient"]);
+    expect(Object.keys(opts).sort()).toEqual(["bookletFit", "bookletSheet", "choices", "colorMode", "confirmBigJob", "confirmBookletPadding", "confirmDuplicate", "paperSize", "pictureCopyConsent", "printerProfileId", "punch", "writeClient"]);
   });
 
   it("returns an error as form state, with its field error", async () => {
@@ -127,9 +135,8 @@ describe("submitPrintJobAction with a staged (direct-uploaded) file", () => {
   const UID = "u1";
   const path = `gateway-intake/${UID}/0b3c1f7e-1111-4222-8333-444455556666.pdf`;
   function stageStorage(blob: Blob | null, limit = 1000) {
-    const name = path.slice(path.lastIndexOf("/") + 1);
     const bucket = {
-      list: async () => ({ data: [{ name, metadata: { size: blob?.size ?? 0 } }], error: null }),
+      size: async () => (blob ? blob.size : null),
       download: async () => (blob ? { data: blob, error: null } : { data: null, error: { message: "x" } }),
       remove: async () => ({ error: null }),
     };

@@ -196,6 +196,9 @@ export function SettingsSection() {
         defaultBookletBindingSide="left"
         adminsBypassRestrictions
         autoRetryFailedPrints={false}
+        bigJobLimits={{ bw: 1000, color: 150 }}
+        maxUploadMb={100}
+        timezone="America/New_York"
         stamp={{ enabled: true, show: "code_date", strength: "light" }}
         canManage
       />

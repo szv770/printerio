@@ -17,8 +17,10 @@
 
 import { fileKind, UNSUPPORTED_FILE_MESSAGE } from "@/lib/convert/file-kind";
 
-/** Mirrors organization_settings.max_upload_size_bytes' own default (50 MiB). */
-export const DEFAULT_MAX_UPLOAD_BYTES = 52428800;
+/** Mirrors organization_settings.max_upload_size_bytes' own default (100 MiB since migration 0064). */
+export const DEFAULT_MAX_UPLOAD_BYTES = 104857600;
+/** The largest file an admin may allow (Admin > Settings > Printing). Bigger would bloat the print server's disk. */
+export const MAX_UPLOAD_LIMIT_MB = 200;
 
 /**
  * Above this, the in-browser page count + first-page thumbnail are skipped.

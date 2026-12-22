@@ -2,6 +2,7 @@ import { IdCard } from "lucide-react";
 import { Card, Collapsible, PageHeader } from "@/components/ui";
 import { ProfileForm } from "./ProfileForm";
 import { PrintPreferencesForm } from "./PrintPreferencesForm";
+import { AppearanceForm } from "@/components/ui/AppearanceForm";
 
 /** The profile page body. Presentational (no data access) so the dev preview can render it with sample data. */
 export function ProfileView({
@@ -42,6 +43,10 @@ export function ProfileView({
             </div>
           </div>
           <ProfileForm displayName={displayName} />
+        </Card>
+
+        <Card className="sm:p-6">
+          <AppearanceForm />
         </Card>
 
         {printPreferences && (

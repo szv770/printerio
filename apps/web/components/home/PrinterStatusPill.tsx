@@ -45,7 +45,7 @@ export function PrinterStatusPill({ status, printerName }: { status: HomeStatus;
 
   if (!hasMore) {
     return (
-      <div className="mb-5" data-testid="printer-status-pill">
+      <div data-testid="printer-status-pill">
         <span className={base} title={printerName}>
           {pill}
         </span>
@@ -54,12 +54,12 @@ export function PrinterStatusPill({ status, printerName }: { status: HomeStatus;
   }
 
   return (
-    <details className="group mb-5" data-testid="printer-status-pill">
+    <details className="group relative" data-testid="printer-status-pill">
       <summary className={`${base} cursor-pointer list-none focus-visible:outline-none focus-visible:shadow-[var(--ring)] [&::-webkit-details-marker]:hidden`}>
         {pill}
         <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 opacity-70 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
       </summary>
-      <div className="mt-2 rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm">
+      <div className="absolute right-0 top-full z-20 mt-2 w-[min(22rem,calc(100vw-2rem))] rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm shadow-[var(--shadow-card)]">
         <p className="text-[13px] text-[var(--color-muted)]">{printerName}</p>
         {status.details.length > 0 && (
           <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-[var(--color-text)]">

@@ -49,6 +49,12 @@ const service = {
   storage: { from: () => ({ createSignedUrl: async (p: string) => (signed.push(p), { data: { signedUrl: "https://signed" }, error: null }) }) },
 };
 vi.mock("@/lib/supabase/service-role", () => ({ createServiceRoleClient: () => service }));
+// Files now live in the print server's file store (lib/files/store.ts); its calls are routed onto this test's fake.
+vi.mock("@/lib/files/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/files/store")>()),
+  fileBucket: (bucket: string) => (service as unknown as { storage: { from(b: string): unknown } }).storage.from(bucket),
+}));
+
 
 import { approveJobAction, rejectJobAction, createJobFileUrlAction } from "./actions";
 

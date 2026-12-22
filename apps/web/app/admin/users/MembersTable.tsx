@@ -318,7 +318,23 @@ export function MembersTable({ members, canEdit }: { members: Member[]; canEdit:
       {visible.length === 0 ? (
         <EmptyState message="Nobody matches that search." icon={Search} />
       ) : (
-        <ResponsiveTable columns={columns} rows={visible} rowKey={(m) => m.userId} caption="Users" />
+        <ResponsiveTable
+          columns={columns}
+          rows={visible}
+          rowKey={(m) => m.userId}
+          caption="Users"
+          phoneFold={
+            canEdit
+              ? {
+                  summary: (m) => {
+                    const d = draftOf(m);
+                    return [roleLabel(d.role), d.department || "No department", `code ${d.userCode || m.effectiveCode}`, d.status === "active" ? "Active" : "Off"].join(" · ");
+                  },
+                  open: (m) => dirtyIds.has(m.userId) || !!errors[m.userId],
+                }
+              : undefined
+          }
+        />
       )}
 
       {canEdit && <SaveBar dirty={changes.length > 0} saving={saving} savedAt={savedAt} error={barError} onSave={() => void save()} onDiscard={discard} />}

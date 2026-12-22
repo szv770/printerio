@@ -24,6 +24,7 @@ export function ResponsiveTable<T>({
   caption,
   rowClassName,
   expanded,
+  phoneFold,
 }: {
   columns: TableColumn<T>[];
   rows: T[];
@@ -33,8 +34,25 @@ export function ResponsiveTable<T>({
   rowClassName?: (row: T) => string;
   /** Full-width detail shown under a row (table) or at the bottom of its card (phone). Return null for none. */
   expanded?: (row: T) => ReactNode;
+  /**
+   * Phones only: fold the label / value pairs away behind a one-line summary and a "Change" button, so a long list
+   * of editable rows reads as a list. `open` keeps a row unfolded (e.g. it has unsaved edits or an error).
+   */
+  phoneFold?: { summary: (row: T) => ReactNode; open?: (row: T) => boolean };
 }) {
   const primary = (columns.find((c) => c.primary) ?? columns[0]) as TableColumn<T>;
+  const phoneFields = (row: T) => (
+    <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2 text-[13px]">
+      {columns
+        .filter((c) => c !== primary && !c.hideOnPhone)
+        .map((c) => (
+          <div key={c.header} className="contents">
+            <dt className="text-[var(--color-muted)]">{c.header}</dt>
+            <dd className="min-w-0 text-right text-[var(--color-text-2)] [overflow-wrap:anywhere]">{c.cell(row)}</dd>
+          </div>
+        ))}
+    </dl>
+  );
   return (
     <>
       <div className="hidden overflow-x-auto rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-card)] md:block">
@@ -94,16 +112,20 @@ export function ResponsiveTable<T>({
             className={`rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-[var(--shadow-card)] ${rowClassName?.(row) ?? ""}`}
           >
             <div className="min-w-0 text-[15px] font-medium leading-6 [overflow-wrap:anywhere]">{primary.cell(row)}</div>
-            <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2 text-[13px]">
-              {columns
-                .filter((c) => c !== primary && !c.hideOnPhone)
-                .map((c) => (
-                  <div key={c.header} className="contents">
-                    <dt className="text-[var(--color-muted)]">{c.header}</dt>
-                    <dd className="min-w-0 text-right text-[var(--color-text-2)] [overflow-wrap:anywhere]">{c.cell(row)}</dd>
-                  </div>
-                ))}
-            </dl>
+            {phoneFold ? (
+              <details className="group mt-1" open={phoneFold.open?.(row) || undefined}>
+                <summary className="-mx-1 flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-1 text-[13px] text-[var(--color-muted)] focus-visible:outline-none focus-visible:shadow-[var(--ring)] [&::-webkit-details-marker]:hidden">
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{phoneFold.summary(row)}</span>
+                  <span className="shrink-0 font-medium text-[var(--color-primary)]">
+                    <span className="group-open:hidden">Change</span>
+                    <span className="hidden group-open:inline">Done</span>
+                  </span>
+                </summary>
+                {phoneFields(row)}
+              </details>
+            ) : (
+              phoneFields(row)
+            )}
             {expanded?.(row)}
           </li>
         ))}

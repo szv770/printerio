@@ -2,6 +2,7 @@ import { apiError } from "@/lib/api-errors";
 import { authenticateAgentRequest } from "@/lib/agent-auth";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { PRINT_JOBS_BUCKET } from "@/lib/storage";
+import { fileBucket } from "@/lib/files/store";
 import { rawTargetFromProfile } from "@/lib/printers/raw-target";
 import { CARDSTOCK_MIN_AGENT_VERSION, compareAgentVersions, expectedRawPages, FINISHING_MIN_AGENT_VERSION, isMediaType, MEDIA_TYPES_MIN_AGENT_VERSION, type ResolvedPrintRequest } from "@printio/shared";
 import { paperTypeNoun } from "@/lib/paper-types";
@@ -68,10 +69,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ jobI
     }
   }
 
+  // The Agent downloads from this server's own file store (app/api/files/[token]); it accepts only an absolute https
+  // URL on a public host name (apps/agent/src/input-validation.ts), so the link must carry the public origin.
+  if (!process.env.NEXT_PUBLIC_APP_URL?.trim()) {
+    return apiError(500, "internal_error", "NEXT_PUBLIC_APP_URL is not set on the Printio server, so it cannot give the Agent a link to the document.");
+  }
   const path = job.derived_file_path ?? job.original_file_path;
-  const { data: signed, error: signError } = await supabase.storage
-    .from(PRINT_JOBS_BUCKET)
-    .createSignedUrl(path, SIGNED_URL_TTL_SECONDS);
+  const { data: signed, error: signError } = await fileBucket(PRINT_JOBS_BUCKET).createSignedUrl(path, SIGNED_URL_TTL_SECONDS, { absolute: true });
   if (signError || !signed) return apiError(500, "internal_error", "Failed to create a download URL.");
 
   // `keepClaimed=1` (current Agents): the job stays `claimed` - the only state from which it can be released back

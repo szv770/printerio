@@ -29,6 +29,13 @@ import { TEXT_CHANGED_MESSAGE } from "@/lib/pdf/text-fidelity";
 import { PICTURE_COPY_MAX_PAGES, TYPE3_HELD_MESSAGE } from "@/lib/pdf/type3-fonts";
 import { createPrintJob, type JobOptions, type JobSession } from "./create-print-job";
 import { pipelineSettingsFromJob } from "./print-again";
+// Files now live in the print server's file store (lib/files/store.ts); its calls are routed onto the current fake,
+// which records them as "storage:<bucket>" exactly as it did for Supabase Storage.
+vi.mock("@/lib/files/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/files/store")>()),
+  fileBucket: (bucket: string) => (fake.client as unknown as { storage: { from(b: string): unknown } }).storage.from(bucket),
+}));
+
 
 const ORG = "org-1";
 const USER = "user-1";
@@ -172,18 +179,54 @@ describe("createPrintJob: success", () => {
     expect(res).toMatchObject({ ok: true, status: "denied" });
   });
 
-  it("refuses a job that would use an absurd amount of paper, before uploading or reserving anything", async () => {
+  it("a big job (over 1000 B&W sheets by default) is never refused: the website asks first, nothing uploaded or reserved", async () => {
     const doc = await PDFDocument.create();
-    for (let i = 0; i < 10; i++) doc.addPage([612, 792]);
-    const pdf10 = await doc.save();
-    const res = await run(pdf10, baseOpts({ choices: { sides: "one", staple: "none", booklet: "none", copies: 99, pageRange: "" } }));
-    expect(res).toMatchObject({ ok: false, code: "too_large" });
-    expect(!res.ok && res.kind === "error" && res.error).toMatch(/sheets/i);
+    for (let i = 0; i < 11; i++) doc.addPage([612, 792]);
+    const pdf11 = await doc.save();
+    const big = { sides: "one", staple: "none", booklet: "none", copies: 99, pageRange: "" } as const;
+    const res = await run(pdf11, baseOpts({ choices: big }));
+    expect(res).toMatchObject({ ok: false, kind: "needs_confirm", needsConfirm: { bigJob: { sheets: 1089, limit: 1000 } } });
     expect(fake.calls.some((c) => c.op === "upload")).toBe(false);
     expect(rpcs("adjust_monthly_usage")).toHaveLength(0);
-    // a sensible job is unaffected
+    // "Yes, print it" sends the same job with confirmBigJob
     use();
-    expect((await run(pdf10, baseOpts({ choices: { sides: "one", staple: "none", booklet: "none", copies: 5, pageRange: "" } }))).ok).toBe(true);
+    expect((await run(pdf11, baseOpts({ choices: big, confirmBigJob: true }))).ok).toBe(true);
+    // a print-dialog job cannot be asked: it is held with a plain reason
+    use();
+    const ipp = await run(pdf11, baseOpts({ choices: big, source: "ipp", deviceId: "d1" }));
+    expect(ipp).toMatchObject({ ok: true, status: "held" });
+    expect(ipp.ok && ipp.heldReason).toMatch(/big job: about 1089 sheets/);
+    // it waits only until the end of the day (organization time zone, New York by default), then the sweep expires it
+    const expires = Date.parse(insertedJob().expires_at as string);
+    expect(expires).toBeGreaterThan(Date.now());
+    expect(expires - Date.now()).toBeLessThanOrEqual(25 * 3600 * 1000);
+    // a job under the limit is unaffected
+    use();
+    expect((await run(pdf11, baseOpts({ choices: { ...big, copies: 90 } }))).ok).toBe(true);
+  });
+
+  it("the same file and settings sent within 2 minutes: the website asks first, a print-dialog job is held", async () => {
+    const dupResponder = (c: FakeCall): FakeResult =>
+      c.table === "print_jobs" && c.op === "select" && c.filters.some((f) => f[1] === "finishing->>duplicateKey")
+        ? ok([{ job_number: "JOB-2026-000700", created_at: new Date(Date.now() - 60_000).toISOString() }])
+        : defaults()(c);
+    respond = dupResponder;
+    fake = fakeSupabase((c) => respond(c));
+    const res = await run();
+    expect(res).toMatchObject({ ok: false, kind: "needs_confirm", needsConfirm: { duplicate: { jobNumber: "JOB-2026-000700", minutesAgo: 1 } } });
+    expect(fake.calls.some((c) => c.op === "upload")).toBe(false);
+    // only jobs that were sent or are on their way count, and only this person's, in this organization, in the last 2 minutes
+    const q = fake.calls.find((c) => c.table === "print_jobs" && c.op === "select" && c.filters.some((f) => f[1] === "finishing->>duplicateKey"))!;
+    expect(q.filters).toEqual(expect.arrayContaining([["eq", "created_by", USER], ["eq", "organization_id", ORG], ["gte", "created_at", expect.any(String)]]));
+    expect(JSON.stringify(q.filters)).not.toContain('"held"');
+    // "Yes, print it again"
+    fake = fakeSupabase((c) => respond(c));
+    expect((await run(pdf3, baseOpts({ confirmDuplicate: true }))).ok).toBe(true);
+    // print dialog: held until the end of the day
+    fake = fakeSupabase((c) => respond(c));
+    const ipp = await run(pdf3, baseOpts({ source: "ipp", deviceId: "d1" }));
+    expect(ipp).toMatchObject({ ok: true, status: "held" });
+    expect(ipp.ok && ipp.heldReason).toMatch(/same file with the same settings a moment ago \(JOB-2026-000700\)/);
   });
 
   it("refuses another job when the person already has too many waiting or printing", async () => {
@@ -301,6 +344,14 @@ describe("createPrintJob: error path", () => {
     expect(rpcs("adjust_monthly_usage").map((c) => (c.values as { p_mode: string }).p_mode)).toEqual(["reserve", "release"]);
   });
 
+  it("a full print-server disk says so plainly (no fallback store)", async () => {
+    use({ upload: { data: null, error: { message: "full", code: "disk_full" } } as FakeResult });
+    const res = await run();
+    expect(res).toMatchObject({ ok: false, code: "storage_failed" });
+    expect((res as { error: string }).error).toMatch(/disk is full/);
+    expect(rpcs("adjust_monthly_usage").map((c) => (c.values as { p_mode: string }).p_mode)).toEqual(["reserve", "release"]);
+  });
+
   it("a failed upload rolls back the quota reservation", async () => {
     use({ upload: failure("bucket down") });
     expect(await run()).toMatchObject({ ok: false, code: "storage_failed" });
@@ -328,7 +379,7 @@ describe("createPrintJob: error path", () => {
     expect(insertedJob().finishing).toMatchObject({ booklet: true, bookletFit: "keep" });
     use();
     await run(pdf3, baseOpts());
-    expect(insertedJob().finishing).toEqual({ staple: false, booklet: false, punch: false });
+    expect(insertedJob().finishing).toEqual({ staple: false, booklet: false, punch: false, duplicateKey: expect.stringMatching(/^[0-9a-f]{64}$/) });
   });
 
   it("a double-sided short-edge job records the flip (so the Agent sends BINDING=SHORTEDGE) and is not held; long edge records nothing", async () => {
@@ -337,7 +388,7 @@ describe("createPrintJob: error path", () => {
     expect(insertedJob()).toMatchObject({ duplex: true, held_reason: null, finishing: { staple: false, booklet: false, punch: false, duplexEdge: "short" } });
     use();
     await run(pdf3, baseOpts({ choices: { sides: "two", staple: "none", booklet: "none", copies: 1, pageRange: "" } }));
-    expect(insertedJob().finishing).toEqual({ staple: false, booklet: false, punch: false });
+    expect(insertedJob().finishing).toEqual({ staple: false, booklet: false, punch: false, duplicateKey: expect.stringMatching(/^[0-9a-f]{64}$/) });
   });
 
   it("an 11x17 booklet is recorded on the job (finishing + paper size) so a re-print repeats it; a regular one records nothing extra", async () => {
@@ -351,7 +402,7 @@ describe("createPrintJob: error path", () => {
     // the sheet only means something for a booklet
     await run(pdf3, baseOpts({ bookletSheet: "tabloid" }));
     expect(insertedJob().paper_size).not.toBe("tabloid");
-    expect(insertedJob().finishing).toEqual({ staple: false, booklet: false, punch: false });
+    expect(insertedJob().finishing).toEqual({ staple: false, booklet: false, punch: false, duplicateKey: expect.stringMatching(/^[0-9a-f]{64}$/) });
   });
 });
 
@@ -380,7 +431,7 @@ describe("createPrintJob: user code stamp", () => {
     return out;
   };
 
-  it("on (the default when the columns are absent): a one-sided job gets a stamp-only back after every page, original untouched", async () => {
+  it("on (the default when the columns are absent): a one-sided job gets the page-1 stamp and no extra pages, original untouched", async () => {
     withStamp({});
     const res = await run();
     expect(res.ok).toBe(true);
@@ -388,14 +439,11 @@ describe("createPrintJob: user code stamp", () => {
     expect(Buffer.from(up.original!).equals(Buffer.from(pdf3))).toBe(true);
     expect(insertedJob().derived_file_path).toEqual(expect.stringMatching(/derived\.pdf$/));
     const out = await PDFDocument.load(up.derived!);
-    expect(out.getPageCount()).toBe(6);
-    for (const i of [0, 2, 4]) expect(readStamp(out, i)).toBeNull();
-    for (const i of [1, 3, 5]) expect(readStamp(out, i)?.text).toBe("SV42");
-    // The member's choice, the sheet count and "print again" stay one-sided; the agent duplexes because of stampBackPages.
-    expect(insertedJob().source_pdf_pages).toBe(3);
+    // Stamping every back doubled the pages sent: a 102-page one-sided job (204 with backs) printed nothing (2026-12-14).
+    expect(out.getPageCount()).toBe(3);
+    expect(readStamp(out, 0)?.text).toBe("SV42");
     expect(insertedJob().duplex).toBe(false);
-    expect((insertedJob().finishing as { stampBackPages?: number }).stampBackPages).toBe(3);
-    expect(insertedJob().estimated_physical_sheets).toBe(3);
+    expect((insertedJob().finishing as { stampBackPages?: number }).stampBackPages).toBeUndefined();
   });
 
   it("double-sided: every back side (page 2, ...) is stamped; an odd count gets one stamped blank last page", async () => {
@@ -423,14 +471,6 @@ describe("createPrintJob: user code stamp", () => {
     expect(out.getPageCount()).toBe(3);
     expect(readStamp(out, 0)?.text).toBe("SV42");
     expect((insertedJob().finishing as { stampBackPages?: number }).stampBackPages).toBeUndefined();
-  });
-
-  it("two staples (left) are not proven double-sided, so that one-sided job keeps the page-1 stamp", async () => {
-    withStamp({});
-    expect((await run(pdf3, baseOpts({ choices: { sides: "one", staple: "dual-left", booklet: "none", copies: 1, pageRange: "" } }))).ok).toBe(true);
-    const out = await PDFDocument.load(uploadsByName().derived!);
-    expect(out.getPageCount()).toBe(3);
-    expect(readStamp(out, 0)?.text).toBe("SV42");
   });
 
   it("special paper that cannot take a back (labels, transparencies, envelopes, index tabs) and cardstock get no stamp", async () => {
@@ -464,7 +504,7 @@ describe("createPrintJob: user code stamp", () => {
     };
     fake = fakeSupabase((c) => respond(c));
     expect((await run()).ok).toBe(true);
-    expect(readStamp(await PDFDocument.load(uploadsByName().derived!), 1)?.text).toBe("RCI");
+    expect(readStamp(await PDFDocument.load(uploadsByName().derived!), 0)?.text).toBe("RCI");
     const saved = fake.calls.filter((c) => c.table === "organization_members" && c.op === "update");
     expect(saved.map((c) => (c.values as { user_code: string }).user_code)).toEqual(["RCI"]);
   });
@@ -492,13 +532,13 @@ describe("createPrintJob: user code stamp", () => {
   it("no member row at all still stamps: nameless -> U + number, saved", async () => {
     withStamp({}, null);
     expect((await run()).ok).toBe(true);
-    expect(readStamp(await PDFDocument.load(uploadsByName().derived!), 1)?.text).toBe("U1");
+    expect(readStamp(await PDFDocument.load(uploadsByName().derived!), 0)?.text).toBe("U1");
   });
 
   it("'code and date' shows the code plus today's date", async () => {
     withStamp({ stamp_show: "code_date" });
     expect((await run()).ok).toBe(true);
-    expect(readStamp(await PDFDocument.load(uploadsByName().derived!), 1)?.text).toMatch(/^SV42 \d{4}-\d{2}-\d{2}$/);
+    expect(readStamp(await PDFDocument.load(uploadsByName().derived!), 0)?.text).toMatch(/^SV42 \d{4}-\d{2}-\d{2}$/);
   });
 
   it("a booklet is stamped AFTER imposition: page 1 of the imposed file, page count = sheet sides", async () => {
@@ -515,20 +555,19 @@ describe("createPrintJob: user code stamp", () => {
     expect(readStamp(out, 1)).toBeNull();
   });
 
-  it("with a page range, the chosen pages get the stamped backs", async () => {
+  it("with a page range, the first chosen page gets the stamp", async () => {
     withStamp({});
     const res = await run(pdf3, baseOpts({ choices: { sides: "one", staple: "none", booklet: "none", copies: 1, pageRange: "2-3" } }));
     expect(res.ok).toBe(true);
     const out = await PDFDocument.load(uploadsByName().derived!);
-    expect(out.getPageCount()).toBe(4);
-    expect(readStamp(out, 0)).toBeNull();
-    expect(readStamp(out, 1)?.text).toBe("SV42");
+    expect(out.getPageCount()).toBe(2);
+    expect(readStamp(out, 0)?.text).toBe("SV42");
   });
 
   it("an IPP job (same pipeline) is stamped too", async () => {
     withStamp({});
     expect((await run(pdf3, baseOpts({ source: "ipp", deviceId: "d1" }))).ok).toBe(true);
-    expect(readStamp(await PDFDocument.load(uploadsByName().derived!), 1)?.text).toBe("SV42");
+    expect(readStamp(await PDFDocument.load(uploadsByName().derived!), 0)?.text).toBe("SV42");
   });
 
   it("a held job prints nothing yet, so it is not stamped (it is stamped when released through the same pipeline)", async () => {
@@ -587,16 +626,20 @@ describe("createPrintJob: text safeguard (Hebrew must reach the printer unchange
 });
 
 describe("createPrintJob: separate write client (web path: member reads, service-role writes)", () => {
-  const WRITE_OPS = new Set(["insert", "update", "upsert", "delete", "upload", "remove"]);
-  const isWrite = (c: FakeCall) => WRITE_OPS.has(c.op) || (c.op === "rpc" && c.table === "adjust_monthly_usage");
+  // Files go to the print server's own file store, not through either Supabase client (the mock records them on
+  // `fake` as "storage:print-jobs"), so only DATABASE writes are counted here.
+  const WRITE_OPS = new Set(["insert", "update", "upsert", "delete"]);
+  const isWrite = (c: FakeCall) => (WRITE_OPS.has(c.op) && !c.table.startsWith("storage:")) || (c.op === "rpc" && c.table === "adjust_monthly_usage");
+  const fileStoreCalls = (op: string) => fake.calls.filter((c) => c.table === "storage:print-jobs" && c.op === op);
 
-  it("sends every write (reserve, uploads, job insert, events) to writeClient and none to the member client", async () => {
+  it("sends every write (reserve, job insert, events) to writeClient and none to the member client", async () => {
     const writer = fakeSupabase((c) => defaults()(c));
     const res = await run(pdf3, baseOpts({ writeClient: writer.client as never }));
     expect(res.ok).toBe(true);
     expect(fake.calls.filter(isWrite)).toEqual([]);
     expect(writer.calls.some((c) => c.table === "print_jobs" && c.op === "insert")).toBe(true);
-    expect(writer.calls.some((c) => c.op === "upload")).toBe(true);
+    expect(writer.calls.some((c) => c.op === "upload")).toBe(false);
+    expect(fileStoreCalls("upload")).toHaveLength(1);
     expect(writer.calls.some((c) => c.table === "print_job_events" && c.op === "insert")).toBe(true);
     expect(writer.calls.some((c) => c.op === "rpc" && c.table === "adjust_monthly_usage")).toBe(true);
     // reads still use the member's own client
@@ -610,12 +653,12 @@ describe("createPrintJob: separate write client (web path: member reads, service
     expect(row).toMatchObject({ created_by: USER, organization_id: ORG });
   });
 
-  it("rolls back (storage remove, quota release) through writeClient too", async () => {
+  it("rolls back (file removed from the file store, quota released through writeClient)", async () => {
     const writer = fakeSupabase((c) => defaults({ insert: failure("db down") })(c));
     const res = await run(pdf3, baseOpts({ writeClient: writer.client as never }));
     expect(res).toMatchObject({ ok: false, code: "insert_failed" });
     expect(fake.calls.filter(isWrite)).toEqual([]);
-    expect(writer.calls.some((c) => c.op === "remove")).toBe(true);
+    expect(fileStoreCalls("remove")).toHaveLength(1);
     expect(writer.calls.filter((c) => c.op === "rpc" && c.table === "adjust_monthly_usage").map((c) => (c.values as { p_mode: string }).p_mode)).toEqual(["reserve", "release"]);
   });
 });
@@ -671,7 +714,7 @@ describe("createPrintJob: PDFs with embedded attachments are sanitized, not reje
     const res = await run(withAttachment);
     expect(res.ok).toBe(true);
     const out = await PDFDocument.load(uploads().derived!);
-    expect(readStamp(out, 1)?.text).toBe("SV42");
+    expect(readStamp(out, 0)?.text).toBe("SV42");
     expect(findActiveContent(out)).toEqual([]);
   });
 
@@ -766,7 +809,7 @@ describe("createPrintJob: cardstock (finishing.paperType, no migration)", () => 
   it("a plain job stores exactly the finishing it always did (no paperType key)", async () => {
     use({ profile: profileRow({ declared_capabilities: caps }) });
     await run(pdf3, baseOpts());
-    expect(insertedJob().finishing).toEqual({ staple: false, booklet: false, punch: false });
+    expect(insertedJob().finishing).toEqual({ staple: false, booklet: false, punch: false, duplicateKey: expect.stringMatching(/^[0-9a-f]{64}$/) });
   });
 
   it("cardstock together with 11x17 is held with a plain reason (cardstock is only loaded in Letter)", async () => {

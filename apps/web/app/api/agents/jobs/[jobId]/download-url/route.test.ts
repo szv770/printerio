@@ -31,12 +31,19 @@ const service = {
   },
 };
 vi.mock("@/lib/supabase/service-role", () => ({ createServiceRoleClient: () => service }));
+// Files now live in the print server's file store (lib/files/store.ts); its calls are routed onto this test's fake.
+vi.mock("@/lib/files/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/files/store")>()),
+  fileBucket: (bucket: string) => (service as unknown as { storage: { from(b: string): unknown } }).storage.from(bucket),
+}));
+
 
 import { GET } from "./route";
 
 const get = (qs = "") => GET(new Request(`http://x/api/agents/jobs/j1/download-url${qs}`), { params: Promise.resolve({ jobId: "j1" }) });
 
 beforeEach(() => {
+  process.env.NEXT_PUBLIC_APP_URL = "https://printio.example.org";
   job = {
     id: "j1", organization_id: "org1", status: "claimed", lease_owner_agent_id: "agent1", lease_expires_at: new Date(Date.now() + 600_000).toISOString(),
     printer_profile_id: "prof1", original_file_path: "o/x.pdf", derived_file_path: null, original_file_name: "x.pdf",
@@ -168,5 +175,16 @@ describe("download-url: hole punch and two staples (left) reach the Agent", () =
     agentVersion = "0.2.3";
     const j = await (await get("?keepClaimed=1")).json();
     expect(j.printRequest.raw.mediaType).toBeUndefined();
+  });
+});
+
+describe("download-url: the link points at this server's own file store", () => {
+  it("is a clear 500 (and the job is not moved on) when NEXT_PUBLIC_APP_URL is not set", async () => {
+    delete process.env.NEXT_PUBLIC_APP_URL;
+    const res = await get();
+    expect(res.status).toBe(500);
+    expect(JSON.stringify(await res.json())).toMatch(/NEXT_PUBLIC_APP_URL/);
+    expect(job.status).toBe("claimed");
+    expect(events).toHaveLength(0);
   });
 });

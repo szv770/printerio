@@ -33,7 +33,7 @@ create table organization_settings (
   retention_completed_days int not null default 7 check (retention_completed_days > 0),
   retention_rejected_days int not null default 3 check (retention_rejected_days > 0),
   retention_failed_days int not null default 7 check (retention_failed_days > 0),
-  max_upload_size_bytes bigint not null default 52428800 check (max_upload_size_bytes > 0), -- 50 MiB
+  max_upload_size_bytes bigint not null default 104857600 check (max_upload_size_bytes > 0), -- 100 MiB (0064)
   -- An org_admin's own print jobs bypass require_approval/deny policy
   -- outcomes and quota blocking by default (still tracked/shown as a
   -- warning, never silently) - see 0021_admin_bypass_restrictions.sql.
@@ -3743,3 +3743,65 @@ comment on column public.printers.supplies is 'Latest paper-tray and supply (ton
 comment on column public.printers.supplies_at is 'When printers.supplies was last reported by the print agent.';
 comment on column public.printers.tray_labels is 'Admin names for paper trays, keyed by the tray''s Printer MIB row index ("1".."99"). Display only.';
 comment on column public.printers.snmp_config is 'Reserved for model-specific SNMP overrides. The print agent already reads the standard Printer MIB trays and supplies with community "public" regardless of this value; printing is unaffected either way.';
+
+-- 0061_big_job_limits.sql
+alter table organization_settings
+  add column if not exists big_job_bw_sheets integer not null default 1000
+    check (big_job_bw_sheets between 1 and 100000),
+  add column if not exists big_job_color_sheets integer not null default 150
+    check (big_job_color_sheets between 1 and 100000);
+
+comment on column organization_settings.big_job_bw_sheets is
+  'Black-and-white jobs over this many physical sheets ask "Print anyway?" first (print-dialog jobs are held). Default 1000.';
+comment on column organization_settings.big_job_color_sheets is
+  'Colour jobs over this many physical sheets ask "Print anyway?" first (print-dialog jobs are held). Default 150.';
+
+-- 0062_org_timezone.sql
+alter table organization_settings
+  add column if not exists timezone text not null default 'America/New_York'
+    check (char_length(timezone) between 1 and 64);
+
+comment on column organization_settings.timezone is
+  'IANA time zone of the organization (e.g. America/New_York). Held big print-dialog jobs expire at the next local midnight.';
+
+-- 0063_printer_big_job_limits.sql
+alter table printers
+  add column if not exists big_job_bw_sheets integer
+    check (big_job_bw_sheets is null or big_job_bw_sheets between 1 and 100000),
+  add column if not exists big_job_color_sheets integer
+    check (big_job_color_sheets is null or big_job_color_sheets between 1 and 100000);
+
+comment on column printers.big_job_bw_sheets is
+  'Optional black-and-white big-job limit for this printer (sheets). The lower of this and the organization''s limit asks first.';
+comment on column printers.big_job_color_sheets is
+  'Optional colour big-job limit for this printer (sheets). The lower of this and the organization''s limit asks first.';
+
+-- 0065: print presets (each person's own).
+create table public.print_presets (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  name text not null check (char_length(btrim(name)) between 1 and 40),
+  settings jsonb not null check (jsonb_typeof(settings) = 'object' and pg_column_size(settings) <= 2048),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index print_presets_user_idx on public.print_presets (user_id, organization_id, created_at);
+
+
+create trigger print_presets_set_updated_at
+  before update on public.print_presets
+  for each row execute function private.set_updated_at();
+
+alter table public.print_presets enable row level security;
+
+-- Your own presets, in an organization you belong to. Nothing more.
+
+create policy print_presets_own on public.print_presets
+  for all to authenticated
+  using (user_id = (select auth.uid()) and organization_id in (select private.user_org_ids()))
+  with check (user_id = (select auth.uid()) and organization_id in (select private.user_org_ids()));
+
+revoke all on public.print_presets from anon;
+grant select, insert, update, delete on public.print_presets to authenticated, service_role;

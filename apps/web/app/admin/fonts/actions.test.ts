@@ -17,6 +17,12 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => member }));
 let responder: (call: FakeCall) => ReturnType<typeof ok>;
 let fake: ReturnType<typeof fakeSupabase>;
 vi.mock("@/lib/supabase/service-role", () => ({ createServiceRoleClient: () => fake.client }));
+// Files now live in the print server's file store (lib/files/store.ts); its calls are routed onto this test's fake.
+vi.mock("@/lib/files/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/files/store")>()),
+  fileBucket: (bucket: string) => (fake.client as unknown as { storage: { from(b: string): unknown } }).storage.from(bucket),
+}));
+
 
 import { deleteFontAction, uploadFontAction } from "./actions";
 

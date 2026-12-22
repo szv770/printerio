@@ -5,6 +5,7 @@ import { requireSessionOrRedirect } from "@/lib/auth/session";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { DEFAULT_MAX_UPLOAD_BYTES } from "@/lib/pdf/client-precheck";
 import { PRINT_JOBS_BUCKET } from "@/lib/storage";
+import { DISK_FULL_MESSAGE, fileBucket } from "@/lib/files/store";
 import { logger } from "@/lib/logger";
 import { canUseLinks } from "@/lib/sources/access";
 import { checkFontChoiceIds, loadFontChoices } from "@/lib/booklet/custom-font";
@@ -114,12 +115,13 @@ export async function buildBookletAction(formData: FormData): Promise<BuildBookl
   }
 
   const path = `gateway-intake/booklet-${session.userId}/${randomUUID()}.pdf`;
-  const { error: uploadError } = await db.storage.from(PRINT_JOBS_BUCKET).upload(path, result.bytes, { contentType: "application/pdf", upsert: false });
+  const { error: uploadError } = await fileBucket(PRINT_JOBS_BUCKET).upload(path, result.bytes, { contentType: "application/pdf", upsert: false });
   if (uploadError) {
     logger.error("booklet build: could not store the result", { error: uploadError.message });
+    if (uploadError.code === "disk_full") return { error: DISK_FULL_MESSAGE };
     return { error: "Printio built the booklet but could not hold on to it. Try again." };
   }
-  const { data: signed, error: signError } = await db.storage.from(PRINT_JOBS_BUCKET).createSignedUrl(path, SIGNED_URL_SECONDS);
+  const { data: signed, error: signError } = await fileBucket(PRINT_JOBS_BUCKET).createSignedUrl(path, SIGNED_URL_SECONDS);
   if (signError || !signed) return { error: "Printio built the booklet but could not hand it over. Try again." };
 
   return { built: { signedUrl: signed.signedUrl, fileName: safeFileName(title), pageCount: result.pageCount } };
