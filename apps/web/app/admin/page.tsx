@@ -13,6 +13,7 @@ import { NeedsAttention } from "@/components/home/NeedsAttention";
 import { RightNow } from "@/components/home/RightNow";
 import { RecentJobs } from "@/components/home/RecentJobs";
 import { SetupCard } from "@/components/home/SetupCard";
+import { readDiskSpace } from "@/lib/files/disk-space";
 
 const RECENT_LIMIT = 8;
 const ACTIVE_LIMIT = 8;
@@ -135,6 +136,9 @@ export default async function AdminOverviewPage() {
     stuckDevices = devices.filter((d) => stuckReason(d, openByDevice[d.id] ?? 0, now)).length;
   }
 
+  // The print server's own disk (files live there): org admins only.
+  const disk = isOrgAdmin ? await readDiskSpace() : null;
+
   const attention = buildAttentionItems({
     now,
     pendingApprovals: { count: pending.count ?? 0, oldestCreatedAt: pending.data?.[0]?.created_at ?? null },
@@ -147,6 +151,7 @@ export default async function AdminOverviewPage() {
     heldCount: held.count ?? 0,
     waitingForPrinter: { count: waiting.count ?? 0 },
     stuckDevices,
+    disk,
   });
 
   const rightNow = buildRightNow({

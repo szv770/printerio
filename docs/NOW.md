@@ -12,7 +12,7 @@ fresh one with no memory. This file is the baton. Keep it short and current; his
    Put the branch name and last commit on every in-progress item below.
 4. Move finished items to `docs/FEATURES.md` / the dated docs. Do not let this file grow past about 100 lines.
 
-Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
+Last updated: 2026-12-22 (account A, branch `claude/pensive-mccarthy-0g9v76`). Next: school-servers step 1 (local database spike).
 
 ## How the owner deploys (do not break this)
 - Only the website's **Update server** button (pulls `claude/upcoming-large-project-3d2j9p`, installs, restarts, rebuilds the website).
@@ -80,8 +80,8 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   that talks to the school's server: the seam is `fileBucket()`.
 - **Watch (owner, 2026-12-17: security is top priority):** bigger files need stronger checks before they reach the PDF
   tools and the printer (parser exploits, decompression bombs, huge page counts; sandboxed low-rights conversion is in
-  PLAN's threat model), and the server must not get bloated (retention + orphan + abandoned-upload sweeps run daily; add a
-  disk-usage line to Admin > Storage and an alert when free space runs low). Not built yet: keep an eye on both.
+  PLAN's threat model), and the server must not get bloated (retention + orphan + abandoned-upload sweeps run daily). Disk line on Admin > Storage + "Needs attention" when
+  under 5 GB / near the 1 GB reserve: built 2026-12-22 (`lib/files/disk-space.ts`). Stronger file checks: not built yet.
 - **Owner's order (2026-12-17):** finish this school's items first (duplicate guard, per-printer limits, uploads to the PC,
   design polish), then other organizations starting with per-server keys (TARGET-ARCHITECTURE phase D).
 - **#159 (2026-12-17):** one-sided jobs stamp page 1 again (a 102-page one-sided job, 204 with stamped backs, printed
@@ -106,7 +106,7 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   stepper stays under "Step by step"); member Home (pill beside the greeting, one big Print, a quiet allowance line
   instead of the two status cards, last 3 jobs, Print again on printed ones). Presets built (migration 0065, each person their own, max 8). Not built: "N ahead" in the queue (needs a server count that respects RLS). Print page
   built (one printer = one quiet line; paper size, pages, finishing, colour, paper type, hole punch all under one "More
-  options" with a one-line summary). Not built: Admin "Needs attention", theme/larger text. Each lands as its own small PR merged to the default branch.
+  options" with a one-line summary). Admin "Needs attention" exists (`lib/home/admin-home.ts`); theme/larger text built. Each lands as its own small PR merged to the default branch.
 - **Migration 0055 (library cache) is NOT applied** in Supabase. Check what uses it before applying. 0054 and 0058 ARE applied.
 - All owner answers (11 grilling rounds, design, security): `docs/PLAN-2026-12-08.md`.
 

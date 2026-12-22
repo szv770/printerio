@@ -96,7 +96,7 @@ function floorFromEnv(): number {
   return (Number.isFinite(mb) && mb >= 0 ? mb : DEFAULT_FLOOR_MB) * 1024 * 1024;
 }
 
-function reserveFromEnv(): number {
+export function reserveFromEnv(): number {
   const mb = Number(process.env.PRINTIO_FILES_RESERVE_MB);
   return (Number.isFinite(mb) && mb >= 0 ? mb : DEFAULT_RESERVE_MB) * 1024 * 1024;
 }
