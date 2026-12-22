@@ -12,7 +12,7 @@ fresh one with no memory. This file is the baton. Keep it short and current; his
    Put the branch name and last commit on every in-progress item below.
 4. Move finished items to `docs/FEATURES.md` / the dated docs. Do not let this file grow past about 100 lines.
 
-Last updated: 2026-12-22 (account A, branch `claude/pensive-mccarthy-0g9v76`). Next: school-servers step 1 (local database spike).
+Last updated: 2026-12-22 (account A, branch `claude/pensive-mccarthy-0g9v76`). Next: school-servers step 2 (session layer).
 
 ## How the owner deploys (do not break this)
 - Only the website's **Update server** button (pulls `claude/upcoming-large-project-3d2j9p`, installs, restarts, rebuilds the website).
@@ -37,7 +37,7 @@ Last updated: 2026-12-22 (account A, branch `claude/pensive-mccarthy-0g9v76`). N
   Then: remove GATEWAY_SHARED_SECRET from both .env files, and a later PR drops the shared-secret path.
 - **Next big direction (owner, 2026-12-20): each school's server runs its own Printio.** Plan + owner's choices:
   `docs/PLAN-SCHOOL-SERVERS.md` (data on the school server via local Postgres + PostgREST, hub-brokered sign-in,
-  hub email relay). Replaces phase D's Supabase tokens. Next: step 1, the local-database spike in a container.
+  hub email relay). Replaces phase D's Supabase tokens. Step 1 (local-database spike) DONE 2026-12-22: GO, see `tools/school-server-spike/README.md`. Next: step 2, the session layer.
   On the print server page the owner can now see "Print dialog: signs in with this server's own key" (no logs needed).
 - **BUG (owner, 2026-12-19), WORKING NOW (owner, 2026-12-20, after updating: Hebrew-only preview shows; font was the uploaded SBL Hebrew, 314 KB, no Latin). Cause never found; if it comes back, ask for the "(Reason: ...)" text:** Library > Daily study, choosing only the original text (no English translation):
   the next page (choose layout) shows "network error loading booklet" plus another error. Seen on 2 devices; on the Pixel 8 the

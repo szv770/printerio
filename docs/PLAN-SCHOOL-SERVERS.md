@@ -60,6 +60,10 @@ queries, the 65 migrations and the RLS policies stay as they are. What does chan
 
 1. **Local database spike (in a container, nothing on the PC).** Postgres + PostgREST + the minimal `auth` schema; apply
    all 65 migrations; run the tenant-isolation tests and a handful of page loads against it. GO: they pass unchanged.
+   **Done 2026-12-22: GO for the data layer** (`tools/school-server-spike/`, no Docker needed): all 65 migrations apply
+   unchanged on Postgres 16, 10/10 supabase-js RLS checks pass through PostgREST 12. Findings: map `/rest/v1/` to
+   PostgREST (supabase-js adds it), auth functions must read `request.jwt.claims`, the JWT secret is generated at install
+   and never leaves the PC. Page loads move to step 2 (they need the session layer).
 2. **Session layer.** One `getSessionUser()` used everywhere instead of `supabase.auth.getUser()`, plus a server-signed
    PostgREST JWT. Behind a switch: Supabase mode stays the default.
 3. **Hub sign-in broker.** `/hub/sign-in` + the signed note + the school-side `/auth/hub` callback. Tests with two
