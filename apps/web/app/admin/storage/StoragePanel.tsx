@@ -50,12 +50,15 @@ export function StoragePanel({
   summary,
   windows,
   truncated,
+  disk,
 }: {
   summary: StorageSummaryView;
   windows: { group: "completed" | "rejected" | "failed"; days: number }[];
   /** True when there were more jobs holding files than the page read - the
    *  totals are then a floor, and say so, rather than silently understating. */
   truncated: boolean;
+  /** Free space on the print server's file drives (null when it could not be read). */
+  disk?: { text: string; level: "ok" | "low" | "critical" } | null;
 }) {
   const [state, formAction, pending] = useActionState(runStorageCleanupAction, initialCleanupState);
 
@@ -78,6 +81,14 @@ export function StoragePanel({
             <p className="text-[13px] text-[var(--color-muted)]">Stored now</p>
             <p className="text-3xl leading-9 font-bold tracking-[-0.02em] tabular-nums">{size(summary.total.bytes)}</p>
             <p className="text-[13px] text-[var(--color-muted)]">{files(summary.total.jobs)}</p>
+            {disk ? (
+              <p
+                className={`mt-1 text-[13px] ${disk.level === "ok" ? "text-[var(--color-muted)]" : disk.level === "low" ? "font-medium text-[var(--color-warning)]" : "font-medium text-[var(--color-danger)]"}`}
+              >
+                Print server disk: {disk.text}
+                {disk.level === "critical" ? ". New files stop saving soon." : disk.level === "low" ? ". Running low." : ""}
+              </p>
+            ) : null}
           </div>
         </div>
 

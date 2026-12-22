@@ -21,6 +21,20 @@ describe("buildAttentionItems", () => {
     expect(adminAllClearText()).toBe("All clear. Nothing needs you right now.");
   });
 
+  it("disk: quiet when ok, warning when low, danger when nearly full", () => {
+    expect(buildAttentionItems({ ...none, disk: { level: "ok", text: "50 GB free of 237 GB" } })).toEqual([]);
+    expect(buildAttentionItems({ ...none, disk: { level: "low", text: "4.0 GB free of 237 GB" } })[0]).toMatchObject({
+      id: "disk",
+      severity: "warning",
+      href: "/admin/storage",
+    });
+    expect(buildAttentionItems({ ...none, disk: { level: "critical", text: "1.5 GB free of 237 GB" } })[0]).toMatchObject({
+      id: "disk",
+      severity: "danger",
+      title: "The print server's disk is almost full",
+    });
+  });
+
   it("approvals: count, oldest age, link", () => {
     const [item] = buildAttentionItems({ ...none, pendingApprovals: { count: 3, oldestCreatedAt: ago(40 * MIN) } });
     expect(item).toMatchObject({ id: "approvals", severity: "warning", title: "3 jobs waiting for approval", href: "/admin/approvals", action: "Review" });

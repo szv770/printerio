@@ -6,6 +6,7 @@ import { routes } from "@/lib/routes";
 import { summarizeStorageUsage } from "@/lib/storage-usage";
 import { retentionWindows } from "@/lib/retention";
 import { StoragePanel } from "./StoragePanel";
+import { readDiskSpace } from "@/lib/files/disk-space";
 
 /** How many job rows the summary reads. Only jobs whose files still exist
  *  (`files_purged_at is null`) are selected, and retention keeps that set
@@ -54,6 +55,7 @@ export default async function AdminStoragePage() {
   // the retention cutoffs are measured against, same idea as
   // app/admin/page.tsx's own online/offline cutoff.
   const summary = summarizeStorageUsage(jobs ?? [], retention, new Date());
+  const disk = await readDiskSpace();
 
   return (
     <div>
@@ -65,6 +67,7 @@ export default async function AdminStoragePage() {
         summary={summary}
         windows={retentionWindows(retention).map((w) => ({ group: w.group, days: w.days }))}
         truncated={(count ?? 0) > (jobs?.length ?? 0)}
+        disk={disk ? { text: disk.text, level: disk.level } : null}
       />
     </div>
   );

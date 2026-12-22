@@ -12,7 +12,7 @@ fresh one with no memory. This file is the baton. Keep it short and current; his
    Put the branch name and last commit on every in-progress item below.
 4. Move finished items to `docs/FEATURES.md` / the dated docs. Do not let this file grow past about 100 lines.
 
-Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
+Last updated: 2026-12-22 (account A, branch `claude/pensive-mccarthy-0g9v76`). Next: school-servers step 2 (session layer).
 
 ## How the owner deploys (do not break this)
 - Only the website's **Update server** button (pulls `claude/upcoming-large-project-3d2j9p`, installs, restarts, rebuilds the website).
@@ -37,7 +37,7 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   Then: remove GATEWAY_SHARED_SECRET from both .env files, and a later PR drops the shared-secret path.
 - **Next big direction (owner, 2026-12-20): each school's server runs its own Printio.** Plan + owner's choices:
   `docs/PLAN-SCHOOL-SERVERS.md` (data on the school server via local Postgres + PostgREST, hub-brokered sign-in,
-  hub email relay). Replaces phase D's Supabase tokens. Next: step 1, the local-database spike in a container.
+  hub email relay). Replaces phase D's Supabase tokens. Step 1 (local-database spike) DONE 2026-12-22: GO, see `tools/school-server-spike/README.md`. Next: step 2, the session layer.
   On the print server page the owner can now see "Print dialog: signs in with this server's own key" (no logs needed).
 - **BUG (owner, 2026-12-19), WORKING NOW (owner, 2026-12-20, after updating: Hebrew-only preview shows; font was the uploaded SBL Hebrew, 314 KB, no Latin). Cause never found; if it comes back, ask for the "(Reason: ...)" text:** Library > Daily study, choosing only the original text (no English translation):
   the next page (choose layout) shows "network error loading booklet" plus another error. Seen on 2 devices; on the Pixel 8 the
@@ -80,8 +80,8 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   that talks to the school's server: the seam is `fileBucket()`.
 - **Watch (owner, 2026-12-17: security is top priority):** bigger files need stronger checks before they reach the PDF
   tools and the printer (parser exploits, decompression bombs, huge page counts; sandboxed low-rights conversion is in
-  PLAN's threat model), and the server must not get bloated (retention + orphan + abandoned-upload sweeps run daily; add a
-  disk-usage line to Admin > Storage and an alert when free space runs low). Not built yet: keep an eye on both.
+  PLAN's threat model), and the server must not get bloated (retention + orphan + abandoned-upload sweeps run daily). Disk line on Admin > Storage + "Needs attention" when
+  under 5 GB / near the 1 GB reserve: built 2026-12-22 (`lib/files/disk-space.ts`). Stronger file checks: not built yet.
 - **Owner's order (2026-12-17):** finish this school's items first (duplicate guard, per-printer limits, uploads to the PC,
   design polish), then other organizations starting with per-server keys (TARGET-ARCHITECTURE phase D).
 - **#159 (2026-12-17):** one-sided jobs stamp page 1 again (a 102-page one-sided job, 204 with stamped backs, printed
@@ -106,7 +106,7 @@ Last updated: 2026-12-08 (account A, branch `claude/pensive-mccarthy-0g9v76`).
   stepper stays under "Step by step"); member Home (pill beside the greeting, one big Print, a quiet allowance line
   instead of the two status cards, last 3 jobs, Print again on printed ones). Presets built (migration 0065, each person their own, max 8). Not built: "N ahead" in the queue (needs a server count that respects RLS). Print page
   built (one printer = one quiet line; paper size, pages, finishing, colour, paper type, hole punch all under one "More
-  options" with a one-line summary). Not built: Admin "Needs attention", theme/larger text. Each lands as its own small PR merged to the default branch.
+  options" with a one-line summary). Admin "Needs attention" exists (`lib/home/admin-home.ts`); theme/larger text built. Each lands as its own small PR merged to the default branch.
 - **Migration 0055 (library cache) is NOT applied** in Supabase. Check what uses it before applying. 0054 and 0058 ARE applied.
 - All owner answers (11 grilling rounds, design, security): `docs/PLAN-2026-12-08.md`.
 

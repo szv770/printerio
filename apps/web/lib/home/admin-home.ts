@@ -10,7 +10,7 @@ import { isStale, jobSizeText, oldestWaitedText, timeAgo } from "./format";
 export type Severity = "danger" | "warning";
 
 export interface AttentionItem {
-  id: "agents" | "printers" | "failed" | "approvals" | "held" | "waiting" | "devices";
+  id: "agents" | "printers" | "failed" | "approvals" | "held" | "waiting" | "devices" | "disk";
   severity: Severity;
   title: string;
   note: string;
@@ -43,6 +43,8 @@ export interface AttentionInput {
   waitingForPrinter?: { count: number };
   /** null when the viewer cannot see devices (approvers). */
   stuckDevices: number | null;
+  /** Print server disk, org admins only (null/absent: not shown). */
+  disk?: { level: "ok" | "low" | "critical"; text: string } | null;
 }
 
 export function adminAllClearText(): string {
@@ -148,6 +150,18 @@ export function buildAttentionItems(input: AttentionInput): AttentionItem[] {
       title: `${n} ${n === 1 ? "job needs" : "jobs need"} a choice from their owner`,
       note: "They are on hold until the person picks how to print.",
       href: `${routes.adminJobs}?status=held`,
+      action: "Look",
+    });
+  }
+
+  if (input.disk && input.disk.level !== "ok") {
+    const critical = input.disk.level === "critical";
+    items.push({
+      id: "disk",
+      severity: critical ? "danger" : "warning",
+      title: critical ? "The print server's disk is almost full" : "The print server's disk is running low",
+      note: `${input.disk.text}. ${critical ? "New files stop saving soon." : "Old files are cleaned up daily; you can free more space now."}`,
+      href: routes.adminStorage,
       action: "Look",
     });
   }
