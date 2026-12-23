@@ -12,7 +12,7 @@ fresh one with no memory. This file is the baton. Keep it short and current; his
    Put the branch name and last commit on every in-progress item below.
 4. Move finished items to `docs/FEATURES.md` / the dated docs. Do not let this file grow past about 100 lines.
 
-Last updated: 2026-12-22 (account A, branch `claude/pensive-mccarthy-0g9v76`). Next: school-servers step 2 (session layer).
+Last updated: 2026-12-23 (branch `claude/practical-dijkstra-3irr8d`: student sign-in). Next: Google switch-on, then school-servers step 2 (session layer).
 
 ## How the owner deploys (do not break this)
 - Only the website's **Update server** button (pulls `claude/upcoming-large-project-3d2j9p`, installs, restarts, rebuilds the website).
@@ -29,6 +29,15 @@ Last updated: 2026-12-22 (account A, branch `claude/pensive-mccarthy-0g9v76`). N
   one-time links; price per page + monthly report.
 
 ## In progress
+- **Student sign-in (2026-12-23, branch `claude/practical-dijkstra-3irr8d`, not merged):** students could not sign in with the
+  class invite. Supabase accepted every request, but no `learn.flvs.net` address has EVER confirmed (0 of 9); gmail and lecfl.com
+  do. FLVS mail goes through Mimecast; where it stops is not proven (check the mail sender's log). FLVS is a
+  Microsoft tenant, so those addresses cannot use Google sign-in; the students' school accounts
+  (`mesivtalubavitchmiami.com`) are Google and can. Built: Google button follows the Supabase switch, Google first on
+  invite links, and a fix for `/join?code=` being mistaken for a login code (it can delete the PKCE verifier Google needs).
+  Owner: create the Google client, enable it in Supabase, allow it in Google Admin for under-18s (`docs/deployment.md` 2.1),
+  Supabase Site URL still looks like the old printio.szvtech.org. Wanted: move sign-in email from Resend to Cloudflare Email Sending
+  (SMTP smtp.mx.cloudflare.net:465, user `api_token`). Untested with a real Google account.
 - **Per-server keys, step 1 (PR "Gateway signs in with its server's key")**: the gateway reads the agent's stored key
   (DPAPI file in C:\ProgramData\Printio\Agent) and sends `agentId.secret`; every /api/gateway route now refuses devices
   and jobs of other schools for such a caller (404) and a revoked server gets 401. The old GATEWAY_SHARED_SECRET still

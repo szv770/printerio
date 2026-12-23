@@ -12,7 +12,8 @@ export function googleErrorMessage(raw: string): string {
   return "Google sign-in didn't start. Try again, or use your email instead.";
 }
 
-/** The Google button only works once the Google provider is enabled in Supabase; until then it stays "coming soon". */
-export function googleSignInEnabled(flag: string | undefined): boolean {
-  return flag === "1";
+/** Reads Supabase's public auth settings. Anything unexpected counts as off. */
+export function googleEnabledInSettings(settings: unknown): boolean {
+  const external = (settings as { external?: { google?: unknown } } | null | undefined)?.external;
+  return external?.google === true;
 }

@@ -48,7 +48,17 @@ domain becomes admin" logic.
    (replace `<project-ref>` with your Supabase project's ref, visible in the
    dashboard URL and in Project Settings → General).
 3. In the Supabase Dashboard: **Authentication → Providers → Google**, toggle
-   it on, and paste in the Client ID and Client Secret from step 1–2.
+   it on, and paste in the Client ID and Client Secret from step 1–2. The website's
+   button switches itself on within about a minute.
+   - The Google client only knows the Supabase callback above, so changing the website's
+     domain never needs a change in Google. The website's own address lives in Supabase:
+     **Authentication → URL Configuration** (Site URL `https://beta.printio.app`, and
+     `https://beta.printio.app/**` under Redirect URLs).
+   - Consent screen: audience "External", published to production, only the basic
+     name/email scopes.
+   - School accounts marked under 18: the school's Google admin must allow the app
+     (Admin console → Security → API controls → App access control, by Client ID),
+     otherwise Google itself blocks the sign-in.
 4. If `apps/web` is deployed at a custom domain, also add that domain's own
    callback path if Supabase Auth is configured to redirect back through it
    (check Authentication → URL Configuration → Redirect URLs); otherwise the

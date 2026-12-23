@@ -5,6 +5,7 @@ const getCurrentSession = vi.fn();
 vi.mock("@/lib/auth/session", () => ({ getCurrentSession: () => getCurrentSession() }));
 const lookupInvite = vi.fn();
 vi.mock("@/lib/auth/invite-lookup", () => ({ lookupInvite: (...a: unknown[]) => lookupInvite(...a) }));
+vi.mock("@/lib/auth/google-provider", () => ({ isGoogleSignInEnabled: async () => true }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 const redirect = vi.fn((to: string) => {
   throw new Error(`REDIRECT:${to}`);

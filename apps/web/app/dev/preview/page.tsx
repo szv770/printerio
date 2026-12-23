@@ -39,7 +39,7 @@ export default async function PreviewPage({
         </div>
       );
     case "join":
-      return <JoinCard code="a1b2c3d4e5f6" orgName="Beth Rivkah" problem={variant} />;
+      return <JoinCard code="a1b2c3d4e5f6" orgName="Beth Rivkah" problem={variant === "google" ? undefined : variant} googleEnabled={variant === "google"} />;
     case "daily":
       return <DailyStudyPreview />;
     case "pwa":
