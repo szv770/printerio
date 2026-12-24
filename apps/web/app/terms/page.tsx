@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { LegalList, LegalPage, LegalSection } from "@/components/legal/LegalPage";
+import { LegalList, LegalContact, LegalPage, LegalSection } from "@/components/legal/LegalPage";
 import { routes } from "@/lib/routes";
 
 export const metadata: Metadata = { title: "Terms of Service" };
@@ -59,7 +59,7 @@ export default function TermsPage() {
         <p>
           The Service may offer texts, translations, links and files that belong to others. They stay the property of their owners and may have their
           own terms. We do not promise that they are correct, complete or available, and you are responsible for having the right to use them. If you
-          believe something infringes your rights, tell the organization&apos;s administrator, who can reach us, and we will review it.
+          believe something infringes your rights, email <LegalContact /> and we will review it.
         </p>
       </LegalSection>
 
@@ -125,7 +125,7 @@ export default function TermsPage() {
 
       <LegalSection title="15. Law and disputes">
         <p>
-          Contact us first, through your organization&apos;s administrator, and give us 30 days to try to solve any problem. Florida law governs these
+          Contact us first at <LegalContact /> and give us 30 days to try to solve any problem. Florida law governs these
           terms, without its conflict of law rules, and disputes will be decided only in the state or federal courts in Miami-Dade County, Florida, unless
           the law where you live requires otherwise. To the extent the law allows, a claim must be started within one year after it arises, and each side may bring
           claims only for itself and not as part of a class or group.

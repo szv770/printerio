@@ -1,6 +1,17 @@
 import { Card } from "@/components/ui";
 import { routes } from "@/lib/routes";
 
+/** Public contact address shown on the legal pages. */
+export const LEGAL_CONTACT = "admin@printio.app";
+
+export function LegalContact() {
+  return (
+    <a href={`mailto:${LEGAL_CONTACT}`} className="underline underline-offset-2">
+      {LEGAL_CONTACT}
+    </a>
+  );
+}
+
 /** Shown on both legal pages. Change it whenever their wording changes. */
 export const LEGAL_UPDATED = "December 24, 2026";
 

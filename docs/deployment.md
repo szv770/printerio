@@ -120,7 +120,8 @@ Supabase's built-in sender only reaches the Supabase team's own addresses, so a 
 
 1. Cloudflare dashboard: **Compute → Email Service → Email Sending → Onboard Domain** → `printio.app` → Done (adds the DNS
    records itself; needs Workers Paid to send to anyone). In its Settings turn **Email preview** off: previews would keep sign-in codes for days.
-2. Create an API token with only **Email Sending: Edit**.
+2. Create an API token with only **Account > Email Sending: Edit**. It is an account permission: it cannot be limited to one domain,
+   but it can only send from domains onboarded under Email Sending.
 3. Supabase: **Authentication → Emails → SMTP Settings**: sender `signin@printio.app`, name `Printio`, host
    `smtp.mx.cloudflare.net`, port `465`, username `api_token`, password = that token.
 4. Supabase: **Authentication → Rate Limits**: raise emails per hour so a whole class can sign in at once.

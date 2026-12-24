@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { LegalList, LegalPage, LegalSection } from "@/components/legal/LegalPage";
+import { LegalList, LegalContact, LegalPage, LegalSection } from "@/components/legal/LegalPage";
 import { routes } from "@/lib/routes";
 
 export const metadata: Metadata = { title: "Privacy Policy" };
@@ -124,7 +124,7 @@ export default function PrivacyPage() {
       <LegalSection title="12. Changes and questions">
         <p>
           We may update this policy. The date at the top shows the latest version, and we will give extra notice of important changes where the law
-          requires it. For questions or requests, contact your organization&apos;s Printio administrator, who can reach us.
+          requires it. For questions or requests, contact your organization&apos;s Printio administrator or email <LegalContact />.
         </p>
       </LegalSection>
     </LegalPage>
