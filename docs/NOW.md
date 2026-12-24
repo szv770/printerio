@@ -12,7 +12,7 @@ fresh one with no memory. This file is the baton. Keep it short and current; his
    Put the branch name and last commit on every in-progress item below.
 4. Move finished items to `docs/FEATURES.md` / the dated docs. Do not let this file grow past about 100 lines.
 
-Last updated: 2026-12-24 (branch `claude/practical-dijkstra-3irr8d`: student sign-in, names, legal pages). Next: school-servers step 2 (session layer).
+Last updated: 2026-12-24 (direction confirmed: cloud website, documents on school servers). Next: instant push (TARGET-ARCHITECTURE, step 1).
 
 ## How the owner deploys (do not break this)
 - Only the website's **Update server** button (pulls `claude/upcoming-large-project-3d2j9p`, installs, restarts, rebuilds the website).
@@ -29,25 +29,21 @@ Last updated: 2026-12-24 (branch `claude/practical-dijkstra-3irr8d`: student sig
   one-time links; price per page + monthly report.
 
 ## In progress
-- **Student sign-in (2026-12-24):** no `learn.flvs.net` address has EVER completed a sign-in (0 of 9); gmail and lecfl.com do. FLVS
-  mail goes through Mimecast; where it stops is not proven (check Resend's log). FLVS is a Microsoft tenant, so no Google sign-in for
-  those addresses; the students' school accounts (`mesivtalubavitchmiami.com`) are Google. Google is now ON in Supabase and
-  Google accepts the client + callback. Built: button follows the Supabase switch, Google first on invites, `/join?code=` no longer mistaken for
-  a login code, one-time name page `/welcome` (gate = member with no `user_code`; existing members all have one), full
-  Privacy Policy + Terms (every statement must stay true of the code; not reviewed by a lawyer). Contact shown: `admin@printio.app` - needs Cloudflare Email Routing to a real inbox (owner).
-  Untested with a real Google account. Owner: allow the app for under-18s in Google Admin; one student test after "Update server".
-- **Sign-in email -> Cloudflare (owner does it, steps in `docs/deployment.md` 2.5).** Supabase has custom SMTP today (its built-in sender
-  refuses outside addresses, and ours go through), most likely Resend. Remove Resend only after a Cloudflare email arrives.
+- **Student sign-in: LIVE 2026-12-24.** Google works (owner signed in; no student has tried yet). `learn.flvs.net` addresses never receive
+  our mail: students use Google with their `mesivtalubavitchmiami.com` account. New people get the one-time name page. Legal pages show
+  `admin@printio.app`; not reviewed by a lawyer. If a student is blocked: allow the app for under-18s in Google Admin.
+- **Sign-in email -> Cloudflare: key and mail routing entered by the owner 2026-12-24;** no test email seen in the logs yet. Remove
+  Resend only after one arrives (`docs/deployment.md` 2.5).
 - **Per-server keys, step 1 (PR "Gateway signs in with its server's key")**: the gateway reads the agent's stored key
   (DPAPI file in C:\ProgramData\Printio\Agent) and sends `agentId.secret`; every /api/gateway route now refuses devices
   and jobs of other schools for such a caller (404) and a revoked server gets 401. The old GATEWAY_SHARED_SECRET still
   works for one release (print server page shows a note while it is used). Untested on the real PC. Owner check after
   Update server: gateway log line `gateway credentials {"kind":"server-key"}`, and print once from the print dialog.
   Then: remove GATEWAY_SHARED_SECRET from both .env files, and a later PR drops the shared-secret path.
-- **Next big direction (owner, 2026-12-20): each school's server runs its own Printio.** Plan + owner's choices:
-  `docs/PLAN-SCHOOL-SERVERS.md` (data on the school server via local Postgres + PostgREST, hub-brokered sign-in,
-  hub email relay). Replaces phase D's Supabase tokens. Step 1 (local-database spike) DONE 2026-12-22: GO, see `tools/school-server-spike/README.md`. Next: step 2, the session layer.
-  On the print server page the owner can now see "Print dialog: signs in with this server's own key" (no logs needed).
+- **Direction (owner, 2026-12-24): website in the cloud, each school's documents on its own server.** Read "Direction confirmed
+  2026-12-24" at the top of `docs/TARGET-ARCHITECTURE.md`. `docs/PLAN-SCHOOL-SERVERS.md` is STOPPED (do not build its step 2).
+  Next: step 1, instant push instead of constant asking (153,000 Supabase requests a day from one server; must not get slower). Not started.
+  Obey the "cloud must never run out" rules there. Two Vercel projects still build on every PR: owner to disconnect them.
 - **BUG (owner, 2026-12-19), WORKING NOW (owner, 2026-12-20, after updating: Hebrew-only preview shows; font was the uploaded SBL Hebrew, 314 KB, no Latin). Cause never found; if it comes back, ask for the "(Reason: ...)" text:** Library > Daily study, choosing only the original text (no English translation):
   the next page (choose layout) shows "network error loading booklet" plus another error. Seen on 2 devices; on the Pixel 8 the
   same study WITH English worked. Also: it adds a cover page with no option to leave it out.
