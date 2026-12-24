@@ -32,24 +32,24 @@ worked in. **Status: proposed; only the urgent fixes in phase 0(a) are built.**
 | 2 | **One school sees another's documents** | File links carry no school; safe only because there is one server | Every link names one school, one server, one file, one action, expires in 5 min, uploads single use. Servers hold only the website's *public* key. Test: a link for school A must fail on server B |
 | 3 | **All records lost** (people, settings, history) | **Supabase Free has no backups, and our own backup script was never run** | Fix now, before anything else (phase 0) |
 | 4 | **Prints twice** | Real: pages sent, internet drops, the cloud later puts the job back in the queue. The server does note what it sent, but throws the note away when the cloud refuses the late report (`apps/agent/src/orchestrator.ts:330`), and the Windows-queue path has no note at all | Phase 0: a separate "already sent" list on the server's disk, written around every send on both paths, checked before every send, kept for weeks. Only a person pressing "Print again" gets past it |
-| 5 | **"Cancelled" still prints** | Real: admin cancel after pick-up says "Nothing more will print", but the server is not asked again before sending | Phase 0: last check right before sending; if the cloud cannot be reached, follow the rule in question 4 below; honest wording |
+| 5 | **"Cancelled" still prints** | Real: admin cancel after pick-up says "Nothing more will print", but the server is not asked again before sending | Phase 0: a refusal at the last check stops the job; if the cloud cannot be reached it prints anyway (owner's choice, answer 4); honest wording |
 | 6 | **The website is new, a school's server is old**, and printing breaks | Cannot happen while both update together. The biggest NEW risk of this move | Versioned messages between them; the website supports the current and previous version; CI runs the old server's tests against the new website; the admin page says "update needed" |
 | 7 | **Bill or shutdown from traffic** | Vercel shut us down in October | The hard rules in TARGET-ARCHITECTURE: no documents or PDF work on the Worker (CI test), email alerts, no spending limit (it would stop the site), one rate rule, usage check before each school |
 | 8 | **Safety checks silently vanish.** The Hebrew text check and the booklet fill continue when they cannot run | On a Worker they could stop working with no error | They run only on the school server and must fail closed: "could not check" holds the job |
 | 9 | **We say a document was deleted and it was not** | **Happened 2026-12-17 to 24:** the unused Vercel copy still ran the nightly cleanup with the live master key, could not reach the PC's files, and marked 79 jobs as purged. Their documents may still be on the PC | Fixed in the code with this plan (Vercel schedule removed; the PC's own cleanup now removes leftovers). In phase 2 only the school server deletes, and a job is marked only when it confirms |
 | 9b | **The cleanup deletes real documents** | It ignored database errors: no answer was read as "no such job", up to 500 files a night | Fixed with this plan, with a test |
-| 10 | **Supabase or Cloudflare is down** (Cloudflare: 3 to 6 h on 2025-11-18, 2.5 h on 2025-06-12; Supabase: 3 h 42 min in one region on 2026-02-12) | Printing stops, from the print dialog too | Accepted at first. Jobs already on the server finish. Printing without internet is a later project (question 2) |
+| 10 | **Supabase or Cloudflare is down** (Cloudflare: 3 to 6 h on 2025-11-18, 2.5 h on 2025-06-12; Supabase: 3 h 42 min in one region on 2026-02-12) | Printing stops, from the print dialog too | Accepted at first. Jobs already on the server finish. Printing without internet is a later project (answer 3) |
 | 11 | **Next.js on Cloudflare does not hold up.** vinext is called beta; OpenNext marks our kind of middleware experimental | Unknown | Try it FIRST with test data (phase 1), before spending effort on the rest. Fallback: the other adapter |
 | 12 | **School web filter blocks the school server's address** on managed Chromebooks | Unknown | Test on one Chromebook in phase 1; address on the installer checklist |
 | 13 | **Cloudflare objects to large files through the tunnel** | Documents already cross the tunnel twice, even from the PC to itself | Server reads its own disk (halves it); school tunnels in a separate account; ask Cloudflare before the first outside school |
-| 14 | **Old copies of our keys.** An unused Vercel project uses the live master key every day (seen in the Supabase log) and its site is open to anyone; an old gateway password still works for every school | Real | Phase 0: delete the projects, then change the database key with a written runbook (new-style secret key only; the old JWT secret is not touched, or everyone is signed out), retire the old password |
+| 14 | **Old copies of our keys.** An unused Vercel project uses the live master key every day (seen in the Supabase log) and its site is open to anyone; an old gateway password still works for every school | Real | Phase 0: delete the project, then change the database key with a written runbook (new-style secret key only; the old JWT secret is not touched, or everyone is signed out), retire the old password |
 | 14b | **A website change goes live before its database change**, and breaks every school at once. Database changes are applied by hand today | Cannot be missed today because updates are manual | Phase 1: the deploy applies database changes first, or refuses to run while one is missing |
 | 15 | **Children's data**: names and documents of under-18s | One school, the owner's | Before an outside school: signed data agreement, lawyer review, written plan for a leak or stolen PC |
 
 ## Order (each step ships behind a switch that is off; beta keeps working throughout)
 
 **Phase 0. Make today safe.** (a) Stop the Vercel cleanup, remove leftover documents, never delete on a database error *(built with this plan)*.
-(b) Owner deletes both Vercel projects; then the database key is changed. (c) A backup that has been restored once. (d) Never print twice.
+(b) Owner deletes the Vercel project `printerio-web` (the only one left; it holds the live master key); then the database key is changed. (c) A backup that has been restored once. (d) Never print twice.
 (e) Cancel means cancel. (f) Drop the shared gateway password.
 *Done when:* a restore worked; the network cable is pulled mid-job, **left out past the 10-minute lease and one sweep**, and it still prints once;
 cancelling a picked-up job prints nothing.
@@ -98,9 +98,15 @@ server unplugged, server stolen, school leaves.
 | The signed links, work order and receipt (phase 2 design), signed updates (phase 5), the switch-over (phase 4) | Opus for the design and the final review only |
 | Searching, summaries, running checks | Haiku or Sonnet agents |
 
-## Questions for the owner
-1. Backups: Supabase Pro now ($25 a month) or our own free weekly copy on the PC?
-2. Should a school still be able to print when its internet is down? (Suggested: not in the first version.)
-3. May the owner open a school's documents to help them? (Suggested: only when that school's admin allows it, for 24 hours.)
-4. If the server cannot reach the cloud at the last moment before printing: print, or wait? (Suggested: wait up to 2 minutes, then hold the job.)
-5. Test database: the Free plan allows two active projects and both are in use (`printio`, `mlmi mivtza`).
+## Owner's answers (2026-12-24)
+1. **Backups: at Cloudflare**, not on a PC and not Supabase Pro for now. Nightly encrypted copy in a private R2 bucket (22 MB; R2 includes 10 GB free).
+   D1 (Cloudflare's database) is not used for this: it is a different kind of database, so a copy there could not simply be put back.
+2. **Sign-in stays on Supabase** (the owner asked about Cloudflare). Cloudflare has no ready-made sign-in for app users, and 96 database access
+   rules, 59 of them reading Supabase's signed-in user, would have to be rewritten. That is a big privacy risk for no saving. With backups at Cloudflare the
+   sign-in records are covered too.
+3. **Printing without internet: maybe later, not in version one.**
+4. **Last check before printing, cloud unreachable: print anyway** after a few seconds. A clear "cancelled" from the cloud always stops the job, and the "already
+   sent" list still prevents a second copy.
+5. **Support access to a school's documents: only when that school's admin allows it**, for 24 hours, recorded.
+6. Still open: the test database for phase 1 (the Free plan's two active projects are used). Phase 1 starts with a local test database, so this
+   is needed only when the trial goes online.
