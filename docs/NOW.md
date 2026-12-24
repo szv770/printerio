@@ -34,6 +34,11 @@ Last updated: 2026-12-24 (plan for the cloud move). Next: `docs/PLAN-CLOUD-MOVE.
   `admin@printio.app`; not reviewed by a lawyer. If a student is blocked: allow the app for under-18s in Google Admin.
 - **Sign-in email -> Cloudflare: key and mail routing entered by the owner 2026-12-24;** no test email seen in the logs yet. Remove
   Resend only after one arrives (`docs/deployment.md` 2.5).
+- **Never print twice + cancel really cancels (agent 0.2.5), built 2026-12-24, untested on the real printer.** The print server keeps an
+  "already sent" list (`send-ledger.json`, 30 days) and asks the website once more right before sending; no answer within about 5 s = it prints.
+  Website and print server must update together (one "Update server" click does both). Owner test: (1) print something and pull the network cable of
+  the PC right after it starts, put it back after 15 minutes: one copy, job ends as completed. (2) Turn the printer off, print, cancel in Admin,
+  turn it on: nothing prints. When the doorbell is built, re-read `orchestrator.ts` `ask()` first: the last check is atomic with cancel.
 - **Per-server keys, step 1 (PR "Gateway signs in with its server's key")**: the gateway reads the agent's stored key
   (DPAPI file in C:\ProgramData\Printio\Agent) and sends `agentId.secret`; every /api/gateway route now refuses devices
   and jobs of other schools for such a caller (404) and a revoked server gets 401. The old GATEWAY_SHARED_SECRET still

@@ -49,8 +49,8 @@ worked in. **Status: proposed; only the urgent fixes in phase 0(a) are built.**
 ## Order (each step ships behind a switch that is off; beta keeps working throughout)
 
 **Phase 0. Make today safe.** (a) Stop the Vercel cleanup, remove leftover documents, never delete on a database error *(built with this plan)*.
-(b) The Vercel project is deleted *(done 2026-12-24)*; then the database key is changed. (c) A backup that has been restored once. (d) Never print twice.
-(e) Cancel means cancel. (f) Drop the shared gateway password.
+(b) The Vercel project is deleted *(done 2026-12-24)*; then the database key is changed. (c) A backup that has been restored once. (d) Never print twice *(built, untested on a real printer)*.
+(e) Cancel means cancel *(built, same)*. (f) Drop the shared gateway password.
 *Done when:* a restore worked; the network cable is pulled mid-job, **left out past the 10-minute lease and one sweep**, and it still prints once;
 cancelling a picked-up job prints nothing.
 
