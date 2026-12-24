@@ -57,6 +57,9 @@ Last updated: 2026-12-24 (plan for the cloud move). Next: `docs/PLAN-CLOUD-MOVE.
   (asked the owner 2026-12-24 for the public key, the alert address and a yes to use the Cloudflare token already in the cloud environment, valid to 2026-12-30).
   Checked 2026-12-24 on the live database (read-only): Postgres 17.11, no extension the nightly restore test lacks, `postgres` may create the login.
   After "Update server", the 03:00 cleanup removes documents left behind by up to 79 jobs that Vercel had wrongly marked as purged.
+- **Phase 1 started 2026-12-24** (made-up data, nothing online): local trial of the website in the Workers runtime (branch `phase1-cloudflare-trial`) and a 100 MB
+  upload test (`phase1-upload-trial`), both by agents in the same session. **Moving the website to `printio.app` (phase 4) is on hold: owner said "save this for later".**
+  Backup: deployed to Cloudflare 2026-12-24 (Worker `printio-backup`, bucket `printio-backups`, login `printio_backup`); first run not yet confirmed.
 - **BUG (owner, 2026-12-19), WORKING NOW (owner, 2026-12-20, after updating: Hebrew-only preview shows; font was the uploaded SBL Hebrew, 314 KB, no Latin). Cause never found; if it comes back, ask for the "(Reason: ...)" text:** Library > Daily study, choosing only the original text (no English translation):
   the next page (choose layout) shows "network error loading booklet" plus another error. Seen on 2 devices; on the Pixel 8 the
   same study WITH English worked. Also: it adds a cover page with no option to leave it out.

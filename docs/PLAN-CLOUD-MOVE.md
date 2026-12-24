@@ -72,7 +72,7 @@ option and the hash of the final file; the file cannot change after checking and
 recovery and retry times. One look at a time; a ring during a look means "look again".
 *Done when:* pickup is no slower than today (measured before and after) and an idle server makes under 4,000 requests a day.
 
-**Phase 4. Switch over.** First, the print server and print dialog stop talking to `127.0.0.1:3010` and talk to the cloud website, with a one-command way
+**Phase 4. Switch over.** *(Owner, 2026-12-24: "let's save this for later". Do not start, and put nothing on `printio.app`, without a new yes. The local trials of phase 1 and phases 2 and 3 on beta go on.)* First, the print server and print dialog stop talking to `127.0.0.1:3010` and talk to the cloud website, with a one-command way
 back; one server cannot serve both sites, so this is a planned evening with a test print, not a gradual change. Then `printio.app` gets the real
 database: the owner, a few people, everyone. Checklist: Supabase Site URL and redirect list (sign-in emails point at beta today), Google settings, everyone signs in once
 more, people with the installed app add it again, old links on beta forward to the new site, **print-dialog addresses do not change**, the two daily
