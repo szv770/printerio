@@ -2,7 +2,10 @@
 
 Owner, 2026-12-24: put the real thing on `printio.app` for others, "but the school MLM should stay where is now at least... maybe let both work?", and "plan
 out the dev dashboard, managing all school". This changes phase 4 of `PLAN-CLOUD-MOVE.md`: MLM is not moved; new schools start on the cloud site.
-**Status: proposed. Nothing here is built. Points marked (ask) wait for the owner.**
+**Status: agreed with the owner 2026-12-24, nothing built yet.** The owner's answers:
+1. **Two databases**: MLM's stays as it is, new schools get their own.
+2. **Joining:** for now the owner adds each school, with "a nice apply section" on the public site; later it can become fully self-service.
+3. **Dashboard:** only the owner now, but they must be able to add another developer or a secretary.
 
 ## 1. Both sites work
 
@@ -20,10 +23,10 @@ out the dev dashboard, managing all school". This changes phase 4 of `PLAN-CLOUD
 - Someone who signs in on the wrong site is told which address is theirs.
 - MLM can move later, or never.
 
-### One database or two (ask)
+### Two databases (decided)
 While MLM's website runs on the PC, that PC holds the master key of its database.
 
-| | One shared database | **Two (recommended)** |
+| | One shared database | **Two (chosen)** |
 |---|---|---|
 | PC stolen or hacked | **Every school's records are exposed** | Only MLM's |
 | A bad database change for new schools | Can break MLM too | Cannot reach MLM |
@@ -33,7 +36,7 @@ While MLM's website runs on the PC, that PC holds the master key of its database
 
 Both databases get the same numbered migrations; CI fails when one is behind. Each gets its own nightly backup.
 
-## 2. The dashboard (`/platform`, for the platform owner only)
+## 2. The dashboard (`/platform`, for the platform team only)
 **Exists today, unused** (`apps/web/app/platform`; the live database has no super admin): a list of schools with counts, "create organization", "super admins".
 
 **Pages**
@@ -41,7 +44,9 @@ Both databases get the same numbered migrations; CI fails when one is behind. Ea
    last update result, disk space left, jobs in 30 days. Green, yellow, red with a plain reason.
 2. **One school.** Its servers and printers, recent problems, buttons: pause / resume the school, send the first admin's invite again, ask for support access,
    update its server (once signed updates exist).
-3. **Add a school.** A short form (name, time zone, first admin's email, agreement signed on), then a checklist that ticks itself: admin signed in, server
+3. **Applications and adding a school.** `printio.app` gets an "Apply for your school" page (school, contact person, email, about how many people and printers, a note;
+   protected against robots, limited per visitor). It creates nothing: it lands here as a list, the owner is emailed, and **Approve** fills in the form below. Later the
+   same steps can run without the approval (self-service). A short form (name, time zone, first admin's email, agreement signed on), then a checklist that ticks itself: admin signed in, server
    installed, address works from a Chromebook, first page printed.
 4. **Updates.** Each release, who has it, MLM first for 48 hours, then the rest; one button stops it.
 5. **Health of Printio itself.** Last good backup of each database, Cloudflare use as a share of the plan (warning at 25%), Supabase size, keys and
@@ -51,14 +56,16 @@ Both databases get the same numbered migrations; CI fails when one is behind. Ea
 **Privacy and safety**
 - **It never shows documents, document names or students' names.** Numbers and server states only.
 - Support access follows the owner's answer 5: the school's admin allows it, 24 hours, recorded. **Today's "Join organization as admin" button skips that; it goes.**
-- Only named platform owners, with two-step sign-in every time a new browser is used. Every action is logged. Deleting a school needs its name typed, waits 7 days
+- Named people only, two-step sign-in for all of them, every action logged. Three roles: **Owner** (everything; only an owner adds or removes people here),
+  **Developer** (sees everything here, updates servers, pauses a school in trouble; cannot delete schools, manage people here or see payments), **Secretary** (applications, adding
+  schools, invites, messages; cannot touch servers, updates or support access). Deleting a school needs its name typed, waits 7 days
   and can be undone until then.
 - Email the platform owner when a school's server is offline for 30 minutes on a school day, a backup is missing or an update failed.
 - Being a platform owner never comes from a school's admin page; the first one is set directly in the database.
 
 **Build order** (each a small pull request)
 - D1. Page 1 and 2, looking only, with the tight sign-in; remove the "join" button. Useful now, on beta, with MLM as the one school.
-- D2. Add a school, pause, support access. Before the pretend school.
+- D2. The apply page, applications, add a school, pause, support access, adding a developer or secretary. Before the pretend school.
 - D3. Health and alerts. Before the first outside school.
 - D4. Updates page, together with signed updates (phase 5).
 - D5. Messages; plan and payments when the owner decides about charging.
