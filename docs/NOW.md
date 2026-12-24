@@ -34,7 +34,7 @@ Last updated: 2026-12-24 (branch `claude/practical-dijkstra-3irr8d`: student sig
   those addresses; the students' school accounts (`mesivtalubavitchmiami.com`) are Google. Google is now ON in Supabase and
   Google accepts the client + callback. Built: button follows the Supabase switch, Google first on invites, `/join?code=` no longer mistaken for
   a login code, one-time name page `/welcome` (gate = member with no `user_code`; existing members all have one), full
-  Privacy Policy + Terms (every statement must stay true of the code; not reviewed by a lawyer; no public contact email yet).
+  Privacy Policy + Terms (every statement must stay true of the code; not reviewed by a lawyer). Contact shown: `admin@printio.app` - needs Cloudflare Email Routing to a real inbox (owner).
   Untested with a real Google account. Owner: allow the app for under-18s in Google Admin; one student test after "Update server".
 - **Sign-in email -> Cloudflare (owner does it, steps in `docs/deployment.md` 2.5).** Supabase has custom SMTP today (its built-in sender
   refuses outside addresses, and ours go through), most likely Resend. Remove Resend only after a Cloudflare email arrives.
