@@ -50,10 +50,11 @@ Last updated: 2026-12-24 (plan for the cloud move). Next: `docs/PLAN-CLOUD-MOVE.
   **Plan, worst cases and order: `docs/PLAN-CLOUD-MOVE.md`** (reviewed 2026-12-24; the owner's answers are at its end). Phase 0 is being built: print-once + cancel, and a nightly backup to Cloudflare R2.
   Vercel is fully deleted (2026-12-24). **Owner, in this order:** (1) Update server (also moves the site to Supabase's publishable key; the old
   `anon` key ends "early 2027"); sign in, print once. **(1) done 2026-12-24** (sign-in and a print job went through).
-  (2) Change the database key: `docs/self-host.md` "Changing the database key". First try 2026-12-24 put the old key back although the new one worked
-  (Supabase's log: the site read the database with it); the script's own check misread the answer in Windows PowerShell 5.1. Fixed; needs one more Update server, then again. (3) The two printer
+  **(2) done 2026-12-24:** the site runs on the new database key since 10:11 UTC (Supabase's log; the old one is unused, the owner deletes it).
+  (3) The two printer
   tests in the next item. (4) Days later: turn off the legacy keys (same doc). (5) Backup at Cloudflare (built in
-  `tools/cloud-backup`, NOT deployed; needs no Update server): the 4 owner steps at the top of `docs/backup-restore.md`, then a session runs `setup.sh`.
+  `tools/cloud-backup`, NOT deployed; needs no Update server): the 4 owner steps at the top of `docs/backup-restore.md`, then a session runs `setup.sh`
+  (asked the owner 2026-12-24 for the public key, the alert address and a yes to use the Cloudflare token already in the cloud environment, valid to 2026-12-30).
   Checked 2026-12-24 on the live database (read-only): Postgres 17.11, no extension the nightly restore test lacks, `postgres` may create the login.
   After "Update server", the 03:00 cleanup removes documents left behind by up to 79 jobs that Vercel had wrongly marked as purged.
 - **BUG (owner, 2026-12-19), WORKING NOW (owner, 2026-12-20, after updating: Hebrew-only preview shows; font was the uploaded SBL Hebrew, 314 KB, no Latin). Cause never found; if it comes back, ask for the "(Reason: ...)" text:** Library > Daily study, choosing only the original text (no English translation):
