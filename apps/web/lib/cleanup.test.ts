@@ -15,7 +15,12 @@ const folder = (name: string): Entry => ({ name, id: null });
 const file = (name: string, created_at: string): Entry => ({ name, id: `id-${name}`, created_at });
 
 /** A tiny storage + table fake: `tree` maps a folder path to its entries. */
-function fake(tree: Record<string, Entry[]>, liveJobIds: string[] = [], staleCommands: string[] = []) {
+function fake(
+  tree: Record<string, Entry[]>,
+  liveJobIds: string[] = [],
+  staleCommands: string[] = [],
+  jobs: { purgedIds?: string[]; lookupFails?: boolean } = {},
+) {
   const removed: string[] = [];
   const deletedCommandIds: string[] = [];
   const client = {
@@ -47,7 +52,9 @@ function fake(tree: Record<string, Entry[]>, liveJobIds: string[] = [], staleCom
         delete: () => ((q.isDelete = true), chain),
         then: (resolve: (v: unknown) => void) => {
           if (table === "print_jobs") {
-            return resolve({ data: (q.ids ?? []).filter((i) => liveJobIds.includes(i)).map((id) => ({ id })), error: null });
+            if (jobs.lookupFails) return resolve({ data: null, error: { message: "fetch failed" } });
+            const known = (q.ids ?? []).filter((i) => liveJobIds.includes(i) || jobs.purgedIds?.includes(i));
+            return resolve({ data: known.map((id) => ({ id, files_purged_at: jobs.purgedIds?.includes(id) ? old : null })), error: null });
           }
           if (table === "remote_commands" && !q.isDelete) {
             return resolve({ data: staleCommands.slice(0, q.limit ?? 1000).map((id) => ({ id })), error: null });
@@ -111,6 +118,19 @@ describe("sweepOrphans - job files without a job row", () => {
     expect(f.removed.sort()).toEqual([`org/${ORG}/jobs/gone/derived.pdf`, `org/${ORG}/jobs/gone/original.pdf`]);
     expect(r.jobOrphansDeleted).toBe(2);
     expect(r.orphanPaths).toContain(`org/${ORG}/jobs/gone/original.pdf`);
+  });
+
+  it("removes files left behind by a job already recorded as purged", async () => {
+    const f = fake({ org: [folder("o1")], "org/o1/jobs": [folder("kept"), folder("purged")], "org/o1/jobs/kept": [file("a.pdf", old)], "org/o1/jobs/purged": [file("b.pdf", old)] }, ["kept"], [], { purgedIds: ["purged"] });
+    await sweep(f);
+    expect(f.removed).toEqual(["org/o1/jobs/purged/b.pdf"]);
+  });
+
+  it("deletes nothing when the job lookup fails: no answer is not the same as no job", async () => {
+    const f = fake({ org: [folder("o1")], "org/o1/jobs": [folder("real")], "org/o1/jobs/real": [file("a.pdf", old)] }, ["real"], [], { lookupFails: true });
+    const r = await sweep(f);
+    expect(f.removed).toEqual([]);
+    expect(r).toMatchObject({ jobOrphansDeleted: 0, truncated: true });
   });
 
   it("never deletes a young file even if its row does not exist yet (upload happens before insert)", async () => {

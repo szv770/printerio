@@ -19,16 +19,17 @@ PC. Each school's documents run through that school's own server: not the owner'
 **Measured 2026-12-24 (live project, one server, last 24 h):** whole database 22 MB after 844 jobs in two months; no files in
 Supabase storage. But about **153,000 Supabase requests a day**, about 6,000 an hour even overnight. About 140,000 (91%) are reads of
 five tables (`agents`, `printer_profiles`, `print_jobs`, `remote_commands`, `file_conversions`), which matches the agent asking
-"anything for me?" every few seconds. Records are cheap; the constant asking is what will not scale.
+"anything for me?" every few seconds. Supabase does not bill or cap requests, so this is wasteful, not dangerous (corrected the same day).
 
 **Hard rules: the cloud must never run out (owner, 2026-12-24: "that cannot happen to me").** Vercel blocked this project in October for
 using up its free CPU quota (`docs/STATE-2026-11-01.md`).
 1. No document passes through the website's Worker, up or down. The Worker refuses large request bodies, and a CI test proves it.
 2. No PDF work on the Worker.
-3. School servers never poll the Worker; they talk to Supabase by push (step 1).
+3. School servers do not poll the Worker every few seconds: they are rung when there is work and look at most every 30 s otherwise (under 1% of
+   the plan per school).
 4. School tunnels live in a separate Cloudflare account and domain (decided 2026-11-15), so trouble there cannot touch the website.
    Reason: documents do cross Cloudflare's network through the tunnel, and the terms for Free/Pro/Business let Cloudflare limit CDN use for "a
-   disproportionate percentage of ... large files". Whether that is applied to tunnels is not stated: ask Cloudflare before step 6.
+   disproportionate percentage of ... large files". Whether that is applied to tunnels is not stated: ask Cloudflare before the first outside school.
 5. Usage email alert on; do NOT set a Workers spending limit (it blocks every Worker on the account when reached). A per-request CPU cap is fine.
 6. Before each school joins: check real use. Stop and fix above 25% of the included amount.
 
@@ -36,16 +37,7 @@ Facts checked 2026-12-24 (developers.cloudflare.com/workers/platform/pricing and
 million CPU ms a month; beyond that it bills ($0.30 per million requests, $0.02 per million CPU ms) and does not switch off; no daily
 limit; no bandwidth charge; static files free. The free plan DOES stop at 100,000 requests a day.
 
-**Order**
-1. **Instant push instead of constant asking.** The server keeps one open connection and is told the moment there is work, so jobs start
-   at least as fast as today's 3-second asking (owner: fast matters more than few requests; asking inside the school's own server
-   is fine, asking the cloud is not). One combined check about once a minute is the backstop if the connection drops. Target: about
-   2,000 cloud requests a day per idle server, and pickup time measured before and after.
-2. **Files straight to the school's server** (phase F; the seam is `fileBucket()` in `apps/web/lib/files/`).
-3. **PDF work on the school's server** (rest of phase C), so the website no longer needs the PC.
-4. **Website on Cloudflare at `printio.app`** (phases E and H), first with a separate test database. `beta.printio.app` stays as the fallback.
-5. **School server updates** as in the table (phase G: signed, with automatic roll back).
-6. **First outside school** (phase I). Supabase Pro before it joins, as decided 2026-11-15.
+**Order, worst cases and corrections: `docs/PLAN-CLOUD-MOVE.md`** (it replaces the order that stood here).
 
 ## 1. The rules (owner's words, tidied)
 1. **Cloudflare only serves the website and forwards visitors.** No heavy work on it: no PDF building, no layout, no checking, no fetching of

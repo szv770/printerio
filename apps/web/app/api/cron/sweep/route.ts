@@ -35,7 +35,7 @@ export const maxDuration = 60;
 const DEADLINE_MS = 45_000;
 
 /**
- * Daily sweep (Vercel Cron, 08:00 UTC - see vercel.json -> this route). Idempotent: safe to run
+ * Daily sweep (Windows task on the print server, daily 08:00 - tools/self-host/setup-web.ps1). Idempotent: safe to run
  * repeatedly and concurrently (each step is a batched conditional
  * UPDATE ... WHERE id IN (...) keyed off the same predicate as its
  * SELECT, not a multi-step transaction that could double-apply). See
