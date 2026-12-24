@@ -48,7 +48,9 @@ Last updated: 2026-12-24 (plan for the cloud move). Next: `docs/PLAN-CLOUD-MOVE.
 - **Direction (owner, 2026-12-24): website in the cloud, each school's documents on its own server.** Read "Direction confirmed
   2026-12-24" at the top of `docs/TARGET-ARCHITECTURE.md`. `docs/PLAN-SCHOOL-SERVERS.md` is STOPPED (do not build its step 2).
   **Plan, worst cases and order: `docs/PLAN-CLOUD-MOVE.md`** (reviewed 2026-12-24; the owner's answers are at its end). Phase 0 is being built: print-once + cancel, and a nightly backup to Cloudflare R2.
-  Vercel is fully deleted (2026-12-24). Next for the owner: change the database key with the script that is being written for it.
+  Vercel is fully deleted (2026-12-24). **Owner, in this order:** (1) Update server (also moves the site to Supabase's publishable key; the old
+  `anon` key ends "early 2027"); sign in, print once. (2) Change the database key: `docs/self-host.md` "Changing the database key". (3) The two printer
+  tests in the next item. (4) Days later: turn off the legacy keys (same doc). Backup to Cloudflare: being finished, separate pull request.
   After "Update server", the 03:00 cleanup removes documents left behind by up to 79 jobs that Vercel had wrongly marked as purged.
 - **BUG (owner, 2026-12-19), WORKING NOW (owner, 2026-12-20, after updating: Hebrew-only preview shows; font was the uploaded SBL Hebrew, 314 KB, no Latin). Cause never found; if it comes back, ask for the "(Reason: ...)" text:** Library > Daily study, choosing only the original text (no English translation):
   the next page (choose layout) shows "network error loading booklet" plus another error. Seen on 2 devices; on the Pixel 8 the

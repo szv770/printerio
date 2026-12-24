@@ -33,8 +33,9 @@ $gw = Read-DotEnv (Join-Path $repo "apps\gateway\.env")
 $envFile = Join-Path $repo "apps\web\.env.production.local"
 $old = Read-DotEnv $envFile
 
-# The anon key is public by design (it ships in every browser bundle), so it is fixed here.
-$anon = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrYWhhcmZ2anNyeGR1bWF6dWZlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI0NTYwMDMsImV4cCI6MjEwODAzMjAwM30.AvEEdbnbUZaGRcoXyOezP4_FBsGg0P6XTyzJ54kDBlw"
+# The publishable key is public by design (it ships in every browser bundle), so it is fixed here. It goes into
+# NEXT_PUBLIC_SUPABASE_ANON_KEY (the name is from the older "anon" key it replaces).
+$anon = "sb_publishable_wMKpED8q-Ejk_BxVqVw6jA_gOxhNnAC"
 $supaUrl = if ($gw["SUPABASE_URL"]) { $gw["SUPABASE_URL"] } else { "https://qkaharfvjsrxdumazufe.supabase.co" }
 $service = Need $gw "SUPABASE_SERVICE_ROLE_KEY" "the Supabase service-role key"
 $gwSecret = Need $gw "GATEWAY_SHARED_SECRET" "the gateway shared secret"
