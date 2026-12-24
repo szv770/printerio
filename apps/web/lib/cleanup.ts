@@ -116,7 +116,7 @@ export async function sweepOrphans(supabase: Client, options: OrphanSweepOptions
     }
   }
 
-  // 2. org/<org>/jobs/<job>/*.pdf whose job row is gone.
+  // 2. org/<org>/jobs/<job>/*.pdf whose job row is gone, or whose files are already recorded as purged.
   let foldersSeen = 0;
   outer: for (const org of (await listAll(store, "org", maxJobFolders)).filter(isFolder)) {
     const jobFolders = (await listAll(store, `org/${org.name}/jobs`, maxJobFolders)).filter(isFolder);
@@ -127,14 +127,22 @@ export async function sweepOrphans(supabase: Client, options: OrphanSweepOptions
       }
       const chunk = jobFolders.slice(i, i + 100);
       foldersSeen += chunk.length;
-      const { data: live } = await supabase
+      const { data: rows, error: rowsError } = await supabase
         .from("print_jobs")
-        .select("id")
+        .select("id, files_purged_at")
         .in(
           "id",
           chunk.map((f) => f.name),
         );
-      const liveIds = new Set((live ?? []).map((r) => r.id));
+      // "The database did not answer" must never be read as "no such job": that would delete every document in the chunk.
+      if (rowsError || !rows) {
+        logger.error("orphan sweep: could not look up jobs, so no job file was deleted", { step: "orphans", error: rowsError?.message });
+        result.truncated = true;
+        break outer;
+      }
+      // A job already recorded as purged must have no files left. Something else may have recorded it without reaching this
+      // disk (the old Vercel copy did, 2026-12-17 to 24), and retention never looks at such a job again.
+      const liveIds = new Set(rows.filter((r) => !r.files_purged_at).map((r) => r.id));
       for (const jobFolder of chunk) {
         if (liveIds.has(jobFolder.name)) continue;
         const base = `org/${org.name}/jobs/${jobFolder.name}`;
