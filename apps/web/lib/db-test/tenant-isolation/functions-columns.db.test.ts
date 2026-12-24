@@ -47,6 +47,12 @@ const FUNCTIONS: Record<string, { secdef: boolean; exposed: "service_role" | "pr
     secdef: true, exposed: "service_role", takesIdFromArguments: "p_user_id", why: "Join by email domain (0039); takes the user id as an argument, so it must stay service-role only.",
   },
   "public.prune_rate_limit_buckets(p_older_than interval)": { secdef: true, exposed: "service_role", why: "Cleanup job (0037)." },
+  "public.platform_school_overview(p_now timestamp with time zone)": {
+    secdef: false, exposed: "service_role", why: "Dashboard counts across every school (0066); names no person or document. Server code checks the platform role and second step first.",
+  },
+  "public.platform_school_detail(p_organization_id uuid, p_now timestamp with time zone)": {
+    secdef: false, exposed: "service_role", takesIdFromArguments: "p_organization_id", why: "One school's servers, printers and problems (0066).",
+  },
   "private.user_org_ids()": { secdef: true, exposed: "private-schema", why: "RLS helper: the caller's active schools." },
   "private.is_org_admin(target_org uuid)": { secdef: true, exposed: "private-schema", why: "RLS helper (checks the CALLER, via auth.uid())." },
   "private.is_org_approver(target_org uuid)": { secdef: true, exposed: "private-schema", why: "RLS helper (checks the CALLER)." },
@@ -89,6 +95,8 @@ const CALLS: Record<string, { sql: string; params?: unknown[]; skipControl?: str
   email_domain_allowed: { sql: `select public.email_domain_allowed()` },
   email_domain_allowed_for_magic_link: { sql: `select public.email_domain_allowed_for_magic_link()` },
   join_org_by_domain: { sql: `select public.join_org_by_domain($1)`, params: [NOMEMBER] },
+  platform_school_overview: { sql: `select * from public.platform_school_overview()` },
+  platform_school_detail: { sql: `select public.platform_school_detail($1)`, params: [B.org] },
   prune_rate_limit_buckets: { sql: `select public.prune_rate_limit_buckets('1 day'::interval)` },
 };
 
