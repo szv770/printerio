@@ -50,7 +50,9 @@ Last updated: 2026-12-24 (plan for the cloud move). Next: `docs/PLAN-CLOUD-MOVE.
   **Plan, worst cases and order: `docs/PLAN-CLOUD-MOVE.md`** (reviewed 2026-12-24; the owner's answers are at its end). Phase 0 is being built: print-once + cancel, and a nightly backup to Cloudflare R2.
   Vercel is fully deleted (2026-12-24). **Owner, in this order:** (1) Update server (also moves the site to Supabase's publishable key; the old
   `anon` key ends "early 2027"); sign in, print once. (2) Change the database key: `docs/self-host.md` "Changing the database key". (3) The two printer
-  tests in the next item. (4) Days later: turn off the legacy keys (same doc). Backup to Cloudflare: being finished, separate pull request.
+  tests in the next item. (4) Days later: turn off the legacy keys (same doc). (5) Backup at Cloudflare (built in
+  `tools/cloud-backup`, NOT deployed; needs no Update server): the 4 owner steps at the top of `docs/backup-restore.md`, then a session runs `setup.sh`.
+  Checked 2026-12-24 on the live database (read-only): Postgres 17.11, no extension the nightly restore test lacks, `postgres` may create the login.
   After "Update server", the 03:00 cleanup removes documents left behind by up to 79 jobs that Vercel had wrongly marked as purged.
 - **BUG (owner, 2026-12-19), WORKING NOW (owner, 2026-12-20, after updating: Hebrew-only preview shows; font was the uploaded SBL Hebrew, 314 KB, no Latin). Cause never found; if it comes back, ask for the "(Reason: ...)" text:** Library > Daily study, choosing only the original text (no English translation):
   the next page (choose layout) shows "network error loading booklet" plus another error. Seen on 2 devices; on the Pixel 8 the
@@ -126,4 +128,4 @@ Last updated: 2026-12-24 (plan for the cloud move). Next: `docs/PLAN-CLOUD-MOVE.
 ## Waiting on the owner
 - Real prints of the tests above.
 - Shluchim printer: allowed members and price per page (~$0.08 colour).
-- Weekly database backup script written 2026-11-29, not yet set up on the PC.
+- Weekly PC backup script (2026-11-29) was never set up; the nightly Cloudflare one replaces it (`docs/backup-restore.md`).

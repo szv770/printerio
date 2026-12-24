@@ -116,7 +116,7 @@ docker run --rm -v "${PWD}:/b" printio-restore restore supabase /b/copy.tar.age 
 ```
 3. By hand: Auth URL configuration and Google provider; SMTP (`deployment.md` 2.5) and `docs/email-templates`; Realtime ->
    Settings -> turn "Allow public access" off; put the new project's address and keys into the website and print server
-   (`tools/self-host/setup-web.ps1` hard-codes the anon key and project ref); re-upload the org fonts; run
+   (`tools/self-host/setup-web.ps1` hard-codes the publishable key and project ref); re-upload the org fonts; run
    `setup.sh --rotate-db-password` with the new pooler address and run its SQL. Everyone signs in again.
 
 ## When an email says something is wrong
