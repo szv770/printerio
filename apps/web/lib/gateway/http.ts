@@ -65,7 +65,12 @@ export async function authenticateGateway(request: Request): Promise<GatewayCall
   const provided = header.startsWith("Bearer ") ? header.slice("Bearer ".length).trim() : "";
 
   if (SERVER_KEY.test(provided)) {
-    const agent = await authenticateAgentRequest(request).catch(() => null);
+    let agent;
+    try {
+      agent = await authenticateAgentRequest(request);
+    } catch {
+      return gatewayError(500, "internal_error", "Something went wrong on our side. Try again.");
+    }
     if (!agent) return gatewayError(401, "unauthorized", "Missing or wrong gateway credentials.");
     lastServerKeyUseAt.set(agent.id, Date.now());
     return { organizationId: agent.organizationId, agentId: agent.id };

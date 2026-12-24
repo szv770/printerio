@@ -36,6 +36,10 @@ export interface LocalJobRecord {
   bytesSent?: number;
   /** Raw path with printer feedback: the words to send with the final `completed` report (e.g. 'Printer confirmed 4 of 4 pages'). */
   reportNote?: string;
+  /** Windows-queue path, sent with reports still missing (so they are not worded as raw-port ones). */
+  sentVia?: "windows-queue";
+  /** The person's latest "Try again" at the time of this claim (see send-ledger.ts). */
+  personRetry?: string | null;
   attemptCount: number;
   lastError?: string;
   updatedAt: string;

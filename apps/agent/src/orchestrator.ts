@@ -11,13 +11,14 @@
  * independent connections.
  */
 
-import { formatPrinterErrorMarker } from "@printio/shared";
+import { formatMayHavePrinted, formatPrinterErrorMarker, type JobState } from "@printio/shared";
 import { createWriteStream, mkdirSync, readFileSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { Readable } from "node:stream";
 import path from "node:path";
 import { effectivePollSeconds, type AgentConfig } from "./config.js";
 import type { CloudClient, ClaimableJob, RemoteCommandEnvelope } from "./cloud-client.js";
 import type { JobQueue } from "./job-queue.js";
+import { alreadySent, createSendLedger, type SendEntry } from "./send-ledger.js";
 import type { PrinterManager } from "./printer-manager.js";
 import type { SpoolerMonitor } from "./spooler-monitor.js";
 import { findNewJobId } from "./spooler-monitor.js";
@@ -38,7 +39,7 @@ import {
   validateQueueName,
   type DownloadUrlPolicy,
 } from "./input-validation.js";
-import { CloudApiError, DownloadValidationError, PrintExecutionError, SpoolerError, TransientDownloadError } from "./errors.js";
+import { CloudApiError, CloudNetworkError, DownloadValidationError, PrintExecutionError, SpoolerError, TransientDownloadError } from "./errors.js";
 import type { Logger } from "./logger.js";
 
 export interface OrchestratorDeps {
@@ -53,6 +54,10 @@ export interface OrchestratorDeps {
   now?: () => number;
   /** Raw sender, injectable for tests; defaults to the real TCP sender. */
   rawPrint?: typeof executeRawPrint;
+  /** Windows-queue sender, injectable for tests; defaults to the real SumatraPDF call. */
+  windowsPrint?: typeof executePrint;
+  /** The short pause between pre-send attempts to reach the cloud, injectable for tests. */
+  sleep?: (ms: number) => Promise<void>;
   /** Raw connect/write timeouts, injectable for tests. */
   rawTimeouts?: RawTimeouts;
   /** Printer-feedback timings (poll interval, read time, overall cap), injectable for tests. */
@@ -76,6 +81,20 @@ export interface ProcessOutcome {
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+/** How long, in total, a job may wait on a cloud that does not answer before it is printed anyway (owner's decision). */
+const PRE_SEND_WAIT_MS = 5_000;
+const PRE_SEND_RETRY_GAP_MS = 1_000;
+/** The web app's own words for "do not print this". Anything else (a proxy's page, a 5xx) is not an answer about the job. */
+const REFUSAL_CODES = new Set(["unauthenticated", "no_lease", "not_found", "illegal_transition", "wrong_state", "NOT_REGISTERED"]);
+
+function isRefusal(err: unknown): boolean {
+  return err instanceof CloudApiError && err.status >= 400 && err.status < 500 && REFUSAL_CODES.has(err.code);
+}
+
+const UNKNOWN_OUTCOME_MESSAGE = formatMayHavePrinted(
+  "The print server stopped while sending this job to the printer, so it may already have printed. Check the printer before you press Try again.",
+);
 
 /**
  * Outcome of one `runOnce()` cycle, in terms of the three cloud-touching
@@ -243,7 +262,10 @@ async function downloadJobFile(
 export function createOrchestrator(deps: OrchestratorDeps) {
   const { config, cloudClient, jobQueue, printerManager, spoolerMonitor, healthMonitor, logger } = deps;
   const now = deps.now ?? Date.now;
+  const pause = deps.sleep ?? sleep;
+  const ledger = createSendLedger(config.localStoragePath, logger, now);
   const rawPrint = deps.rawPrint ?? executeRawPrint;
+  const windowsPrint = deps.windowsPrint ?? executePrint;
   const checkRawTarget =
     deps.checkRawTarget ?? ((target: { host: string; port: number }) => defaultCheckRawTarget(target, { allowedHosts: config.rawAllowedHosts }));
   let stopped = false;
@@ -319,11 +341,12 @@ export function createOrchestrator(deps: OrchestratorDeps) {
       // Printer feedback: the last report (completed, or failed when the printer needs attention) waits for the printer's verdict.
       if (opts.holdLast && (rec.sentUnreported?.length ?? 0) <= 1) return;
       const sentChain = next === "submitted_to_spooler" || next === "completed";
+      const sentNote = rec.sentVia === "windows-queue" ? undefined : "sent to printer raw port";
       try {
         await cloudClient.reportStatus(
           jobId,
           next as Parameters<CloudClient["reportStatus"]>[1],
-          next === "completed" && rec.reportNote ? rec.reportNote : sentChain ? "sent to printer raw port" : next === "failed" ? rec.lastError : undefined,
+          next === "completed" && rec.reportNote ? rec.reportNote : sentChain ? sentNote : next === "failed" ? rec.lastError : undefined,
           sentChain ? { bytesSent: rec.bytesSent } : undefined,
         );
       } catch (err) {
@@ -375,6 +398,8 @@ export function createOrchestrator(deps: OrchestratorDeps) {
     if (v?.outcome === "confirmed") printerGate.markHealthy(printerKey);
     else printerGate.markSuspect(printerKey);
     try {
+      // Into the ledger first: the local record may be gone (reports refused) while the job can still be claimed again.
+      if (v?.outcome === "attention") ledger.markSent(jobId, formatPrinterErrorMarker({ ...(v.code !== undefined ? { code: v.code } : {}), text: v.text }));
       const rec = jobQueue.getJob(jobId);
       if (!rec?.sentUnreported?.length) return; // dropped meanwhile (the web app no longer accepts reports)
       if (v?.outcome === "attention") {
@@ -395,12 +420,32 @@ export function createOrchestrator(deps: OrchestratorDeps) {
     }
   }
 
+  /** The job was sent (or may have been): bring the web app up to date through the normal reports, without sending. */
+  async function settleAlreadySent(jobId: string, entry: SendEntry, jobLogger: Logger): Promise<void> {
+    jobLogger.warn("this job was already sent to the printer - not sending it again", { sendState: entry.state });
+    let failed: string | undefined;
+    if (entry.state === "sending") failed = UNKNOWN_OUTCOME_MESSAGE;
+    else if (entry.failed) {
+      failed = entry.failed.startsWith("[printio:")
+        ? entry.failed
+        : formatMayHavePrinted(`This job was already sent to the printer, so it was not sent again. Check the printer before you press Try again. (${entry.failed})`);
+    }
+    jobQueue.upsertJob(jobId, {
+      sentUnreported: failed ? ["failed"] : [...RAW_DEFERRED_STATUSES],
+      sentVia: undefined,
+      lastError: failed,
+      reportNote: failed ? undefined : "Already sent to the printer earlier; not sent again",
+    });
+    await driveSentReports(jobId, jobLogger);
+  }
+
   async function processJob(claimable: ClaimableJob): Promise<ProcessOutcome> {
     const procOutcome: ProcessOutcome = {};
     const jobLogger = logger.child({ jobId: claimable.jobId, printerProfileId: claimable.printerProfileId });
 
     // --- Claim ---
     let leaseExpiresAt: string;
+    let personRetry: string | null | undefined;
     try {
       const claimResult = await cloudClient.claimJob(claimable.jobId);
       if (!claimResult.ok) {
@@ -408,6 +453,7 @@ export function createOrchestrator(deps: OrchestratorDeps) {
         return procOutcome;
       }
       leaseExpiresAt = claimResult.leaseExpiresAt;
+      personRetry = claimResult.personRetry;
     } catch (err) {
       jobLogger.warn("claim failed (network/API) - will retry on a future poll", {
         error: err instanceof Error ? err.message : String(err),
@@ -422,7 +468,26 @@ export function createOrchestrator(deps: OrchestratorDeps) {
       state: "claimed",
       leaseExpiresAt,
       attemptCount: (existing?.attemptCount ?? 0) + 1,
+      personRetry: personRetry ?? null,
+      // Left over from an earlier attempt: this claim starts clean.
+      sentUnreported: undefined,
+      spoolerJobId: undefined,
+      reportNote: undefined,
     });
+
+    // The one check before any send, on both paths: was this job already sent from this machine?
+    try {
+      const prior = ledger.get(claimable.jobId);
+      if (alreadySent(prior, personRetry)) {
+        await settleAlreadySent(claimable.jobId, prior, jobLogger);
+        return procOutcome;
+      }
+    } catch (err) {
+      // Cannot tell: do not print. The job stays claimed and its lease returns it to the queue.
+      jobLogger.error("could not read the already-sent list - not printing this job now", { error: err instanceof Error ? err.message : String(err) });
+      jobQueue.removeJob(claimable.jobId);
+      return procOutcome;
+    }
 
     // The downloaded PDF is only needed until the job leaves this machine (SumatraPDF has read it / the raw
     // socket has flushed it); a retry downloads a fresh copy, so it is always removed when this job is done.
@@ -430,10 +495,64 @@ export function createOrchestrator(deps: OrchestratorDeps) {
     // True while the web app still has this job as `claimed`: the only state it can be released from. We ask for
     // that (keepClaimed); an older web app ignores the request and has already moved the job to `downloading`.
     let holdsClaim = false;
+    /** This attempt has written "about to send" to the ledger. */
+    let began = false;
+
+    // Reports made BEFORE the send double as the last check that the job is still wanted: a status change in the web
+    // app is atomic, so a job cancelled first refuses the report and one reported `printing` can no longer be cancelled.
+    let waitLeftMs = PRE_SEND_WAIT_MS;
+    /** Reports the web app has not acknowledged, oldest first. */
+    const unsent: Array<{ status: JobState; message?: string; metadata?: Record<string, unknown> }> = [];
+    /** "no" = the web app says do not print; "ok" = it answered; "unanswered" = print anyway. */
+    const ask = async (call: (opts: { retry: boolean; timeoutMs: number }) => Promise<void>): Promise<"ok" | "no" | "unanswered"> => {
+      for (;;) {
+        const started = now();
+        try {
+          await call({ retry: false, timeoutMs: Math.max(1_000, waitLeftMs) });
+          return "ok";
+        } catch (err) {
+          const error = err instanceof Error ? err.message : String(err);
+          if (isRefusal(err)) {
+            jobLogger.warn("the web app says not to print this job (cancelled, or no longer ours) - not printing it", { error });
+            jobQueue.removeJob(claimable.jobId);
+            return "no";
+          }
+          waitLeftMs -= now() - started;
+          const finalAnswer = err instanceof CloudApiError && err.status < 500 && err.status !== 408 && err.status !== 429;
+          if (finalAnswer || waitLeftMs <= PRE_SEND_RETRY_GAP_MS) {
+            jobLogger.warn("could not check the job with the web app - carrying on", { error });
+            return "unanswered";
+          }
+          await pause(PRE_SEND_RETRY_GAP_MS);
+          waitLeftMs -= PRE_SEND_RETRY_GAP_MS;
+        }
+      }
+    };
+    /** Sends this and any earlier unacknowledged report, in order. False = do not print. */
+    const reportBeforeSend = async (status: JobState, metadata?: Record<string, unknown>): Promise<boolean> => {
+      unsent.push({ status, metadata });
+      for (let next = unsent[0]; next; next = unsent[0]) {
+        const { status: s, metadata: m } = next;
+        const answer = await ask((opts) => cloudClient.reportStatus(claimable.jobId, s, undefined, m, opts));
+        if (answer !== "ok") return answer === "unanswered";
+        unsent.shift();
+      }
+      return true;
+    };
     try {
       // --- Download ---
       const dlStarted = now();
-      const dl = await cloudClient.getDownloadUrl(claimable.jobId, { keepClaimed: true });
+      let dl: Awaited<ReturnType<typeof cloudClient.getDownloadUrl>>;
+      try {
+        dl = await cloudClient.getDownloadUrl(claimable.jobId, { keepClaimed: true });
+      } catch (err) {
+        // The website or its database is down: that says nothing about the job, so it waits instead of failing.
+        if (err instanceof CloudNetworkError || (err instanceof CloudApiError && err.status >= 500)) {
+          holdsClaim = true;
+          throw new TransientDownloadError(err.message);
+        }
+        throw err;
+      }
       // How long the website took to hand over the link (incl. retries): stored with the "downloading" event, so slow jobs
       // can be explained from the database (2026-12-08: 13% of jobs lost 15+ s here, cause not yet known).
       const downloadUrlMs = Math.max(0, Math.round(now() - dlStarted));
@@ -446,7 +565,7 @@ export function createOrchestrator(deps: OrchestratorDeps) {
       const deferRawReports = holdsClaim && !!dl.printRequest.raw;
       if (!deferRawReports) {
         jobQueue.upsertJob(claimable.jobId, { state: "downloading", windowsQueueName: dl.printRequest.windowsQueueName });
-        if (holdsClaim) await safeReportStatus(claimable.jobId, "downloading", undefined, { downloadUrlMs });
+        if (holdsClaim && !(await reportBeforeSend("downloading", { downloadUrlMs }))) return procOutcome;
       } else {
         jobQueue.upsertJob(claimable.jobId, { windowsQueueName: dl.printRequest.windowsQueueName });
       }
@@ -464,11 +583,11 @@ export function createOrchestrator(deps: OrchestratorDeps) {
       });
       if (!deferRawReports) {
         jobQueue.upsertJob(claimable.jobId, { state: "downloaded", localFilePath });
-        await safeReportStatus(claimable.jobId, "downloaded");
+        if (!(await reportBeforeSend("downloaded"))) return procOutcome;
 
         // --- Print ---
         jobQueue.upsertJob(claimable.jobId, { state: "printing" });
-        await safeReportStatus(claimable.jobId, "printing");
+        if (!(await reportBeforeSend("printing"))) return procOutcome;
       } else {
         jobQueue.upsertJob(claimable.jobId, { localFilePath });
       }
@@ -522,17 +641,25 @@ export function createOrchestrator(deps: OrchestratorDeps) {
                 },
               }
             : undefined;
+        const pdf = readFileSync(localFilePath);
+        // A job still `claimed` has made no report yet, so ask now (atomic against cancel, like the reports above).
+        if (holdsClaim && (await ask((opts) => cloudClient.confirmSend(claimable.jobId, opts))) === "no") return procOutcome;
+        ledger.begin(claimable.jobId, personRetry ?? null);
+        began = true;
         const result = await trackSending(() =>
           rawPrint({
             raw: { ...rawTarget, host: target.host, port: target.port },
             request: dl.printRequest,
-            pdf: readFileSync(localFilePath),
+            pdf,
             timeouts: deps.rawTimeouts,
             ...(feedback ? { feedback } : {}),
           }),
         );
         if (!result.ok) {
           const decision = holdsClaim ? decideRawFailure(result.failure) : ({ action: "fail" } as const);
+          // Every byte left this machine and only the printer's close is missing: it may have the whole job.
+          if (decision.action === "fail" && result.failure.kind === "write_timeout" && result.failure.flushed) ledger.markSent(claimable.jobId, result.reason);
+          else ledger.clear(claimable.jobId);
           if (decision.action === "release") {
             jobLogger.warn("raw print could not reach the printer", { reason: result.reason, failure: result.failure });
             procOutcome.printerNotAvailable = true;
@@ -544,6 +671,7 @@ export function createOrchestrator(deps: OrchestratorDeps) {
           await safeReportStatus(claimable.jobId, "failed", `raw print: ${result.reason}`);
           return procOutcome;
         }
+        ledger.markSent(claimable.jobId);
         procOutcome.sent = true;
         // The bytes are at the printer. Record that BEFORE the first report, so that if the web app cannot be
         // reached (or this process dies) the job is never released or sent again - only the reports are re-driven
@@ -587,25 +715,67 @@ export function createOrchestrator(deps: OrchestratorDeps) {
         return [];
       });
 
-      const invocation = await executePrint(
-        {
-          sumatraPath: config.sumatraPath,
-          windowsQueueName: dl.printRequest.windowsQueueName,
-          pdfPath: localFilePath,
-          settingsString,
-        },
-        jobLogger,
-      );
+      ledger.begin(claimable.jobId, personRetry ?? null);
+      began = true;
+      let invocation: Awaited<ReturnType<typeof windowsPrint>>;
+      try {
+        invocation = await windowsPrint(
+          {
+            sumatraPath: config.sumatraPath,
+            windowsQueueName: dl.printRequest.windowsQueueName,
+            pdfPath: localFilePath,
+            settingsString,
+          },
+          jobLogger,
+        );
+      } catch (err) {
+        // SumatraPDF that never ran sent nothing; one killed part-way may have.
+        if (err instanceof PrintExecutionError && !err.details?.maybeSent) ledger.clear(claimable.jobId);
+        else ledger.markSent(claimable.jobId, err instanceof Error ? err.message : String(err));
+        began = false;
+        throw err;
+      }
 
       if (invocation.exitCode !== 0) {
+        ledger.clear(claimable.jobId); // refused by SumatraPDF: nothing was printed, a retry may send it
+        began = false;
         throw new PrintExecutionError(`SumatraPDF exited with code ${invocation.exitCode}`, {
           stdout: invocation.stdout.slice(0, 2000),
           stderr: invocation.stderr.slice(0, 2000),
         });
       }
 
+      ledger.markSent(claimable.jobId);
+      /** After the send a report that cannot be delivered is kept and re-driven, like on the raw path. */
+      const reportAfterSend = async (status: JobState, message?: string, metadata?: Record<string, unknown>) => {
+        if (unsent.length === 0) {
+          try {
+            await cloudClient.reportStatus(claimable.jobId, status, message, metadata);
+            return;
+          } catch (err) {
+            jobLogger.error("failed to report job status to cloud", { status, error: err instanceof Error ? err.message : String(err) });
+            if (isRefusal(err)) return;
+          }
+        }
+        unsent.push({ status, message, metadata });
+      };
+      /** Records how the job ended, keeping whatever the web app has not heard yet. */
+      const finish = async (status: "completed" | "failed", message: string, lastError?: string, metadata?: Record<string, unknown>) => {
+        if (status === "failed") ledger.markSent(claimable.jobId, message);
+        await reportAfterSend(status, message, metadata);
+        if (unsent.length === 0) {
+          jobQueue.upsertJob(claimable.jobId, { state: status, lastError });
+          return;
+        }
+        jobQueue.upsertJob(claimable.jobId, {
+          state: "submitted_to_spooler",
+          sentUnreported: unsent.map((r) => r.status),
+          sentVia: "windows-queue",
+          ...(status === "completed" ? { reportNote: message } : { lastError: message }),
+        });
+      };
       jobQueue.upsertJob(claimable.jobId, { state: "submitted_to_spooler" });
-      await safeReportStatus(claimable.jobId, "submitted_to_spooler");
+      await reportAfterSend("submitted_to_spooler");
 
       // --- Identify our spooler job id (see spooler-monitor.ts findNewJobId) ---
       let spoolerJobId: number | undefined;
@@ -630,12 +800,11 @@ export function createOrchestrator(deps: OrchestratorDeps) {
           "SumatraPDF exited 0 but the agent could not identify the resulting spooler job id - " +
             "reporting failed rather than guessing at completion",
         );
-        await safeReportStatus(
-          claimable.jobId,
+        await finish(
           "failed",
           "print was submitted to SumatraPDF (exit 0) but the agent could not identify the resulting Windows spooler job for monitoring",
+          "could_not_identify_spooler_job",
         );
-        jobQueue.upsertJob(claimable.jobId, { state: "failed", lastError: "could_not_identify_spooler_job" });
         return procOutcome;
       }
 
@@ -647,10 +816,15 @@ export function createOrchestrator(deps: OrchestratorDeps) {
         timeoutSeconds: config.spoolerTimeoutSeconds,
       });
 
-      jobQueue.upsertJob(claimable.jobId, { state: outcome.outcome, lastError: outcome.outcome === "failed" ? outcome.reason : undefined });
-      await safeReportStatus(claimable.jobId, outcome.outcome, outcome.reason, { rawSpoolerStatus: outcome.rawStatus });
+      await finish(outcome.outcome, outcome.reason, outcome.outcome === "failed" ? outcome.reason : undefined, { rawSpoolerStatus: outcome.rawStatus });
       jobLogger.info(`job ${outcome.outcome}`, { reason: outcome.reason });
     } catch (err) {
+      // Cancelled or taken away before we could even fetch it: nothing to report, just clean up.
+      if (!began && isRefusal(err)) {
+        jobLogger.warn("the web app says this job is no longer ours - not printing it", { error: (err as Error).message });
+        jobQueue.removeJob(claimable.jobId);
+        return procOutcome;
+      }
       // A document that could not be fetched because the network/storage is down says nothing about the job:
       // while it is still `claimed` it waits instead of failing.
       if (err instanceof TransientDownloadError && holdsClaim) {
@@ -664,7 +838,12 @@ export function createOrchestrator(deps: OrchestratorDeps) {
       // Catch-all: ANY failure anywhere in claim->download->print->monitor
       // becomes a reported `failed` status, never an uncaught exception
       // (docs/architecture.md sec 17).
-      const message = err instanceof Error ? err.message : String(err);
+      let message = err instanceof Error ? err.message : String(err);
+      if (began) {
+        // Something broke during or after the send: never let an automatic retry send it again.
+        if (ledger.get(claimable.jobId)?.state === "sending") message = UNKNOWN_OUTCOME_MESSAGE;
+        else ledger.markSent(claimable.jobId, message);
+      }
       const details =
         err instanceof PrintExecutionError || err instanceof SpoolerError ? err.details : undefined;
       jobLogger.error("job failed", { error: message, details });
@@ -690,8 +869,17 @@ export function createOrchestrator(deps: OrchestratorDeps) {
       // Sent to the printer before we died: only the reports are missing. Never release or fail it (a re-send prints twice).
       if (listening.has(record.jobId)) continue;
       if (record.sentUnreported && record.sentUnreported.length > 0) {
+        // Also covers records written by an Agent from before the ledger existed.
+        if (!ledger.get(record.jobId) && record.sentUnreported[0] !== "failed") ledger.markSent(record.jobId);
         jobLogger.info("a job that was already sent to the printer is missing its status reports - sending them now");
         await driveSentReports(record.jobId, jobLogger);
+        continue;
+      }
+      // Died around the send. Only the ledger of THIS attempt counts: an older entry means a person's retry never got sent.
+      const entry = ledger.get(record.jobId);
+      const thisAttempt = entry && entry.personRetry === (record.personRetry ?? null);
+      if (thisAttempt && (entry.state === "sending" || record.state === "claimed")) {
+        await settleAlreadySent(record.jobId, entry, jobLogger);
         continue;
       }
       if (record.state === "printing" || record.state === "submitted_to_spooler") {

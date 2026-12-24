@@ -80,7 +80,10 @@ export interface AuthenticatedAgent {
 const AGENT_AUTH_COLUMNS =
   "id, organization_id, status, paused, device_secret_hash, version, discovered_queues, hostname, os_version, ip_addresses, is_git_checkout, poll_interval_seconds";
 
-/** Parses and verifies the `Authorization: Bearer <agentId>.<deviceSecret>` header. */
+/**
+ * Parses and verifies the `Authorization: Bearer <agentId>.<deviceSecret>` header. null = refused (the route answers 401).
+ * A database error THROWS (the route answers 5xx): the Agent reads 401 as "do not print", and an outage is not that.
+ */
 export async function authenticateAgentRequest(request: Request): Promise<AuthenticatedAgent | null> {
   const authHeader = request.headers.get("authorization");
   if (!authHeader?.startsWith("Bearer ")) return null;
@@ -93,7 +96,9 @@ export async function authenticateAgentRequest(request: Request): Promise<Authen
   if (!agentId || !secret) return null;
 
   const supabase = createServiceRoleClient();
-  const { data: agent } = await supabase.from("agents").select(AGENT_AUTH_COLUMNS).eq("id", agentId).maybeSingle();
+  const { data: agent, error } = await supabase.from("agents").select(AGENT_AUTH_COLUMNS).eq("id", agentId).maybeSingle();
+  // 22P02: the id is not even a uuid, so there is no such agent.
+  if (error && error.code !== "22P02") throw new Error(`could not check the agent's credentials: ${error.message}`);
   if (!agent || agent.status !== "active" || !agent.device_secret_hash) return null;
   if (!verifyDeviceSecret(secret, agent.device_secret_hash)) return null;
 

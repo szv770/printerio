@@ -114,6 +114,9 @@ function fakeCloud(o: CloudOpts) {
       if (o.failReports?.current) throw o.failReports.current;
       reported.push(`${jobId}:${status}`);
     },
+    async confirmSend(jobId: string) {
+      log("confirmSend", jobId);
+    },
     async releaseJob(jobId: string, kind: string, detail?: string) {
       log("releaseJob", jobId, kind, detail);
       const r = typeof o.releaseResult === "function" ? (o.releaseResult as () => unknown)() : o.releaseResult;

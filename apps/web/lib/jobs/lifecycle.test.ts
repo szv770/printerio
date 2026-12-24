@@ -8,11 +8,12 @@ import { GONE_TO_PRINTER, cancelOwnJob, holdsReservation, isAutoRetryEnabled, re
 type Row = Record<string, unknown>;
 
 /** A tiny stateful stand-in: applies eq/in filters to an in-memory print_jobs table so races/double clicks are real. */
-function fakeService(initial: Row, settings: Row | null = null, settingsError = false) {
+function fakeService(initial: Row, settings: Row | null = null, settingsError = false, eventError = false) {
   const state = { job: { ...initial } as Row, events: [] as Row[], updates: 0 };
   const client = {
     from(table: string) {
-      if (table === "print_job_events") return { insert: async (v: Row) => (state.events.push(v), { error: null }) };
+      if (table === "print_job_events")
+        return { insert: async (v: Row) => (eventError ? { error: { message: "down" } } : (state.events.push({ ...v, jobStatusAtInsert: state.job.status }), { error: null })) };
       if (table === "organization_settings") {
         const q: Record<string, unknown> = {
           select: () => q,
@@ -196,10 +197,22 @@ describe("retryOwnJob", () => {
     expect(purged.state.job.status).toBe("failed");
   });
 
-  it("a double click queues once", async () => {
+  it("a double click queues once (a second history line is harmless)", async () => {
     const f = fakeService(base({ status: "failed", attempt_count: 1 }));
     await Promise.all([retryOwnJob(f.client, ids), retryOwnJob(f.client, ids)]);
-    expect(f.state.events.filter((e) => e.event_type === "RETRY_SCHEDULED")).toHaveLength(1);
+    expect(f.state.updates).toBe(1);
+  });
+
+  it("records the person's retry BEFORE the job can be claimed again", async () => {
+    const f = fakeService(base({ status: "failed", attempt_count: 1 }));
+    await retryOwnJob(f.client, ids);
+    expect(f.state.events[0]).toMatchObject({ actor_type: "user", jobStatusAtInsert: "failed" });
+  });
+
+  it("does not re-queue when the retry cannot be recorded", async () => {
+    const f = fakeService(base({ status: "failed", attempt_count: 1 }), null, false, true);
+    expect(await retryOwnJob(f.client, ids)).toEqual({ ok: false, error: "Could not try this job again right now. Try again in a moment." });
+    expect(f.state.job.status).toBe("failed");
   });
 });
 
@@ -208,7 +221,7 @@ describe("requeueFailedJob (automatic retry)", () => {
     const f = fakeService(base({ status: "failed", attempt_count: 1 }));
     expect(await requeueFailedJob(f.client, f.state.job as never, { type: "system" })).toBe(true);
     expect(f.state.job.status).toBe("approved");
-    expect(f.state.events[0]).toMatchObject({ event_type: "RETRY_SCHEDULED", actor_type: "system" });
+    expect(f.state.events[0]).toMatchObject({ event_type: "RETRY_SCHEDULED", actor_type: "system", jobStatusAtInsert: "approved" });
     const g = fakeService(base({ status: "failed", attempt_count: 3 }));
     expect(await requeueFailedJob(g.client, g.state.job as never, { type: "system" })).toBe(false);
     expect(g.state.job.status).toBe("failed");

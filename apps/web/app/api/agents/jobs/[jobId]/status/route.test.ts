@@ -209,3 +209,33 @@ describe("agent status route: device first_printed_at", () => {
     expect((await call("completed")).status).toBe(200);
   });
 });
+
+describe("the Agent's last question before a direct-port send", () => {
+  it("marks a claimed job (keeping a waiting note) and leaves it claimed", async () => {
+    job = printing({ status: "claimed", error_message: "[printio:waiting v1 since=2026-01-01T00:00:00.000Z tries=2 kind=unknown] Waiting" });
+    expect((await call("sending")).status).toBe(200);
+    expect(job.status).toBe("claimed");
+    expect(job.error_message).toBe("[printio:waiting v1 since=2026-01-01T00:00:00.000Z tries=2 kind=unknown] Waiting [printio:sending]");
+  });
+
+  it("refuses a cancelled job", async () => {
+    job = printing({ status: "cancelled" });
+    const res = await call("sending");
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("wrong_state");
+  });
+
+  it("answers a repeated report as done, without counting it again", async () => {
+    job = printing({ status: "failed", attempt_count: 1 });
+    expect((await call("failed", "x")).status).toBe(200);
+    expect(job.attempt_count).toBe(1);
+    expect(events).toHaveLength(0);
+  });
+
+  it("never re-queues a job the Agent says may already have printed", async () => {
+    settings = { auto_retry_failed_prints: true };
+    expect((await call("failed", "[printio:may-have-printed] Check the printer.")).status).toBe(200);
+    expect(job.status).toBe("failed");
+    expect(adjust).not.toHaveBeenCalled();
+  });
+});

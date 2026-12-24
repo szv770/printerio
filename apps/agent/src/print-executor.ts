@@ -178,6 +178,7 @@ export function executePrint(options: ExecutePrintOptions, logger: Logger): Prom
       if (timedOut) {
         reject(
           new PrintExecutionError(`SumatraPDF timed out after ${timeoutMs}ms`, {
+            maybeSent: true, // killed part-way: some of the job may already be in the spooler
             stdout: stdout.slice(0, 2000),
             stderr: stderr.slice(0, 2000),
           }),

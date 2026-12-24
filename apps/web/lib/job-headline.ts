@@ -1,5 +1,5 @@
 import type { JobState } from "@printio/shared";
-import { parsePrinterErrorMarker, printerErrorDetail } from "@printio/shared";
+import { parseMayHavePrinted, parsePrinterErrorMarker, printerErrorDetail } from "@printio/shared";
 import { jobWaiting } from "./job-waiting";
 
 export type HeadlineTone = "neutral" | "live" | "success" | "warning" | "danger";
@@ -44,6 +44,8 @@ export function jobHeadline(status: string, errorMessage?: string | null, printe
   if (status === "failed") {
     const attention = parsePrinterErrorMarker(errorMessage);
     if (attention) return { sentence: "The printer needs attention", tone: "danger", detail: printerErrorDetail(attention) };
+    const maybe = parseMayHavePrinted(errorMessage);
+    if (maybe) return { sentence: "It may already have printed", tone: "warning", detail: maybe };
   }
   // A job the printer could not take right now is waiting, not failed: same headline, plus the plain reason.
   const waiting = jobWaiting(status, errorMessage);

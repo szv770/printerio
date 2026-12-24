@@ -28,11 +28,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ job
 
   const supabase = createServiceRoleClient();
 
-  const { data: job } = await supabase
+  const { data: job, error: readError } = await supabase
     .from("print_jobs")
     .select("id, organization_id, printer_profile_id")
     .eq("id", jobId)
     .maybeSingle();
+  // An unreadable database is not "no such job". (22P02 = not a uuid.)
+  if (readError && readError.code !== "22P02") return apiError(500, "internal_error", "Failed to read the job.");
   if (!job || job.organization_id !== agent.organizationId) {
     return apiError(404, "not_found", "Job not found.");
   }
@@ -76,5 +78,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ job
     metadata: {},
   });
 
-  return Response.json({ ok: true, leaseExpiresAt });
+  // The Agent keeps a list of what it has sent and does not send a job twice. "Try again" re-uses the job id, so tell it
+  // the person's latest one. Left out if it cannot be read: the Agent then does not treat this claim as a new request.
+  const { data: retry, error: retryError } = await supabase
+    .from("print_job_events")
+    .select("id")
+    .eq("job_id", jobId)
+    .eq("event_type", "RETRY_SCHEDULED")
+    .eq("actor_type", "user")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  return Response.json({ ok: true, leaseExpiresAt, ...(retryError ? {} : { personRetry: retry ? String(retry.id) : null }) });
 }

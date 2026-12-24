@@ -42,6 +42,31 @@ yet; with an old agent it says after about a minute that the print server did no
 Windows connect out. Skipped on a domain-joined PC. Undo: `Remove-NetFirewallRule -Group "Printio file sharing"`.
 Pictures and text files need nothing on the PC (the browser converts them).
 
+## Changing the database key
+For when the Supabase master ("secret", `sb_secret_...`) key may have been copied somewhere it should not be. Pick a quiet
+moment: the website restarts twice (a minute or two). The PC needs this script first (**Update server**, or `git pull`).
+
+1. Supabase dashboard -> the project -> **Settings -> API Keys**: create a **new secret key** and copy it. Leave the old one.
+2. On the PC, in an **Administrator** PowerShell in the repo folder:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\tools\self-host\change-database-key.ps1
+   ```
+3. Right-click to paste the new key (nothing is shown), press Enter, and wait for the last line.
+4. Only if it says `SUCCESS`: back on **Settings -> API Keys**, delete the **old secret key** (this cannot be undone).
+   If it says `FAILED`, delete nothing and keep the message.
+5. Open the website, print one page from it and one from a phone's print dialog.
+
+**Do not** rotate or revoke the legacy JWT secret, and **do not** disable the legacy `anon` / `service_role` keys: the
+website's public key is the legacy `anon` key, so the site would stop working and everyone would be signed out.
+
+What the script touches: the `SUPABASE_SERVICE_ROLE_KEY` line in `apps\web\.env.production.local` (the website, the only
+program that uses it) and `apps\gateway\.env` (kept there for `setup-web.ps1`). The print agent and the weekly database copy
+(database password) do not use it. Old `.env.bak` files still hold the old key, which is useless once deleted.
+
+Side effect: unless `PRINTIO_FILES_SECRET` is set (no script sets it), file links are signed with a value made from this key,
+so links made before the change stop working: an upload under way has to be started again, and preview or download links
+(2 to 5 minutes long) have to be reopened. New links work at once; no stored file or job is affected.
+
 ## Weekly database copy
 Separate one-time setup (needs the PostgreSQL tools and the Supabase database password): `docs/backup-restore.md`.
 It adds the task `Printio weekly backup` (Sundays 02:30) and a restore drill. Not yet run on the PC.
