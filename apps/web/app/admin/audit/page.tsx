@@ -29,7 +29,12 @@ export default async function AuditPage() {
       rows={(logs ?? []).map((l) => ({
         id: l.id,
         createdAt: l.created_at,
-        who: l.actor_id ? (nameById.get(l.actor_id) ?? "Someone who left") : "The system",
+        // "platform." rows are the Printio team's own actions (creating the school); they are not school members.
+        who: l.action.startsWith("platform.")
+          ? "Printio team"
+          : l.actor_id
+            ? (nameById.get(l.actor_id) ?? "Someone who left")
+            : "The system",
         action: l.action,
         details: auditDetails(l.metadata),
       }))}

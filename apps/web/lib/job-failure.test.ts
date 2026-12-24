@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { friendlyFailureMessage } from "./job-failure";
+import { FAILURE_KINDS, failureKind, friendlyFailureMessage } from "./job-failure";
 
 describe("friendlyFailureMessage", () => {
   it("says something useful for each known agent failure", () => {
@@ -33,5 +33,16 @@ describe("printer-attention marker", () => {
     expect(out).toMatch(/^The printer needs attention: Paper jam\. /);
     expect(out).toMatch(/may still print/);
     expect(out).not.toMatch(/printio:|code=|\[/);
+  });
+});
+
+describe("failureKind", () => {
+  it("gives a fixed kind and never carries the recorded text along", () => {
+    expect(failureKind("queue 'Mrs Cohen Room 3' not found")).toBe("queue_missing");
+    expect(failureKind("[printio:gave-up] Report Card.pdf waited too long")).toBe("gave_up");
+    expect(failureKind("ECONNREFUSED 10.0.0.5:9100")).toBe("network");
+    expect(failureKind("something odd about Report Card.pdf")).toBe("other");
+    expect(failureKind(null)).toBe("other");
+    for (const label of Object.values(FAILURE_KINDS)) expect(label).not.toMatch(/\$|Report|Cohen/);
   });
 });

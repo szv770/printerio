@@ -16,7 +16,7 @@ export function CreateOrganizationForm() {
     <Card className="max-w-lg">
       <div className="mb-3 flex items-center gap-2">
         <Building2 className="h-4 w-4 text-[var(--color-muted)]" />
-        <h2 className="text-sm font-semibold">New organization</h2>
+        <h2 className="text-sm font-semibold">New school</h2>
       </div>
       <form action={formAction} className="flex flex-col gap-4">
         <div>
@@ -39,7 +39,7 @@ export function CreateOrganizationForm() {
         <FormSuccess message={state.success} />
         <div>
           <Button type="submit" pending={pending} pendingLabel="Creating...">
-            Create organization
+            Create school
           </Button>
         </div>
       </form>

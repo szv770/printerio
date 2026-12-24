@@ -68,11 +68,22 @@ used with `IN` rather than a join inside the policy — see §3). This leaves ro
 user to belong to more than one organization later without a schema migration.
 
 `profiles` mirrors `auth.users` 1:1 (id = auth.users.id) rather than duplicating identity
-data. `profiles.platform_role` (`user` | `super_admin`) is a **platform-level** flag,
-separate from any organization role — a super_admin can create organizations but has no
-implicit access to any organization's print jobs (RLS does not grant them one; a
-super_admin's org-scoped support access must go through explicitly becoming a member, and
-that action itself is audit-logged).
+data. `profiles.platform_role` (`user` | `super_admin` | `developer` | `secretary`, the last two since
+migration 0066) is a **platform-level** flag, separate from any organization role. `super_admin` is the
+**Owner**. No platform role gives any access to an organization's jobs or files, and none makes the person a
+member of a school.
+
+The platform dashboard (`app/platform`) is gated on the server by `requirePlatformRole()`
+(`apps/web/lib/platform/access.ts`), called by every page and every Server Action under it: a platform role
+read from `profiles` for this request, **and** a second sign-in step (Supabase Auth MFA, TOTP: the access
+token says `aal2` and the account still has a verified factor). It applies to nothing else: school admins
+and members never see it. All roles may look; only the Owner creates schools or manages the team. Only the
+service role can change `platform_role` (a trigger on insert and update). The pages read through two
+service-role-only functions (`platform_school_overview`, `platform_school_detail`) and pass on only states,
+numbers, server and printer names, and fixed failure kinds, never file names, people or raw error text
+(`lib/platform/status.ts`). Each look at one school is an `audit_logs` row with `organization_id` null, which
+school admins can neither read nor write. Support access to a school (with the school admin's permission) is
+planned, not built (`docs/PLAN-MANY-SCHOOLS.md`); the earlier "join organization as admin" button was removed.
 
 ### 2.2 No auto-admin-by-domain
 
@@ -85,11 +96,10 @@ imply org admin.
 Bootstrap paths, both requiring an explicit, auditable row before any org-scoped access is
 granted:
 
-1. **Super-admin creates org + first admin.** A platform super_admin creates the
-   `organizations` row and an `organization_members` row (role=`org_admin`) for a named
-   person, in one server-side transaction. That person then signs in with Google OAuth;
-   their `auth.users` row and the pre-created membership row link by email (verified) or by
-   accepting an invitation token sent to that email.
+1. **The platform Owner creates the school.** `/platform` creates the `organizations` and
+   `organization_settings` rows only. Inviting that school's first admin from the dashboard is not built
+   yet (step D2 of `docs/PLAN-MANY-SCHOOLS.md`); today only the first school gets its admin automatically
+   (`PRINTIO_BOOTSTRAP_ADMIN_EMAIL`).
 2. **Organization enrollment code / invitation.** An existing `org_admin` creates a row in
    `organization_invitations` — either targeted at a specific email or an open enrollment
    code — with `max_uses`, `expires_at`, and a `role` **capped below `org_admin`** unless

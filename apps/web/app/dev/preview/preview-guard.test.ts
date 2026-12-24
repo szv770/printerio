@@ -8,6 +8,7 @@ vi.mock("./booklet", () => ({}));
 vi.mock("./homes", () => ({}));
 vi.mock("./sections", () => ({}));
 vi.mock("./pwa", () => ({}));
+vi.mock("./platform", () => ({}));
 
 import PreviewPage from "./page";
 

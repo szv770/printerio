@@ -3,6 +3,7 @@ import { KeyRound, ServerCog, TriangleAlert } from "lucide-react";
 import { getCurrentSession } from "@/lib/auth/session";
 import { getFirstRunStatus } from "@/lib/auth/bootstrap";
 import { routes } from "@/lib/routes";
+import { isTeamRole } from "@/lib/platform/roles";
 import { signOutAction } from "@/lib/auth/actions";
 import { Card } from "@/components/ui";
 import { RedeemForm } from "./RedeemForm";
@@ -24,6 +25,7 @@ export default async function NoAccessPage({
   const session = await getCurrentSession();
   if (!session) redirect(routes.login);
   if (session.membership) redirect(routes.start);
+  if (isTeamRole(session.profile.platform_role)) redirect(routes.platform);
 
   // "Ask your organization administrator for an enrollment code" is only
   // useful advice if an administrator exists. On a deployment where no

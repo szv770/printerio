@@ -28,10 +28,10 @@ export function checkSuperAdminDemotion(params: {
   totalSuperAdmins: number;
 }): DemotionGuardResult {
   if (params.targetUserId === params.actingUserId) {
-    return { allowed: false, reason: "You can't remove your own super-admin access." };
+    return { allowed: false, reason: "You can't remove your own access." };
   }
   if (params.totalSuperAdmins <= 1) {
-    return { allowed: false, reason: "Can't remove the last super admin - promote another account first." };
+    return { allowed: false, reason: "Can't remove the last Owner - add another Owner first." };
   }
   return { allowed: true };
 }

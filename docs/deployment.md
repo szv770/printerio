@@ -142,6 +142,35 @@ Supabase's built-in sender only reaches the Supabase team's own addresses, so a 
 This table matches `apps/web/.env.example`, the real file — treat that file as the source of
 truth if the two ever drift (a name change there should be reflected here in the same pass).
 
+## 3.1 The platform dashboard (`/platform`)
+
+Needs migration `0066_platform_team_and_school_status.sql` (only adds; the older website keeps working). In
+Supabase, Authentication > Multi-Factor, "App Authenticator (TOTP)" must be enabled (the default).
+
+**First Owner** (once). The person signs in to Printio first. Then in the Supabase SQL editor, with their email
+(the `set_config` line is needed because a trigger lets only the service role change platform roles):
+
+```sql
+begin;
+select set_config('request.jwt.claim.role', 'service_role', true);
+update public.profiles set platform_role = 'super_admin' where lower(email) = lower('person@example.com');
+commit;
+select email, platform_role from public.profiles where platform_role <> 'user';
+```
+
+Then open `/platform` **straight away** and set up the authenticator app: until somebody does, whoever can sign
+in as that account could set it up with their own phone. Other people are added on the dashboard's Team page.
+
+**Lost phone.** The Owner (for a lost Owner phone: whoever can open the Supabase project) runs:
+
+```sql
+delete from auth.mfa_factors where user_id = (select id from auth.users where lower(email) = lower('person@example.com'));
+```
+
+The next visit to `/platform` offers the setup again. Old sign-ins stop passing the second step at once. If a
+phone or account may be in someone else's hands, also remove the person on the Team page (or set their
+`platform_role` to `'user'` as above), and sign them out in Supabase (Authentication > Users).
+
 ## 4. Deploying `apps/web` to Vercel
 
 `apps/web` lives inside a pnpm workspace monorepo, so Vercel's default

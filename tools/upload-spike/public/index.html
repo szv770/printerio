@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upload test</title>
+<style>
+  body { font: 16px/1.45 system-ui, sans-serif; max-width: 40rem; margin: 0 auto; padding: 1rem; }
+  input, button, .button { font: inherit; padding: .5rem .8rem; margin: .25rem .25rem .25rem 0; }
+  progress { width: 100%; } iframe { width: 100%; height: 22rem; border: 2px solid #888; }
+  textarea { width: 100%; height: 18rem; font: 13px/1.4 ui-monospace, monospace; }
+</style>
+<h1>Upload test</h1>
+<p>This sends a test file to the test school server and reads it back. Use no private documents.</p>
+<p><label>Test code <input id="code" autocomplete="off" autocapitalize="characters"></label></p>
+<p><label>Optional: your own PDF instead of the 100 MB test file <input id="own" type="file" accept="application/pdf"></label></p>
+<button id="start">Start</button>
+<p id="status" role="status"></p>
+<progress id="bar" max="1" value="0"></progress>
+<div id="after" hidden>
+  <h2>Now look</h2>
+  <p>1. Is a page with words on it showing in this box?</p>
+  <iframe id="frame" title="The uploaded PDF"></iframe>
+  <p data-q="frame"><button>Yes</button><button>No</button></p>
+  <p>2. <a id="open" class="button" target="_blank" rel="noopener">Open in a new tab</a> Did it open?</p>
+  <p data-q="newtab"><button>Yes</button><button>No</button></p>
+  <p>3. <a id="download" class="button">Download it</a> Did it download?</p>
+  <p data-q="download"><button>Yes</button><button>No</button></p>
+  <p><button id="delete">4. Delete the file from the test server</button></p>
+</div>
+<h2>Result to copy into the chat</h2>
+<textarea id="result" readonly></textarea>
+<button id="copy">Copy result</button>
+<script type="module" src="app.js"></script>
+</html>

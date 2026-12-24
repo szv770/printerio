@@ -1820,6 +1820,23 @@ export type Database = {
         }
         Returns: boolean
       }
+      platform_school_overview: {
+        Args: { p_now?: string }
+        Returns: {
+          organization_id: string
+          name: string
+          members: number
+          jobs_30d: number
+          failed_today: number
+          stuck: number
+          servers: Json
+          printers: Json
+        }[]
+      }
+      platform_school_detail: {
+        Args: { p_organization_id: string; p_now?: string }
+        Returns: Json
+      }
       check_rate_limit: {
         Args: { p_key: string; p_max_count: number; p_window_seconds: number }
         Returns: boolean
