@@ -21,9 +21,26 @@ Supabase storage. But about **153,000 Supabase requests a day**, about 6,000 an 
 five tables (`agents`, `printer_profiles`, `print_jobs`, `remote_commands`, `file_conversions`), which matches the agent asking
 "anything for me?" every few seconds. Records are cheap; the constant asking is what will not scale.
 
+**Hard rules: the cloud must never run out (owner, 2026-12-24: "that cannot happen to me").** Vercel blocked this project in October for
+using up its free CPU quota (`docs/STATE-2026-11-01.md`).
+1. No document passes through the website's Worker, up or down. The Worker refuses large request bodies, and a CI test proves it.
+2. No PDF work on the Worker.
+3. School servers never poll the Worker; they talk to Supabase by push (step 1).
+4. School tunnels live in a separate Cloudflare account and domain (decided 2026-11-15), so trouble there cannot touch the website.
+   Reason: documents do cross Cloudflare's network through the tunnel, and the terms for Free/Pro/Business let Cloudflare limit CDN use for "a
+   disproportionate percentage of ... large files". Whether that is applied to tunnels is not stated: ask Cloudflare before step 6.
+5. Usage email alert on; do NOT set a Workers spending limit (it blocks every Worker on the account when reached). A per-request CPU cap is fine.
+6. Before each school joins: check real use. Stop and fix above 25% of the included amount.
+
+Facts checked 2026-12-24 (developers.cloudflare.com/workers/platform/pricing and /limits): Workers Paid includes 10 million requests and 30
+million CPU ms a month; beyond that it bills ($0.30 per million requests, $0.02 per million CPU ms) and does not switch off; no daily
+limit; no bandwidth charge; static files free. The free plan DOES stop at 100,000 requests a day.
+
 **Order**
-1. **Quiet the server.** One question instead of five, and a push when there is work, with slow asking as the backstop. Printing must
-   not start slower. Target: under 10,000 requests a day per idle server.
+1. **Instant push instead of constant asking.** The server keeps one open connection and is told the moment there is work, so jobs start
+   at least as fast as today's 3-second asking (owner: fast matters more than few requests; asking inside the school's own server
+   is fine, asking the cloud is not). One combined check about once a minute is the backstop if the connection drops. Target: about
+   2,000 cloud requests a day per idle server, and pickup time measured before and after.
 2. **Files straight to the school's server** (phase F; the seam is `fileBucket()` in `apps/web/lib/files/`).
 3. **PDF work on the school's server** (rest of phase C), so the website no longer needs the PC.
 4. **Website on Cloudflare at `printio.app`** (phases E and H), first with a separate test database. `beta.printio.app` stays as the fallback.

@@ -12,7 +12,7 @@ fresh one with no memory. This file is the baton. Keep it short and current; his
    Put the branch name and last commit on every in-progress item below.
 4. Move finished items to `docs/FEATURES.md` / the dated docs. Do not let this file grow past about 100 lines.
 
-Last updated: 2026-12-24 (direction confirmed: cloud website, documents on school servers). Next: quiet the server (TARGET-ARCHITECTURE, step 1).
+Last updated: 2026-12-24 (direction confirmed: cloud website, documents on school servers). Next: instant push (TARGET-ARCHITECTURE, step 1).
 
 ## How the owner deploys (do not break this)
 - Only the website's **Update server** button (pulls `claude/upcoming-large-project-3d2j9p`, installs, restarts, rebuilds the website).
@@ -42,7 +42,8 @@ Last updated: 2026-12-24 (direction confirmed: cloud website, documents on schoo
   Then: remove GATEWAY_SHARED_SECRET from both .env files, and a later PR drops the shared-secret path.
 - **Direction (owner, 2026-12-24): website in the cloud, each school's documents on its own server.** Read "Direction confirmed
   2026-12-24" at the top of `docs/TARGET-ARCHITECTURE.md`. `docs/PLAN-SCHOOL-SERVERS.md` is STOPPED (do not build its step 2).
-  Next: step 1, quiet the server (153,000 Supabase requests a day from one server). Not started.
+  Next: step 1, instant push instead of constant asking (153,000 Supabase requests a day from one server; must not get slower). Not started.
+  Obey the "cloud must never run out" rules there. Two Vercel projects still build on every PR: owner to disconnect them.
 - **BUG (owner, 2026-12-19), WORKING NOW (owner, 2026-12-20, after updating: Hebrew-only preview shows; font was the uploaded SBL Hebrew, 314 KB, no Latin). Cause never found; if it comes back, ask for the "(Reason: ...)" text:** Library > Daily study, choosing only the original text (no English translation):
   the next page (choose layout) shows "network error loading booklet" plus another error. Seen on 2 devices; on the Pixel 8 the
   same study WITH English worked. Also: it adds a cover page with no option to leave it out.
