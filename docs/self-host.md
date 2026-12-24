@@ -56,8 +56,8 @@ moment: the website restarts twice (a minute or two). The PC needs this script f
    If it says `FAILED`, delete nothing and keep the message.
 5. Open the website, print one page from it and one from a phone's print dialog.
 
-**Do not** rotate or revoke the legacy JWT secret, and **do not** disable the legacy `anon` / `service_role` keys: the
-website's public key is the legacy `anon` key, so the site would stop working and everyone would be signed out.
+**Do not** rotate or revoke the legacy JWT secret: everyone would be signed out. Leave the legacy `anon` / `service_role`
+keys alone during these steps; see "Turning off the legacy keys" below.
 
 What the script touches: the `SUPABASE_SERVICE_ROLE_KEY` line in `apps\web\.env.production.local` (the website, the only
 program that uses it) and `apps\gateway\.env` (kept there for `setup-web.ps1`). The print agent and the weekly database copy
@@ -66,6 +66,20 @@ program that uses it) and `apps\gateway\.env` (kept there for `setup-web.ps1`). 
 Side effect: unless `PRINTIO_FILES_SECRET` is set (no script sets it), file links are signed with a value made from this key,
 so links made before the change stop working: an upload under way has to be started again, and preview or download links
 (2 to 5 minutes long) have to be reopened. New links work at once; no stored file or job is affected.
+
+## Turning off the legacy keys
+The website uses the publishable key (`sb_publishable_...`); "Update server" moves an existing PC over by itself. Supabase
+drops the legacy `anon` / `service_role` keys in early 2027. Disabling them yourself is safe once all of these are true:
+- On the PC this prints `True` (in the repo folder):
+  ```powershell
+  Select-String -Quiet -Path .\apps\web\.env.production.local -Pattern '^NEXT_PUBLIC_SUPABASE_ANON_KEY=sb_publishable_'
+  ```
+- The master key on the PC is a `sb_secret_...` key (not one starting `eyJ`).
+- Nothing else of yours uses a key starting `eyJ` for this project.
+- A few days have passed, so browser tabs and installed apps have loaded the new website.
+
+Then: **Settings -> API Keys**, disable the legacy keys (it can be undone there). Sign in and print once to check.
+This is not the JWT secret, which stays as it is.
 
 ## Weekly database copy
 Separate one-time setup (needs the PostgreSQL tools and the Supabase database password): `docs/backup-restore.md`.
