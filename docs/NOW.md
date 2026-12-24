@@ -53,12 +53,15 @@ Last updated: 2026-12-24 (plan for the cloud move). Next: `docs/PLAN-CLOUD-MOVE.
   **(2) done 2026-12-24:** the site runs on the new database key since 10:11 UTC (Supabase's log; the old one is unused, the owner deletes it).
   (3) The two printer
   tests in the next item. (4) Days later: turn off the legacy keys (same doc). (5) Backup at Cloudflare (built in
-  `tools/cloud-backup`, NOT deployed; needs no Update server): the 4 owner steps at the top of `docs/backup-restore.md`, then a session runs `setup.sh`
+  `tools/cloud-backup`, deployed 2026-12-24, first run not confirmed; needs no Update server): the 4 owner steps at the top of `docs/backup-restore.md`, then a session runs `setup.sh`
   (asked the owner 2026-12-24 for the public key, the alert address and a yes to use the Cloudflare token already in the cloud environment, valid to 2026-12-30).
   Checked 2026-12-24 on the live database (read-only): Postgres 17.11, no extension the nightly restore test lacks, `postgres` may create the login.
   After "Update server", the 03:00 cleanup removes documents left behind by up to 79 jobs that Vercel had wrongly marked as purged.
 - **Phase 1 started 2026-12-24** (made-up data, nothing online): local trial of the website in the Workers runtime (branch `phase1-cloudflare-trial`) and a 100 MB
   upload test (`phase1-upload-trial`), both by agents in the same session. **MLM stays on beta; `printio.app` is for new schools, side by side (owner): `docs/PLAN-MANY-SCHOOLS.md`, with the all-schools dashboard.**
+  Dashboard step D1 (looking only) is in the code. To switch it on: migration 0066 on the live database (not applied yet), Update server, then the owner's
+  account becomes the first Owner (`docs/deployment.md` 3.1). A school added there has no way to get its first admin until D2.
+  Upload trial is in `tools/upload-spike` (README has the owner's steps); waiting for the owner's results on the PC, a phone and a school Chromebook.
   Backup: deployed to Cloudflare 2026-12-24 (Worker `printio-backup`, bucket `printio-backups`, login `printio_backup`); first run not yet confirmed.
 - **BUG (owner, 2026-12-19), WORKING NOW (owner, 2026-12-20, after updating: Hebrew-only preview shows; font was the uploaded SBL Hebrew, 314 KB, no Latin). Cause never found; if it comes back, ask for the "(Reason: ...)" text:** Library > Daily study, choosing only the original text (no English translation):
   the next page (choose layout) shows "network error loading booklet" plus another error. Seen on 2 devices; on the Pixel 8 the

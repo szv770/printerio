@@ -2,7 +2,7 @@
 
 Owner, 2026-12-24: put the real thing on `printio.app` for others, "but the school MLM should stay where is now at least... maybe let both work?", and "plan
 out the dev dashboard, managing all school". This changes phase 4 of `PLAN-CLOUD-MOVE.md`: MLM is not moved; new schools start on the cloud site.
-**Status: agreed with the owner 2026-12-24, nothing built yet.** The owner's answers:
+**Status: agreed with the owner 2026-12-24; D1 is built, the rest is not.** The owner's answers:
 1. **Two databases**: MLM's stays as it is, new schools get their own.
 2. **Joining:** for now the owner adds each school, with "a nice apply section" on the public site; later it can become fully self-service.
 3. **Dashboard:** only the owner now, but they must be able to add another developer or a secretary.
