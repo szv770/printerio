@@ -81,6 +81,6 @@ drops the legacy `anon` / `service_role` keys in early 2027. Disabling them your
 Then: **Settings -> API Keys**, disable the legacy keys (it can be undone there). Sign in and print once to check.
 This is not the JWT secret, which stays as it is.
 
-## Weekly database copy
-Separate one-time setup (needs the PostgreSQL tools and the Supabase database password): `docs/backup-restore.md`.
-It adds the task `Printio weekly backup` (Sundays 02:30) and a restore drill. Not yet run on the PC.
+## Database copy
+The database is copied every night at Cloudflare, not on this PC: `docs/backup-restore.md` (built, not deployed yet). The older
+PC task (`Printio weekly backup`) was never set up and is only an alternative.

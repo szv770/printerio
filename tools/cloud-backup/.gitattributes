@@ -1,0 +1,4 @@
+# Run inside a Linux container: Windows line endings would break them.
+*.sh text eol=lf
+*.sql text eol=lf
+Dockerfile text eol=lf

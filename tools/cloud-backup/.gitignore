@@ -1,0 +1,7 @@
+node_modules/
+.wrangler/
+.dev.vars
+*.tar.age
+*.key
+*key*.txt
+out/
