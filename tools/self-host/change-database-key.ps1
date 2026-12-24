@@ -63,18 +63,30 @@ function Restart-Site {
   throw "The website did not come up. See tools\self-host\web.log."
 }
 # A read-only website route that looks a device up with the master key: "unknown_device" means the database answered.
+# HttpClient, not Invoke-WebRequest: Windows PowerShell 5.1 did not hand over the text of the website's 404 answer, so a
+# working key was taken for a broken one (2026-12-24, on the real PC).
+Add-Type -AssemblyName System.Net.Http
+$script:siteAnswer = "no answer"
 function Test-SiteReachesDatabase($secret) {
-  $body = '{"tokenHash":"' + ("0" * 64) + '"}'
-  for ($i = 0; $i -lt 5; $i++) {
-    try {
-      Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Method Post -ContentType "application/json" -Body $body `
-        -Headers @{ Authorization = "Bearer $secret" } "http://127.0.0.1:$Port/api/gateway/device/resolve" | Out-Null
-    } catch {
-      if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404 -and "$($_.ErrorDetails.Message)" -like "*unknown_device*") { return $true }
+  $handler = New-Object System.Net.Http.HttpClientHandler
+  $handler.UseProxy = $false
+  $client = New-Object System.Net.Http.HttpClient($handler)
+  try {
+    $client.Timeout = [TimeSpan]::FromSeconds(30)
+    $client.DefaultRequestHeaders.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", $secret)
+    for ($i = 0; $i -lt 5; $i++) {
+      try {
+        $body = New-Object System.Net.Http.StringContent(('{"tokenHash":"' + ("0" * 64) + '"}'), [Text.Encoding]::UTF8, "application/json")
+        $answer = $client.PostAsync("http://127.0.0.1:$Port/api/gateway/device/resolve", $body).GetAwaiter().GetResult()
+        $text = $answer.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+        $code = if ($text -match '"error"\s*:\s*"([a-z_]{1,40})"') { $Matches[1] } else { "no error code" }
+        $script:siteAnswer = "$([int]$answer.StatusCode) $code"
+        if ([int]$answer.StatusCode -eq 404 -and $code -eq "unknown_device") { return $true }
+      } catch { $script:siteAnswer = "no answer" }
+      Start-Sleep 3
     }
-    Start-Sleep 3
-  }
-  return $false
+    return $false
+  } finally { $client.Dispose() }
 }
 
 # --- What is here now ---
@@ -150,7 +162,7 @@ try {
   # --- 5 and 6. Restart the website and prove it reaches the database ---
   Write-Host "Restarting the website (about a minute)..."
   Restart-Site
-  if (-not (Test-SiteReachesDatabase $checkSecret)) { throw "The website could not read the database with the new key." }
+  if (-not (Test-SiteReachesDatabase $checkSecret)) { throw "The website could not read the database with the new key. It answered: $script:siteAnswer." }
   Write-Host "The website reads the database with the new key."
   # Restart once more: removes the temporary password, and the "old gateway password used" note the check leaves behind.
   if ($temporary) { [IO.File]::WriteAllBytes($webEnv, $final) }

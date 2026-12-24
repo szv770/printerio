@@ -49,7 +49,9 @@ Last updated: 2026-12-24 (plan for the cloud move). Next: `docs/PLAN-CLOUD-MOVE.
   2026-12-24" at the top of `docs/TARGET-ARCHITECTURE.md`. `docs/PLAN-SCHOOL-SERVERS.md` is STOPPED (do not build its step 2).
   **Plan, worst cases and order: `docs/PLAN-CLOUD-MOVE.md`** (reviewed 2026-12-24; the owner's answers are at its end). Phase 0 is being built: print-once + cancel, and a nightly backup to Cloudflare R2.
   Vercel is fully deleted (2026-12-24). **Owner, in this order:** (1) Update server (also moves the site to Supabase's publishable key; the old
-  `anon` key ends "early 2027"); sign in, print once. (2) Change the database key: `docs/self-host.md` "Changing the database key". (3) The two printer
+  `anon` key ends "early 2027"); sign in, print once. **(1) done 2026-12-24** (sign-in and a print job went through).
+  (2) Change the database key: `docs/self-host.md` "Changing the database key". First try 2026-12-24 put the old key back although the new one worked
+  (Supabase's log: the site read the database with it); the script's own check misread the answer in Windows PowerShell 5.1. Fixed; needs one more Update server, then again. (3) The two printer
   tests in the next item. (4) Days later: turn off the legacy keys (same doc). (5) Backup at Cloudflare (built in
   `tools/cloud-backup`, NOT deployed; needs no Update server): the 4 owner steps at the top of `docs/backup-restore.md`, then a session runs `setup.sh`.
   Checked 2026-12-24 on the live database (read-only): Postgres 17.11, no extension the nightly restore test lacks, `postgres` may create the login.
