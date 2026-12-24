@@ -3,6 +3,33 @@
 Read this before touching hosting, the agent/gateway link, uploads, updates or the library. It replaces the older idea that the owner's PC
 runs the whole website (`docs/STATE-2026-11-01.md` section 1 describes how it runs TODAY; that stays until phase 6 below).
 
+## Direction confirmed 2026-12-24 (read first; wins over anything below that differs)
+
+**Owner's goal:** Printio is one cloud service for many schools. A website change goes live for everyone without touching any school's
+PC. Each school's documents run through that school's own server: not the owner's PC, not Supabase, not Cloudflare.
+`docs/PLAN-SCHOOL-SERVERS.md` (a website and database on every server) is stopped.
+
+| Topic | Owner's words, tidied | What we build |
+|---|---|---|
+| Website | In the cloud | Cloudflare Workers. The owner now pays for Workers ($5 a month), so the free-plan limits below (3 MB, 10 ms) no longer decide |
+| Documents, PDF work, printing | On each school's server | Browser sends files straight to the school's server; previews, booklets and checks run there |
+| Names, settings, job list | "Probably on each server", but an admin must still log in and see things when the server is down, without burning through the owner's plan | Supabase holds the small records (Claude's reading of the two wishes together; measured below). Documents and anything large never go there |
+| School server updates | Automatic or by hand | Security updates: always automatic. Others: the school's admin sees the server and can click Update (as today), or switch on automatic updates, installed at a quiet time worked out from that server's use and the school's time zone. The owner's server goes first |
+
+**Measured 2026-12-24 (live project, one server, last 24 h):** whole database 22 MB after 844 jobs in two months; no files in
+Supabase storage. But about **153,000 Supabase requests a day**, about 6,000 an hour even overnight. About 140,000 (91%) are reads of
+five tables (`agents`, `printer_profiles`, `print_jobs`, `remote_commands`, `file_conversions`), which matches the agent asking
+"anything for me?" every few seconds. Records are cheap; the constant asking is what will not scale.
+
+**Order**
+1. **Quiet the server.** One question instead of five, and a push when there is work, with slow asking as the backstop. Printing must
+   not start slower. Target: under 10,000 requests a day per idle server.
+2. **Files straight to the school's server** (phase F; the seam is `fileBucket()` in `apps/web/lib/files/`).
+3. **PDF work on the school's server** (rest of phase C), so the website no longer needs the PC.
+4. **Website on Cloudflare at `printio.app`** (phases E and H), first with a separate test database. `beta.printio.app` stays as the fallback.
+5. **School server updates** as in the table (phase G: signed, with automatic roll back).
+6. **First outside school** (phase I). Supabase Pro before it joins, as decided 2026-11-15.
+
 ## 1. The rules (owner's words, tidied)
 1. **Cloudflare only serves the website and forwards visitors.** No heavy work on it: no PDF building, no layout, no checking, no fetching of
    outside sites. Heavy work runs on a print server.

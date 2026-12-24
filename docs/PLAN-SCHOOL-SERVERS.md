@@ -1,3 +1,7 @@
+> **STOPPED 2026-12-24 (owner).** Do not build steps 2-8. A website copy on every school's server means updating every server for
+> every website change, which is what the owner wants to get away from. The plan is `docs/TARGET-ARCHITECTURE.md` again; read
+> "Direction confirmed 2026-12-24" at its top. Step 1's spike stays as a record. Per-server keys (#175) are still used.
+
 # Plan: each school's server runs its own Printio (2026-12-20)
 
 Owner's direction: "less rely on my Supabase account ... each server doing their own stuff, notification, keys".
