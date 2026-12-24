@@ -85,8 +85,8 @@ quiet time; roll back when the new version does not report healthy. Then the rep
 **Phase 6. First outside school.** Installer with a limited Windows account, its own tunnel in the separate account, Supabase Pro, agreement signed, and a drill:
 server unplugged, server stolen, school leaves.
 
-**Deadline from outside:** Supabase retires the old-style `anon` key in "early 2027" (no exact date published, checked 2026-12-24). The website still uses it.
-The move to the publishable key is part of phase 0.
+**Deadline from outside:** Supabase retires the old-style `anon` key in "early 2027" (no exact date published, checked 2026-12-24). The next
+"Update server" moves the website to the publishable key by itself.
 
 ## Rules for building
 - One small pull request per item; tests first for anything about money, privacy or printing twice.
