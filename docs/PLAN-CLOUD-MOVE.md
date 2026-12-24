@@ -49,7 +49,7 @@ worked in. **Status: proposed; only the urgent fixes in phase 0(a) are built.**
 ## Order (each step ships behind a switch that is off; beta keeps working throughout)
 
 **Phase 0. Make today safe.** (a) Stop the Vercel cleanup, remove leftover documents, never delete on a database error *(built with this plan)*.
-(b) Owner deletes the Vercel project `printerio-web` (the only one left; it holds the live master key); then the database key is changed. (c) A backup that has been restored once. (d) Never print twice.
+(b) The Vercel project is deleted *(done 2026-12-24)*; then the database key is changed. (c) A backup that has been restored once. (d) Never print twice.
 (e) Cancel means cancel. (f) Drop the shared gateway password.
 *Done when:* a restore worked; the network cable is pulled mid-job, **left out past the 10-minute lease and one sweep**, and it still prints once;
 cancelling a picked-up job prints nothing.
@@ -91,12 +91,13 @@ server unplugged, server stolen, school leaves.
 - Never test a change to both sides at once on the owner's PC.
 - Clocks: links expire, so a wrong Windows clock would refuse everything. Allow 2 minutes and warn the admin when the clock is off.
 
-## Who builds what (to keep usage low)
-| Work | Model |
-|---|---|
-| Most building, tests, documents | Sonnet, medium effort, a fresh session per phase that starts from `NOW.md` and this file |
-| The signed links, work order and receipt (phase 2 design), signed updates (phase 5), the switch-over (phase 4) | Opus for the design and the final review only |
-| Searching, summaries, running checks | Haiku or Sonnet agents |
+## Who builds what (owner's choice, 2026-12-24)
+The owner talks to one main session on Opus, which plans, writes the briefs, reviews and merges. **Sonnet agents do the reading, building and testing.**
+- Same agent again for follow-ups on its own work; a new agent for a new subject. Two or three at a time, never on the same files.
+- The main session designs these itself and reviews every line: file links, work order and receipt (phase 2), the switch-over (phase 4), signed updates
+  (phase 5), anything about privacy or printing twice.
+- Start a fresh main session when a phase is finished: every message re-reads the whole conversation, so length costs more than the model does.
+  It starts from `NOW.md` and this file.
 
 ## Owner's answers (2026-12-24)
 1. **Backups: at Cloudflare**, not on a PC and not Supabase Pro for now. Nightly encrypted copy in a private R2 bucket (22 MB; R2 includes 10 GB free).
