@@ -23,6 +23,7 @@ function fakeService(rows: Row[]) {
         select: () => q,
         update: (p: Row) => ((patch = p), q),
         eq: (k: string, v: unknown) => (eqs.push([k, v]), q),
+        is: (k: string, v: unknown) => (eqs.push([k, v]), q),
         in: (k: string, v: unknown[]) => (ins.push([k, v]), q),
         limit: (n: number) => ((max = n), q),
         maybeSingle: async () => ({ data: matching()[0] ? { ...matching()[0] } : null, error: null }),
@@ -40,7 +41,7 @@ function fakeService(rows: Row[]) {
 
 const job = (over: Row = {}): Row => ({
   id: "j1", organization_id: "org1", created_by: "u1", status: "approved", attempt_count: 0, max_attempts: 3, is_test_print: false,
-  source_pdf_pages: 3, copies: 2, estimated_printed_sides: 6, estimated_physical_sheets: 3, color_mode: "bw", files_purged_at: null, ...over,
+  source_pdf_pages: 3, copies: 2, estimated_printed_sides: 6, estimated_physical_sheets: 3, color_mode: "bw", files_purged_at: null, error_message: null, ...over,
 });
 const ref = { jobId: "j1", organizationId: "org1", adminId: "admin1" };
 
@@ -115,5 +116,39 @@ describe("cancelMemberQueue (stop one person's whole line)", () => {
   it("does nothing, harmlessly, for a person with nothing waiting", async () => {
     const { client } = fakeService([]);
     expect(await cancelMemberQueue(client, { organizationId: "org1", adminId: "admin1", userId: "u9" })).toEqual({ cancelled: 0, skipped: 0, more: false });
+  });
+});
+
+describe("cancel after a print server has picked the job up", () => {
+  it("is honest: it may still print if that server is offline", async () => {
+    for (const status of ["claimed", "downloading", "downloaded"]) {
+      const res = await cancelJobAsAdmin(fakeService([job({ status })]).client, ref);
+      expect(res, status).toMatchObject({ ok: true, message: expect.stringMatching(/may still print if that server is offline/) });
+    }
+    const queued = await cancelJobAsAdmin(fakeService([job()]).client, ref);
+    expect(queued).toMatchObject({ ok: true, message: expect.stringMatching(/Nothing more will print/) });
+  });
+
+  it("is refused once the direct-port send has been marked", async () => {
+    const { client, state } = fakeService([job({ status: "claimed", error_message: "[printio:sending]" })]);
+    expect(await cancelJobAsAdmin(client, ref)).toEqual({ ok: false, error: GONE_TO_PRINTER });
+    expect(state.jobs[0]!.status).toBe("claimed");
+    expect(adjust).not.toHaveBeenCalled();
+  });
+
+  it("loses to a mark added between its read and its write", async () => {
+    const { client, state } = fakeService([job({ status: "claimed" })]);
+    const from = (client as unknown as { from: (t: string) => { update: (p: Row) => unknown } }).from.bind(client);
+    (client as unknown as { from: unknown }).from = (table: string) => {
+      const q = from(table);
+      const update = q.update?.bind(q);
+      q.update = (p: Row) => {
+        state.jobs[0]!.error_message = "[printio:sending]";
+        return update(p);
+      };
+      return q;
+    };
+    expect(await cancelJobAsAdmin(client, ref)).toEqual({ ok: false, error: GONE_TO_PRINTER });
+    expect(state.jobs[0]!.status).toBe("claimed");
   });
 });

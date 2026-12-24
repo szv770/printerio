@@ -3,7 +3,7 @@ import { apiError } from "@/lib/api-errors";
 import { authenticateAgentRequest } from "@/lib/agent-auth";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { adjustMonthlyUsage, usageAmountsForJob } from "@/lib/quota";
-import { canTransition, parsePrinterErrorMarker, type JobState } from "@printio/shared";
+import { canTransition, parseMayHavePrinted, parsePrinterErrorMarker, withSendingMark, type JobState } from "@printio/shared";
 import { isAutoRetryEnabled, requeueFailedJob } from "@/lib/jobs/lifecycle";
 import { logger } from "@/lib/logger";
 import { markDevicePrinted } from "@/lib/devices/devices";
@@ -22,7 +22,7 @@ const EVENT_FOR_STATUS: Partial<Record<JobState, string>> = {
 
 /** Only what this route reads (transition check, quota amounts, retry decision). */
 const JOB_COLUMNS =
-  "id, organization_id, created_by, status, lease_owner_agent_id, attempt_count, max_attempts, device_id, is_test_print, source_pdf_pages, copies, estimated_printed_sides, estimated_physical_sheets, color_mode, finishing, original_file_path, derived_file_path";
+  "id, organization_id, created_by, status, lease_owner_agent_id, attempt_count, max_attempts, device_id, is_test_print, source_pdf_pages, copies, estimated_printed_sides, estimated_physical_sheets, color_mode, finishing, original_file_path, derived_file_path, error_message";
 
 interface StatusBody {
   status?: string;
@@ -43,7 +43,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ job
     return apiError(400, "invalid_json", "Request body must be JSON.");
   }
   const newStatus = body.status as JobState;
-  if (!REPORTABLE_STATUSES.includes(newStatus)) {
+  // Not a job state: a direct-port Agent's last question before the first byte (the job stays `claimed`).
+  const sending = body.status === "sending";
+  if (!sending && !REPORTABLE_STATUSES.includes(newStatus)) {
     return apiError(400, "invalid_status", `status must be one of: ${REPORTABLE_STATUSES.join(", ")}`);
   }
 
@@ -51,6 +53,24 @@ export async function POST(request: Request, { params }: { params: Promise<{ job
   const { data: job } = await supabase.from("print_jobs").select(JOB_COLUMNS).eq("id", jobId).maybeSingle();
   if (!job || job.organization_id !== agent.organizationId) return apiError(404, "not_found", "Job not found.");
   if (job.lease_owner_agent_id !== agent.id) return apiError(403, "no_lease", "You do not hold the lease on this job.");
+
+  if (sending) {
+    if (job.status !== "claimed") return apiError(409, "wrong_state", `Job is in state '${job.status}', expected 'claimed'.`);
+    // Conditional on still being claimed, so this and an admin's cancel cannot both win.
+    const { data: marked, error } = await supabase
+      .from("print_jobs")
+      .update({ error_message: withSendingMark(job.error_message) })
+      .eq("id", jobId)
+      .eq("status", "claimed")
+      .eq("lease_owner_agent_id", agent.id)
+      .select("id");
+    if (error) return apiError(500, "internal_error", "Failed to update the job.");
+    if (!marked || marked.length === 0) return apiError(409, "wrong_state", "Job is no longer claimed.");
+    return Response.json({ ok: true });
+  }
+
+  // A repeat of a report already applied (its answer was lost) is not a refusal: the Agent reads one as "do not print".
+  if (job.status === newStatus) return Response.json({ ok: true });
 
   if (!canTransition(job.status as JobState, newStatus)) {
     return apiError(409, "illegal_transition", `Cannot transition from '${job.status}' to '${newStatus}'.`);
@@ -138,10 +158,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ job
       // Finally abandoned: release the reservation (exactly once - this branch only runs for the request that won
       // the conditional update above).
       await adjustQuota("release");
-    } else if (parsePrinterErrorMarker(body.message)) {
+    } else if (parsePrinterErrorMarker(body.message) || parseMayHavePrinted(body.message)) {
       // The printer itself said it needs attention (jam, paper out ...). The job may even still print once that is fixed, so
       // sending it again automatically could print it twice: it stays failed with the printer's words and its
-      // reservation until the owner decides (Try again or cancel).
+      // reservation until the owner decides (Try again or cancel). The same for a job the Agent says may already have printed.
     } else if (await isAutoRetryEnabled(supabase, job.organization_id)) {
       // Keep the reservation and re-queue; the job is claimed again by the normal loop.
       const queued = await requeueFailedJob(supabase, { ...job, attempt_count: attemptsUsed }, { type: "system" });

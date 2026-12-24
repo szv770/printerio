@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { adjustMonthlyUsage, usageAmountsForJob } from "@/lib/quota";
 import { logger } from "@/lib/logger";
+import { hasSendingMark } from "@printio/shared";
 
 /**
  * Owner-initiated cancel / retry and the shared "re-queue a failed job" step.
@@ -44,7 +45,7 @@ const CANCELLABLE = ["held", "pending_approval", "approved", "failed"] as const;
 const WITH_AGENT = ["claimed", "downloading", "downloaded", "printing", "submitted_to_spooler"] as const;
 
 const JOB_COLUMNS =
-  "id, organization_id, created_by, status, attempt_count, max_attempts, is_test_print, files_purged_at, source_pdf_pages, copies, estimated_printed_sides, estimated_physical_sheets, color_mode";
+  "id, organization_id, created_by, status, attempt_count, max_attempts, is_test_print, files_purged_at, source_pdf_pages, copies, estimated_printed_sides, estimated_physical_sheets, color_mode, error_message";
 
 interface JobFacts {
   id: string;
@@ -60,6 +61,7 @@ interface JobFacts {
   estimated_printed_sides: number;
   estimated_physical_sheets: number;
   color_mode: string;
+  error_message?: string | null;
 }
 
 /** True when this job currently holds a quota reservation (see the rules above). */
@@ -155,10 +157,17 @@ export async function cancelOwnJob(service: Client, ref: OwnerRef): Promise<JobA
   return { ok: true, message: "Cancelled. Nothing was printed and your quota was released." };
 }
 
-/** Statuses an ADMIN may cancel from: anything that has not started printing (the print program may hold a lease on it, which then simply fails). */
+/** Statuses an ADMIN may cancel from: anything that has not started printing (the print server asks again before it sends). */
 const ADMIN_CANCELLABLE = ["held", "pending_approval", "approved", "failed", "claimed", "downloading", "downloaded"] as const;
 /** At the printer already: the raw job cannot be recalled. */
 const AT_PRINTER = ["printing", "submitted_to_spooler"] as const;
+
+/** A direct-port job is `claimed` while it is being sent; the print server marks it first (status route). */
+const atPrinter = (job: Pick<JobFacts, "status" | "error_message">): boolean =>
+  (AT_PRINTER as readonly string[]).includes(job.status) || (job.status === "claimed" && hasSendingMark(job.error_message));
+
+/** Picked up by a print server: if it cannot reach the website right now, it prints without asking. */
+const PICKED_UP: readonly string[] = ["claimed", "downloading", "downloaded"];
 
 /** Like holdsReservation, but for the wider set an admin can cancel: a job the print program has picked up still holds its reservation. */
 function holdsReservationForAdminCancel(job: Pick<JobFacts, "status" | "attempt_count" | "max_attempts" | "is_test_print">): boolean {
@@ -187,13 +196,15 @@ export async function cancelJobAsAdmin(service: Client, ref: AdminCancelRef): Pr
   const job = await read();
   if (!job) return { ok: false, error: "Job not found." };
   if (job.status === "cancelled") return { ok: true, message: "This job is already cancelled." };
-  if ((AT_PRINTER as readonly string[]).includes(job.status)) return { ok: false, error: GONE_TO_PRINTER };
+  if (atPrinter(job)) return { ok: false, error: GONE_TO_PRINTER };
   if (!(ADMIN_CANCELLABLE as readonly string[]).includes(job.status)) {
     return { ok: false, error: "This job has already finished, so it can no longer be cancelled." };
   }
 
   let update = service.from("print_jobs").update({ status: "cancelled" }).eq("id", ref.jobId).eq("organization_id", ref.organizationId).eq("status", job.status);
   if (job.status === "failed") update = update.eq("attempt_count", job.attempt_count);
+  // Still `claimed` is not enough: the sending mark may be added between the read and this write.
+  if (job.status === "claimed") update = job.error_message ? update.eq("error_message", job.error_message) : update.is("error_message", null);
   const { data: updated, error } = await update.select("id");
   if (error) {
     logger.error("admin cancel job failed", { jobId: ref.jobId, error: error.message });
@@ -203,7 +214,7 @@ export async function cancelJobAsAdmin(service: Client, ref: AdminCancelRef): Pr
     const now = await read();
     if (!now) return { ok: false, error: "Job not found." };
     if (now.status === "cancelled") return { ok: true, message: "This job is already cancelled." };
-    if ((AT_PRINTER as readonly string[]).includes(now.status)) return { ok: false, error: GONE_TO_PRINTER };
+    if (atPrinter(now)) return { ok: false, error: GONE_TO_PRINTER };
     return { ok: false, error: "This job just changed. Refresh the page and try again." };
   }
 
@@ -215,7 +226,12 @@ export async function cancelJobAsAdmin(service: Client, ref: AdminCancelRef): Pr
     metadata: { previousStatus: job.status },
   });
   if (holdsReservationForAdminCancel(job)) await releaseReservation(service, job);
-  return { ok: true, message: "Cancelled. Nothing more will print for this job and the person's quota was released." };
+  return {
+    ok: true,
+    message: PICKED_UP.includes(job.status)
+      ? "Cancelled and the person's quota was released. A print server already had this job, so it may still print if that server is offline right now."
+      : "Cancelled. Nothing more will print for this job and the person's quota was released.",
+  };
 }
 
 /**

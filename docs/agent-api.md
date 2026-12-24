@@ -187,6 +187,16 @@ the queue cleanly) or `failed` (any error, with `message`/`metadata` populated -
 `downloading` is also reportable (`claimed -> downloading`, event `DOWNLOAD_STARTED`) for Agents that used `keepClaimed`.
 Response: `{ "ok": true }`.
 
+**Never twice, never after a cancel (Agent 0.2.5).**
+- The reports made before the send are the last check: a definite refusal (`unauthenticated`, `no_lease`, `not_found`,
+  `illegal_transition`, `wrong_state`) means do not print. No answer (network, timeout, 5xx, 429) for about 5 s: print anyway.
+- `{ "status": "sending" }` (not a job state) is the direct-port Agent's question just before the first byte, while the job is
+  still `claimed`. It marks the job, after which an admin can no longer cancel it.
+- A report of the status the job already has answers `ok` (the first answer was lost).
+- The claim answer carries `personRetry`: the id of the latest "Try again" a person pressed, or null. The Agent keeps a list of
+  what it sent (`send-ledger.json`, 30 days) and sends a job again only when this changes.
+- A `failed` message starting `[printio:may-have-printed]` is never re-queued automatically.
+
 ### `POST /api/agents/jobs/:jobId/release`
 Body `{ "kind": "unavailable" | "unknown", "detail"?: string }`. Requires the lease, and the job must still be **`claimed`**
 (`409 wrong_state` otherwise: once downloading/printing some bytes may be at the printer and the DB transition rule does not allow

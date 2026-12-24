@@ -10,7 +10,7 @@
  * Pure and dependency-free so the job page, the job list and the progress model can all share it.
  */
 
-import { WAITING_UNAVAILABLE_TEXT, parsePrinterErrorMarker, printerErrorDetail } from "@printio/shared";
+import { WAITING_UNAVAILABLE_TEXT, parseMayHavePrinted, parsePrinterErrorMarker, printerErrorDetail } from "@printio/shared";
 
 const FALLBACK = "This job did not print. The printer or the print computer reported a problem.";
 
@@ -28,6 +28,8 @@ const RULES: readonly Rule[] = [
       return info ? `The printer needs attention: ${printerErrorDetail(info)}` : FALLBACK;
     },
   },
+  // The print server will not send this one again by itself: it may already be on paper.
+  { test: /^\[printio:may-have-printed\]/, say: (m) => parseMayHavePrinted(m.input ?? m[0]) ?? FALLBACK },
   // Written by the release route when a job waited out its window (packages/shared/src/waiting.ts): already plain words.
   { test: /^\[printio:gave-up\]\s*([\s\S]+)$/, say: (m) => (m[1] ?? "").trim() },
   // Defensive: a waiting marker on a job that is no longer waiting must never leak raw.

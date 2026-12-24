@@ -98,6 +98,8 @@ export interface ClaimableJob {
 export interface ClaimResponseOk {
   ok: true;
   leaseExpiresAt: string;
+  /** Changes when a person presses "Try again" on this job; null = never. Absent from an older website. */
+  personRetry?: string | null;
 }
 export interface ClaimResponseConflict {
   ok: false;
@@ -387,7 +389,7 @@ export class CloudClient {
     );
     if (status === 200) {
       const body = json as Partial<ClaimResponseOk>;
-      return { ok: true, leaseExpiresAt: body.leaseExpiresAt ?? new Date().toISOString() };
+      return { ok: true, leaseExpiresAt: body.leaseExpiresAt ?? new Date().toISOString(), personRetry: body.personRetry };
     }
     if (status === 409) {
       const body = json as Partial<ClaimResponseConflict>;
@@ -411,19 +413,29 @@ export class CloudClient {
     );
   }
 
-  /** POST /api/agents/jobs/:jobId/status */
+  /** POST /api/agents/jobs/:jobId/status. `opts` bounds the pre-send reports, which must not hold a print for long. */
   async reportStatus(
     jobId: string,
     status: JobState,
     message?: string,
     metadata?: Record<string, unknown>,
+    opts: { retry?: boolean; timeoutMs?: number } = {},
   ): Promise<void> {
     await this.request<{ ok: true }>(
       "POST",
       `/api/agents/jobs/${encodeURIComponent(jobId)}/status`,
       { status, message, metadata },
-      { auth: true, retry: true },
+      { auth: true, retry: true, ...opts },
     );
+  }
+
+  /**
+   * POST /api/agents/jobs/:jobId/status `{ status: "sending" }` - the last question before the first byte of a
+   * direct-port job (which stays `claimed`). Success means it can no longer be cancelled. An older website answers
+   * 400 invalid_status.
+   */
+  async confirmSend(jobId: string, opts: { retry?: boolean; timeoutMs?: number } = {}): Promise<void> {
+    await this.request<{ ok: true }>("POST", `/api/agents/jobs/${encodeURIComponent(jobId)}/status`, { status: "sending" }, { auth: true, retry: true, ...opts });
   }
 
   /**
