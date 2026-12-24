@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { EXPECTED_TABLES, findProblems, isStale, parseManifest, type LastGood } from "../src/checks.ts";
 
 const tables = () => Object.fromEntries(EXPECTED_TABLES.map((t) => [t, 100]));
-const manifest = (t: Record<string, number> = tables()) => ({ server_version: "17.6", tables: t });
+const manifest = (t: Record<string, number> = tables()) => ({ server_version: "17.6", restore_tested: true, restore_error: "", tables: t });
 const last: LastGood = { at: "2026-01-01T07:17:00Z", key: "daily/x", bytes: 1_000_000, tables: { ...tables(), "public.printers": 3 } };
 
 test("a normal night has no problems", () => {
@@ -28,6 +28,11 @@ test("shrinking against the last good copy is reported", () => {
     "table public.printers disappeared",
     "table public.profiles went from 100 to 10 rows",
   ]);
+});
+
+test("a failed restore test is reported", () => {
+  const failed = { ...manifest(), restore_tested: false, restore_error: "ERROR: role ... does not exist" };
+  assert.deepEqual(findProblems(failed, 990_000, null), ["the restore test failed: ERROR: role ... does not exist"]);
 });
 
 test("stale after 26 hours, or when there never was a copy", () => {

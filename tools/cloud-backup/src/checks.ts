@@ -2,6 +2,10 @@
 
 export interface Manifest {
   server_version: string;
+  /** True when the container restored this very dump into a throwaway database and the row counts matched. */
+  restore_tested: boolean;
+  /** Why not, with any data blanked. */
+  restore_error: string;
   /** "schema.table" -> number of rows actually inside the dump file. */
   tables: Record<string, number>;
 }
@@ -33,6 +37,7 @@ export const STALE_HOURS = 26;
 export function findProblems(manifest: Manifest, bytes: number, last: LastGood | null): string[] {
   const problems: string[] = [];
   const { tables } = manifest;
+  if (manifest.restore_tested !== true) problems.push(`the restore test failed: ${manifest.restore_error || "no reason given"}`);
   for (const t of EXPECTED_TABLES) if (!(t in tables)) problems.push(`table ${t} is missing`);
   for (const t of NOT_EMPTY) if (tables[t] === 0) problems.push(`table ${t} has no rows`);
   if (bytes < MIN_BYTES) problems.push(`file is only ${bytes} bytes`);

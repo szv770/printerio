@@ -5,7 +5,7 @@
   "scripts": {
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/checks.test.ts",
+    "test": "node --test test/checks.test.ts test/setup.test.ts",
     "e2e": "bash test/e2e.sh"
   },
   "devDependencies": {

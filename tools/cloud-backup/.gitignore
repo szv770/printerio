@@ -4,3 +4,4 @@ node_modules/
 *.tar.age
 *.key
 *key*.txt
+out/

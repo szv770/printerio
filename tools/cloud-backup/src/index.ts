@@ -111,11 +111,11 @@ async function backup(env: Env): Promise<void> {
   }
   console.log(JSON.stringify({ key: result.key, bytes: result.bytes, problems: result.problems }));
   if (result.problems.length) {
-    await mail(env, "CHECK NEEDED", `A file was saved (${result.key}) but:\n- ${result.problems.join("\n- ")}\n\n${HELP}`);
+    await mail(env, "CHECK NEEDED", `A file was saved (${result.key}). Restore tested: ${result.manifest.restore_tested ? "yes" : "NO"}. But:\n- ${result.problems.join("\n- ")}\n\n${HELP}`);
     throw new Error(`suspect backup: ${result.problems.join("; ")}`);
   }
   if (result.first) {
-    await mail(env, "first copy saved", `${result.key}, ${result.bytes} bytes.\n\n${summary(result.manifest.tables)}`);
+    await mail(env, "first copy saved", `${result.key}, ${result.bytes} bytes. Restore tested: yes.\n\n${summary(result.manifest.tables)}`);
   }
   if (env.HEARTBEAT_URL) await fetch(env.HEARTBEAT_URL).catch((e) => console.error("heartbeat failed", e));
 }
@@ -126,7 +126,7 @@ async function watchdog(env: Env, now: Date): Promise<void> {
     await mail(env, "MISSED, no good copy in the last day", `Last good copy: ${last ? `${last.at} (${last.key})` : "none"}.\n\n${HELP}`);
   } else if (now.getUTCDay() === 0) {
     // A weekly "still fine". If this stops arriving on Sundays, something is wrong even though no alarm came.
-    await mail(env, "weekly all-good", `Last copy ${last!.at}, ${last!.bytes} bytes.\n\n${summary(last!.tables)}`);
+    await mail(env, "weekly all-good", `Last copy ${last!.at}, ${last!.bytes} bytes. Restore tested: yes (every good copy is).\n\n${summary(last!.tables)}`);
   }
 }
 
