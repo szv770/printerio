@@ -1,5 +1,6 @@
 import { Card } from "@/components/ui";
 import { routes } from "@/lib/routes";
+import { isGoogleSignInEnabled } from "@/lib/auth/google-provider";
 import { GoogleSignInButton } from "./GoogleSignInButton";
 import { PendingShareBanner } from "@/components/pwa/PendingShareBanner";
 import { MagicLinkForm } from "./MagicLinkForm";
@@ -10,6 +11,7 @@ export default async function LoginPage({
   searchParams: Promise<{ reason?: string }>;
 }) {
   const { reason } = await searchParams;
+  const googleEnabled = await isGoogleSignInEnabled();
 
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-0 px-4">
@@ -29,7 +31,7 @@ export default async function LoginPage({
             That sign-in link did not work or has expired. Request a new one.
           </p>
         )}
-        <GoogleSignInButton />
+        <GoogleSignInButton enabled={googleEnabled} />
         <div className="my-4 flex items-center gap-3 text-xs text-[var(--color-muted)]">
           <div className="h-px flex-1 bg-[var(--color-border)]" />
           or
@@ -37,7 +39,8 @@ export default async function LoginPage({
         </div>
         <MagicLinkForm />
         <p className="mt-4 text-xs text-[var(--color-muted)]">
-          <a className="underline" href={routes.privacy}>Privacy</a> · <a className="underline" href={routes.terms}>Terms</a>
+          By signing in you agree to the <a className="underline" href={routes.terms}>Terms of Service</a> and{" "}
+          <a className="underline" href={routes.privacy}>Privacy Policy</a>.
         </p>
       </Card>
     </main>

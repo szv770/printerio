@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { googleRedirectTo, googleErrorMessage } from "./google";
+import { googleEnabledInSettings, googleErrorMessage, googleRedirectTo } from "./google";
 
 describe("googleRedirectTo", () => {
   it("returns to the auth callback on this site", () => {
@@ -21,13 +21,11 @@ describe("googleErrorMessage", () => {
   });
 });
 
-import { googleSignInEnabled } from "./google";
-
-describe("googleSignInEnabled", () => {
-  it("is off unless explicitly switched on (the provider must be enabled in Supabase first)", () => {
-    expect(googleSignInEnabled(undefined)).toBe(false);
-    expect(googleSignInEnabled("")).toBe(false);
-    expect(googleSignInEnabled("0")).toBe(false);
-    expect(googleSignInEnabled("1")).toBe(true);
+describe("googleEnabledInSettings", () => {
+  it("is on only when Supabase says the Google provider is on", () => {
+    expect(googleEnabledInSettings({ external: { google: true, email: true } })).toBe(true);
+    for (const off of [{ external: { google: false } }, { external: {} }, {}, null, undefined, "x"]) {
+      expect(googleEnabledInSettings(off)).toBe(false);
+    }
   });
 });

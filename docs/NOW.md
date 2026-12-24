@@ -12,7 +12,7 @@ fresh one with no memory. This file is the baton. Keep it short and current; his
    Put the branch name and last commit on every in-progress item below.
 4. Move finished items to `docs/FEATURES.md` / the dated docs. Do not let this file grow past about 100 lines.
 
-Last updated: 2026-12-22 (account A, branch `claude/pensive-mccarthy-0g9v76`). Next: school-servers step 2 (session layer).
+Last updated: 2026-12-24 (branch `claude/practical-dijkstra-3irr8d`: student sign-in, names, legal pages). Next: school-servers step 2 (session layer).
 
 ## How the owner deploys (do not break this)
 - Only the website's **Update server** button (pulls `claude/upcoming-large-project-3d2j9p`, installs, restarts, rebuilds the website).
@@ -29,6 +29,15 @@ Last updated: 2026-12-22 (account A, branch `claude/pensive-mccarthy-0g9v76`). N
   one-time links; price per page + monthly report.
 
 ## In progress
+- **Student sign-in (2026-12-24):** no `learn.flvs.net` address has EVER completed a sign-in (0 of 9); gmail and lecfl.com do. FLVS
+  mail goes through Mimecast; where it stops is not proven (check Resend's log). FLVS is a Microsoft tenant, so no Google sign-in for
+  those addresses; the students' school accounts (`mesivtalubavitchmiami.com`) are Google. Google is now ON in Supabase and
+  Google accepts the client + callback. Built: button follows the Supabase switch, Google first on invites, `/join?code=` no longer mistaken for
+  a login code, one-time name page `/welcome` (gate = member with no `user_code`; existing members all have one), full
+  Privacy Policy + Terms (every statement must stay true of the code; not reviewed by a lawyer; no public contact email yet).
+  Untested with a real Google account. Owner: allow the app for under-18s in Google Admin; one student test after "Update server".
+- **Sign-in email -> Cloudflare (owner does it, steps in `docs/deployment.md` 2.5).** Supabase has custom SMTP today (its built-in sender
+  refuses outside addresses, and ours go through), most likely Resend. Remove Resend only after a Cloudflare email arrives.
 - **Per-server keys, step 1 (PR "Gateway signs in with its server's key")**: the gateway reads the agent's stored key
   (DPAPI file in C:\ProgramData\Printio\Agent) and sends `agentId.secret`; every /api/gateway route now refuses devices
   and jobs of other schools for such a caller (404) and a revoked server gets 401. The old GATEWAY_SHARED_SECRET still

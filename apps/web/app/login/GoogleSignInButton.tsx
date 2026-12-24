@@ -3,14 +3,15 @@
 import { useState } from "react";
 import { Button } from "@/components/ui";
 import { createClient } from "@/lib/supabase/client";
-import { googleErrorMessage, googleRedirectTo, googleSignInEnabled } from "@/lib/auth/google";
+import { googleErrorMessage, googleRedirectTo } from "@/lib/auth/google";
 
 /**
  * Sign in with any Google account. Signing in does not grant access by itself: someone with no membership lands on the
- * "You need an invite" page (finishSignIn), exactly like an unknown email. Needs the Google provider switched on in Supabase.
+ * "You need an invite" page (finishSignIn), exactly like an unknown email. `enabled` follows the
+ * Google switch in Supabase (lib/auth/google-provider.ts).
  */
-export function GoogleSignInButton({ inviteCode }: { inviteCode?: string } = {}) {
-  if (!googleSignInEnabled(process.env.NEXT_PUBLIC_GOOGLE_SIGNIN)) {
+export function GoogleSignInButton({ enabled, inviteCode }: { enabled: boolean; inviteCode?: string }) {
+  if (!enabled) {
     return (
       <div>
         <Button type="button" variant="outline" disabled className="w-full" aria-describedby="google-soon">
@@ -34,7 +35,11 @@ function GoogleSignInLive({ inviteCode }: { inviteCode?: string }) {
     setError(undefined);
     const { error: oauthError } = await createClient().auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: googleRedirectTo(window.location.origin, inviteCode) },
+      options: {
+        redirectTo: googleRedirectTo(window.location.origin, inviteCode),
+        // Always show the account list: people share computers and many have both a school and a personal account.
+        queryParams: { prompt: "select_account" },
+      },
     });
     if (oauthError) {
       setPending(false);

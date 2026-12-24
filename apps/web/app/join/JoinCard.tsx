@@ -13,8 +13,25 @@ export const JOIN_PROBLEMS: Record<string, { title: string; body: string }> = {
 };
 
 /** The join page card: centred, with the invite already filled in. */
-export function JoinCard({ code, orgName, problem }: { code?: string; orgName: string; problem?: string }) {
+export function JoinCard({
+  code,
+  orgName,
+  problem,
+  googleEnabled = false,
+}: {
+  code?: string;
+  orgName: string;
+  problem?: string;
+  googleEnabled?: boolean;
+}) {
   const p = problem ? JOIN_PROBLEMS[problem] : undefined;
+  const orDivider = (
+    <div className="flex items-center gap-3 text-xs text-[var(--color-muted)]">
+      <div className="h-px flex-1 bg-[var(--color-border)]" />
+      or
+      <div className="h-px flex-1 bg-[var(--color-border)]" />
+    </div>
+  );
   return (
     <main className="flex min-h-dvh items-center justify-center bg-[var(--color-bg)] px-4 py-10">
       <Card className="w-full max-w-md p-6 sm:p-8">
@@ -33,7 +50,10 @@ export function JoinCard({ code, orgName, problem }: { code?: string; orgName: s
                 {orgName ? `You're invited to print at ${orgName}` : "You're invited to print with Printio"}
               </h1>
               <p className="mt-2 text-sm text-[var(--color-muted)]">
-                Type your email and we&apos;ll send you a sign-in link. Your invite is already filled in.
+                {googleEnabled
+                  ? "Use your school or personal Google account, or type your email and we'll send you a sign-in link."
+                  : "Type your email and we'll send you a sign-in link."}{" "}
+                Your invite is already filled in.
               </p>
             </>
           )}
@@ -50,13 +70,15 @@ export function JoinCard({ code, orgName, problem }: { code?: string; orgName: s
         ) : (
           <div className="flex flex-col gap-4">
             {code && <RememberInvite code={code} />}
+            {googleEnabled && <GoogleSignInButton enabled inviteCode={code} />}
+            {googleEnabled && orDivider}
             <MagicLinkForm inviteCode={code} />
-            <div className="flex items-center gap-3 text-xs text-[var(--color-muted)]">
-              <div className="h-px flex-1 bg-[var(--color-border)]" />
-              or
-              <div className="h-px flex-1 bg-[var(--color-border)]" />
-            </div>
-            <GoogleSignInButton inviteCode={code} />
+            {!googleEnabled && orDivider}
+            {!googleEnabled && <GoogleSignInButton enabled={false} />}
+            <p className="text-center text-xs text-[var(--color-muted)]">
+              By signing in you agree to the <a className="underline" href={routes.terms}>Terms of Service</a> and{" "}
+              <a className="underline" href={routes.privacy}>Privacy Policy</a>.
+            </p>
           </div>
         )}
       </Card>

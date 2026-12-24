@@ -15,6 +15,8 @@ export const routes = {
   login: "/login",
   authCallback: "/auth/callback",
   noAccess: "/no-access",
+  /** One time, right after joining: choose a display name (the print code is made from it). */
+  welcome: "/welcome",
   privacy: "/privacy",
   terms: "/terms",
 

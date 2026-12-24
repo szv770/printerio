@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/lib/auth/session";
+import { isGoogleSignInEnabled } from "@/lib/auth/google-provider";
 import { lookupInvite } from "@/lib/auth/invite-lookup";
 import { clientIpFrom } from "@/lib/auth/invite-rate-limit";
 import { isPlausibleInviteCode } from "@/lib/auth/invite-link";
@@ -20,10 +21,14 @@ export default async function JoinPage({ searchParams }: { searchParams: Promise
   // Already signed in but not in an organization: straight to the join step with the code filled in.
   if (session && isPlausibleInviteCode(code)) redirect(`${routes.noAccess}?code=${encodeURIComponent(code)}`);
 
-  const invite = await lookupInvite(code, clientIpFrom(await headers()));
+  const [invite, googleEnabled] = await Promise.all([
+    lookupInvite(code, clientIpFrom(await headers())),
+    isGoogleSignInEnabled(),
+  ]);
   return (
     <JoinCard
       code={code}
+      googleEnabled={googleEnabled}
       orgName={"orgName" in invite ? invite.orgName : ""}
       problem={invite.state === "active" ? undefined : invite.state}
     />

@@ -26,7 +26,8 @@ export default async function UsersPage() {
   const memberRows = members ?? [];
   const codes = new Map<string, string>();
   for (const m of memberRows) if (m.user_code) codes.set(m.user_id, m.user_code);
-  const missing = memberRows.filter((m) => !m.user_code);
+  // Someone who joined but has not chosen a name yet (/welcome) is skipped, or their code would come from their email.
+  const missing = memberRows.filter((m) => !m.user_code && m.profiles?.display_name?.trim());
   if (missing.length > 0) {
     const writer = createServiceRoleClient();
     await Promise.all(

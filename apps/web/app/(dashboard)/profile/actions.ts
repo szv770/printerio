@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { checkDisplayName } from "@/lib/auth/welcome";
 import { requireSessionOrRedirect } from "@/lib/auth/session";
 import { describeDatabaseError } from "@/lib/action-errors";
 import { routes } from "@/lib/routes";
@@ -14,12 +15,11 @@ export interface ProfileActionState {
 
 export async function updateDisplayNameAction(_prev: ProfileActionState, formData: FormData): Promise<ProfileActionState> {
   const session = await requireSessionOrRedirect();
-  const displayName = String(formData.get("displayName") ?? "").trim();
-  if (!displayName) return { error: "Name cannot be empty." };
-  if (displayName.length > 200) return { error: "Name is too long." };
+  const name = checkDisplayName(formData.get("displayName"));
+  if (!name.ok) return { error: name.error };
 
   const supabase = await createClient();
-  const { error } = await supabase.from("profiles").update({ display_name: displayName }).eq("id", session.userId);
+  const { error } = await supabase.from("profiles").update({ display_name: name.value }).eq("id", session.userId);
   if (error) return { error: describeDatabaseError(error, "Couldn't save your name.") };
 
   revalidatePath(routes.profile);

@@ -48,7 +48,17 @@ domain becomes admin" logic.
    (replace `<project-ref>` with your Supabase project's ref, visible in the
    dashboard URL and in Project Settings → General).
 3. In the Supabase Dashboard: **Authentication → Providers → Google**, toggle
-   it on, and paste in the Client ID and Client Secret from step 1–2.
+   it on, and paste in the Client ID and Client Secret from step 1–2. The website's
+   button switches itself on within about a minute.
+   - The Google client only knows the Supabase callback above, so changing the website's
+     domain never needs a change in Google. The website's own address lives in Supabase:
+     **Authentication → URL Configuration** (Site URL `https://beta.printio.app`, and
+     `https://beta.printio.app/**` under Redirect URLs).
+   - Consent screen: audience "External", published to production, only the basic
+     name/email scopes.
+   - School accounts marked under 18: the school's Google admin must allow the app
+     (Admin console → Security → API controls → App access control, by Client ID),
+     otherwise Google itself blocks the sign-in.
 4. If `apps/web` is deployed at a custom domain, also add that domain's own
    callback path if Supabase Auth is configured to redirect back through it
    (check Authentication → URL Configuration → Redirect URLs); otherwise the
@@ -103,6 +113,18 @@ except there's no external OAuth client to create; it's purely a dashboard toggl
    passed directly in the `signInWithOtp()` call (`app/login/MagicLinkForm.tsx`) and just
    needs to be an allowed redirect URL under **Authentication → URL Configuration**, same as
    the Google flow's callback already requires.
+
+### 2.5 Sign-in emails through Cloudflare
+
+Supabase's built-in sender only reaches the Supabase team's own addresses, so a custom sender is required.
+
+1. Cloudflare dashboard: **Compute → Email Service → Email Sending → Onboard Domain** → `printio.app` → Done (adds the DNS
+   records itself; needs Workers Paid to send to anyone). In its Settings turn **Email preview** off: previews would keep sign-in codes for days.
+2. Create an API token with only **Email Sending: Edit**.
+3. Supabase: **Authentication → Emails → SMTP Settings**: sender `signin@printio.app`, name `Printio`, host
+   `smtp.mx.cloudflare.net`, port `465`, username `api_token`, password = that token.
+4. Supabase: **Authentication → Rate Limits**: raise emails per hour so a whole class can sign in at once.
+5. Test with a Gmail address, then remove the old sender.
 
 ## 3. Environment variables (`apps/web`)
 
