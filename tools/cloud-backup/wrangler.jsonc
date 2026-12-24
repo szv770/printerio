@@ -1,0 +1,25 @@
+{
+  // Nightly encrypted pg_dump into R2. How-to: docs/backup-restore.md
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "printio-backup",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-20",
+  // No public address at all: this Worker only runs on its timers.
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  // UTC. First: the backup. Second (must equal WATCHDOG_CRON): checks that the backup happened.
+  "triggers": { "crons": ["17 7 * * *", "17 13 * * *"] },
+  "vars": { "WATCHDOG_CRON": "17 13 * * *", "ALERT_FROM": "backups@printio.app" },
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "printio-backups" }],
+  "send_email": [{ "name": "EMAIL" }],
+  "containers": [
+    {
+      "class_name": "Backup",
+      "scheduling_policy": "durable_object",
+      "images": { "base": { "dockerfile": "./container/Dockerfile", "build_context": "./container" } }
+    }
+  ],
+  "durable_objects": { "bindings": [{ "name": "BACKUP", "class_name": "Backup" }] },
+  "exports": { "Backup": { "type": "durable-object", "storage": "sqlite" } }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "printio-backup",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/checks.test.ts",
+    "e2e": "bash test/e2e.sh"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "typescript": "^5.9",
+    "wrangler": "^4.177.0"
+  }
+}

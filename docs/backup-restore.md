@@ -1,111 +1,128 @@
-# Weekly database copy and restore (phase A safety net)
+# Nightly database copy (Cloudflare) and restore
 
-Supabase's free plan keeps **no backups**. This is the free replacement until Pro (`docs/TARGET-ARCHITECTURE.md`, phase A):
-a weekly `pg_dump` on the owner's PC ("MLM Office"), the newest 8 kept, and a restore drill that proves a copy can be read back.
+Supabase's free plan keeps **no backups**. `tools/cloud-backup` makes one every night at Cloudflare, with no PC involved.
+The older PC-based scripts (`tools/self-host/*backup*.ps1`, `restore-test.ps1`; never run) remain as an alternative.
 
-> **Status 2026-11-29: written, NOT YET RUN.** The scripts were written and reviewed by reading only: no Windows PC, no
-> PowerShell and no database password were available to the session that wrote them. The phase A GO ("a restore from the copy
-> has been done once") is still open. Steps 1-4 below close it; report the `RESULT:` line from step 4.
+> **Status 2026-12-24: built and tested on a local copy, NOT deployed.** Phase 0(c) of `PLAN-CLOUD-MOVE.md` is met when
+> "Prove it" below has printed `RESULT: PASS` on a copy made from the live database.
 
-## What is copied, and what is not
-| Copied (in the database) | NOT copied |
-|---|---|
-| Everything in `public` (29 tables), `private` (rate limits + helper functions), `auth` (users, password hashes, sign-in identities), `storage` (bucket and file *records*), `supabase_migrations` (which migrations ran), `extensions` (pgcrypto, uuid-ossp, pg_stat_statements) | **Files in Storage buckets**: `print-jobs` (162 files, 109 MB; temporary, deleted by retention anyway) and **`org-fonts`** (5 licensed font files, 498 kB: keep your own copies of the originals) |
-| Tables, rows, security rules (RLS policies), functions, triggers, indexes, grants | Supabase settings outside the database: Auth URL configuration, Google sign-in provider, email templates/SMTP, API keys and JWT secret |
-| | Supabase-owned schemas (realtime, vault, graphql): they hold nothing of Printio's (vault has 0 secrets) |
+## How it works
+At 07:17 UTC (about 3 am New York) a Worker starts a small Cloudflare Container that runs the real `pg_dump`, locks the
+file with your key, and the Worker stores it in a private R2 bucket. The Worker has no web address.
 
-Measured on the live database (read-only, 2026-11-29): Postgres **17.11**, database 20 MB in total, **68 tables / 7,618 rows**
-in the copied schemas, 31 users. `postgres` can read every one of those tables and sequences and bypasses row-level security,
-so `pg_dump` sees all rows. Expected dump size: a few MB (estimate; the first real run will log the true size).
+- **In the copy:** `public`, `private`, `auth` (people, password hashes, sign-in identities), `supabase_migrations`, plus
+  the storage bucket list and the storage/realtime security rules. **Not in it:** uploaded files (print jobs, the org
+  fonts: keep the font originals) and Supabase dashboard settings (sign-in providers, addresses, email, API keys).
+- **Kept:** every night for 30 days (`daily/`), and the first good one of each month for a year (`monthly/`). A bucket
+  lock stops anything, including a bug in the job, from deleting or overwriting them before that.
+- **Checks each night:** the expected tables are there and the main ones not empty; the file is not tiny, and neither it
+  nor those tables have shrunk by half since the last good one. Row counts are stored beside each file (`.counts.json`).
+- **Email** when: a night fails; a copy looks wrong (saved with `SUSPECT` in its name); six hours later there is still no
+  good copy from the last day; the first copy is saved; and a short "all good" every Sunday. **If the Sunday email stops
+  coming, something is wrong** (for example the Worker was deleted, which cannot email you).
 
-Where things live on the PC: `C:\ProgramData\Printio-Backups\` holds the dumps (`printio-<date>_<time>.dump` + `.counts.txt`),
-`db.env` (the database connection), `backup.log` and `restore-test.log`. Only SYSTEM and Administrators can open it. It is
-deliberately **not** under `C:\ProgramData\Printio`, because the hardening script gives the limited `printio-svc` account write
-access to that whole tree, and a dump contains every user's email and password hash.
+## The key: read this first
+The copy can only be opened with your **key file**. Cloudflare has just the public half, which locks but cannot open.
 
-Scripts (`tools/self-host/`): `setup-backup.ps1` (one time), `run-backup.ps1` (the weekly task `Printio weekly backup`, Sundays
-02:30, as SYSTEM, joining `Printio cron sweep` / `Printio cron cleanup`), `restore-test.ps1` (the drill), `backup-common.ps1` and
-`backup-counts.sql` (shared).
+- **If the key file is lost, every existing copy is useless. Nobody can recover it.** Keep two: one in your password
+  manager, one on a USB stick or printed. Never in the repo, in email or in the bucket.
+- Lost but Supabase still fine: make a new key, replace `AGE_RECIPIENT`. New copies work; old ones stay unreadable.
+- Someone else gets the key: they also need access to the bucket to see anything. Make a new key and replace it.
 
-## Step 1: install the PostgreSQL tools (once)
-Nothing in this repo provides `pg_dump`: there is no Supabase CLI dependency, and the CLI's own `db dump` needs Docker anyway.
-Use the free EDB **zip** (no installer, no service, nothing runs in the background; delete the folder to remove it):
-1. On the PC, in a browser, open `https://www.enterprisedb.com/download-postgresql-binaries` and download the **Windows x86-64**
-   zip of version **17** (or newer: the tools must be the same major version as Supabase's server or newer, now 17).
-2. Admin PowerShell:
+## Setup (once, about 30 minutes)
+The code must be merged into the default branch first.
+
+1. **Make the key.** Windows PowerShell: `winget install FiloSottile.age`, close and reopen PowerShell, then
+   `age-keygen -o "$HOME\Documents\printio-backup-key.txt"`. Open that file in Notepad. The line `# public key: age1...`
+   is the public half (it is very long; copy all of it, without `# public key: `). Store the file as described above.
+2. **Make the read-only login.** Supabase dashboard -> **SQL Editor** -> New query: paste
+   `tools/cloud-backup/sql/create-backup-login.sql`, put a long password of letters and digits in it, **Run**.
+3. **Get the database address.** Supabase -> **Connect** (top bar) -> **Session pooler**. It looks like
+   `postgresql://postgres.abcd1234:[YOUR-PASSWORD]@aws-0-us-east-1.pooler.supabase.com:5432/postgres`.
+   Change `postgres.abcd1234` to `printio_backup.abcd1234` (keep your own letters) and `[YOUR-PASSWORD]` to the password.
+4. **Make the bucket.** Cloudflare dashboard -> **R2 Object Storage** (turn R2 on if asked) -> **Create bucket**, name
+   `printio-backups`, Standard. Leave public access off. Then in the bucket's **Settings**:
+   - **Object lifecycle rules** -> add: prefix `daily/`, delete after **31** days; add: prefix `monthly/`, delete after **366** days.
+   - **Bucket lock rules** -> add: prefix `daily/`, retain **30** days; add: prefix `monthly/`, retain **365** days.
+5. **Deploy from GitHub** (no tools needed). **Workers & Pages** -> **Create application** -> **GitHub** ->
+   `szv770/printerio`. Project name `printio-backup` (exactly), branch `claude/upcoming-large-project-3d2j9p`, path /
+   root directory `tools/cloud-backup`, build command empty, deploy command `npx wrangler deploy`. Save and deploy.
+   Afterwards in the Worker's **Settings -> Builds -> Build watch paths**, include only `tools/cloud-backup/*`.
+6. **Email.** `printio.app` is already set up for sending (`deployment.md` 2.5). Cloudflare -> **Compute -> Email
+   Service -> Email Routing -> Destination addresses**: add the address that should get the alerts and click the link in
+   the email it receives (sending to a verified address is free).
+7. **Secrets.** Worker `printio-backup` -> **Settings -> Variables and Secrets** -> add, each with type **Secret**:
+
+   | Name | Value |
+   |---|---|
+   | `DATABASE_URL` | the address from step 3 |
+   | `AGE_RECIPIENT` | the public key from step 1 (`age1...`) |
+   | `ALERT_EMAIL` | the address from step 6 |
+
+   Optional: `DB_CA_CERT` (the certificate from Supabase -> Project Settings -> Database -> SSL, pasted whole: the
+   connection then also checks it is really Supabase), and `HEARTBEAT_URL` (a ping address from a free monitor such as
+   healthchecks.io, so someone outside Cloudflare notices if the Worker itself dies).
+8. **Run it now.** Worker -> **Settings -> Trigger events** -> add a Cron Trigger about 20 minutes from now in **UTC**
+   (for 14:45 UTC: `45 14 * * *`). Expect the email "first copy saved". Then delete that extra trigger. No email: open
+   the Worker's **Observability** logs.
+
+## Prove it (after setup, then every few months)
+Needs [Docker Desktop](https://docs.docker.com/desktop/) running. It touches nothing live: the database it restores into
+exists only inside the container. Cloudflare cannot do this for you, because only you have the key.
+
+1. R2 -> `printio-backups` -> `daily/` -> download the newest `.tar.age` file. Put it and the key file in one empty folder
+   and rename the download to `copy.tar.age`.
+2. In PowerShell (first line in the `printerio` folder, then the second in the folder from step 1):
 ```powershell
-Expand-Archive "$HOME\Downloads\postgresql-17*binaries.zip" "C:\Program Files\PostgreSQL"
-& "C:\Program Files\PostgreSQL\pgsql\bin\pg_dump.exe" --version
+docker build -t printio-restore tools/cloud-backup/container
+docker run --rm -v "${PWD}:/b" printio-restore restore verify /b/copy.tar.age /b/printio-backup-key.txt
 ```
-The scripts find `C:\Program Files\PostgreSQL\pgsql\bin` by themselves (also an EDB *installer* layout `...\PostgreSQL\17\bin`, or
-anything on PATH). If `--version` complains about a missing `VCRUNTIME140.dll`, install Microsoft's free "Visual C++
-Redistributable x64" and retry. If Supabase upgrades the server to 18 one day, the weekly log will say `server version mismatch`:
-download the 18 zip the same way.
+Good ends with `RESULT: PASS (NN tables, NNNN rows match)`.
 
-## Step 2: the database password (once)
-`pg_dump` needs the **database password**, which is not the service-role key and is not stored anywhere on the PC today.
-If nobody knows it, reset it: Supabase dashboard -> Project Settings -> Database -> **Reset database password**. A reset is
-safe here: nothing in Printio uses it (checked 2026-11-29: no database URL in the code, CI, `apps/gateway/.env` or the website's
-env file). Do the reset **in the browser on the PC itself**, so the password only has to be pasted on the same machine (copy and
-paste inside the PC works; it is copy/paste across Remote Desktop that is unreliable). A reset can take a few minutes to apply.
+## Real disaster: restore into a new Supabase project
+Never restore into the live project. The script refuses a database that already has tables or users, and does it all or
+nothing. Download a copy as above (the newest one without `SUSPECT`, from before the damage).
 
-## Step 3: set up the weekly copy (once)
-Admin PowerShell:
+1. Supabase -> **New project** (the free plan allows 2 active: pause one if needed). Copy its **Session pooler** address
+   (user `postgres.<new ref>`, with the new project's password).
+2. In the folder with the copy and the key (image built as above):
 ```powershell
-cd "C:\Users\MLM Office\printerio"; git pull origin claude/upcoming-large-project-3d2j9p
-.\tools\self-host\setup-backup.ps1
+docker run --rm -v "${PWD}:/b" printio-restore restore supabase /b/copy.tar.age /b/printio-backup-key.txt "postgresql://postgres.NEWREF:PASSWORD@HOST:5432/postgres?sslmode=require"
 ```
-It asks for the password (hidden), finds the right Supabase pooler address by itself (`aws-0` or `aws-1-us-east-1`), saves
-`db.env`, registers `Printio weekly backup`, runs it once and shows the last log lines and the dump list. Good looks like
-`OK printio-2026-..dump NNN KB, NN tables with data`. After a password change: `.\tools\self-host\setup-backup.ps1 -NewPassword`.
-Two wrong tries in a row are harmless; many (for example a task retrying every minute) can get the PC locked out by the
-pooler for a while, which is why the task retries only twice, 30 minutes apart.
+3. By hand: Auth URL configuration and Google provider; SMTP (`deployment.md` 2.5) and `docs/email-templates`; Realtime ->
+   Settings -> turn "Allow public access" off; put the new project's address and keys into the website and print server
+   (`tools/self-host/setup-web.ps1` hard-codes the anon key and project ref); re-upload the org fonts; run the login SQL
+   again and update `DATABASE_URL`. Everyone signs in again.
 
-## Step 4: the restore drill (once now, then after big changes)
-```powershell
-.\tools\self-host\restore-test.ps1
-```
-It restores the newest dump into a **throwaway** Postgres it starts under `%TEMP%` on `127.0.0.1:54329` (never Supabase),
-compares every table's row count with the counts saved at backup time (a few rows of drift are fine: the site keeps running
-while the copy is made), checks that every security rule came back and that organizations, profiles, members, print jobs and
-users are not empty, then prints `RESULT: PASS` or `FAIL` with the reasons, appends one line to `restore-test.log`, stops the
-throwaway Postgres and deletes it. `-KeepRunning` leaves it up to look around with `psql`; `-Dump <path>` tests an older copy.
+## When an email says something is wrong
+- **FAILED / MISSED:** the email or the Worker's logs name the cause. `password authentication failed`: redo setup steps
+  2-3 (`alter role printio_backup password '...'`). `server version mismatch`: Supabase moved past Postgres 17; change
+  `FROM postgres:17-alpine` in `tools/cloud-backup/container/Dockerfile`. Project paused: resume it in Supabase.
+- **CHECK NEEDED:** compare the newest `.counts.json` with an older one. Real data loss: restore from an older copy. A
+  deliberate clean-up: delete `status/last-good.json` in the bucket and the next night becomes the new normal.
 
-`pg_restore errors:` lists statements that did not apply outside Supabase (unknown until the first run; the full list is kept in
-`restore-errors-last.txt`). They do not fail the drill on their own; the counts and rules decide. Send the `RESULT:` line and
-the error lines to the next session; if they are all harmless, record that here.
+## Cost
+Nothing beyond the Workers Paid $5, on these assumptions (a generous 5 minutes of container per night, `basic` size:
+1/4 vCPU, 1 GiB, 4 GB disk; a real run should take about a minute):
 
-**Phase A GO is met when this has printed `RESULT: PASS` once on the PC.** Then update the phase A status line in
-`docs/TARGET-ARCHITECTURE.md`.
+| Item | Used per month | Included |
+|---|---|---|
+| [Container](https://developers.cloudflare.com/containers/platform/pricing/) memory | 1 GiB x 2.5 h = 2.5 GiB-hours | 25 |
+| Container CPU (at most) | 1/4 x 150 min = 37.5 vCPU-minutes | 375 |
+| Container disk | 4 GB x 2.5 h = 10 GB-hours | 200 |
+| Container network out | well under 1 GB | 1 TB (North America) |
+| [R2](https://developers.cloudflare.com/r2/pricing/) storage | about 42 copies x under 5 MB = under 0.25 GB | 10 GB free |
+| R2 writes / reads | a few hundred | 1 million / 10 million |
+| [Worker, Durable Object](https://developers.cloudflare.com/workers/platform/pricing/) | about 60 runs | 10 million requests |
+| [Email](https://developers.cloudflare.com/email-service/platform/pricing/) to a verified address | a few | free |
 
-## Checking on it
-```powershell
-Get-Content C:\ProgramData\Printio-Backups\backup.log -Tail 5
-```
-A line starting `FAILED` means no new copy that week (older copies are never deleted by a failed run).
+Even if every night hit the container's 15-minute limit it would stay inside the included amounts. These allowances are
+shared with anything else on the account. On the Supabase side the nightly read counts toward the free plan's egress:
+roughly the database size (22 MB) x 30, under 1 GB of 5 GB.
 
-## Real disaster: restoring into a NEW Supabase project (UNTESTED, rehearse first)
-Never restore into the live project. This path has **not been tried**: rehearse it on a throwaway free project before relying
-on it. The free plan allows 2 active projects and this account already has 2 active (`printio`, `mlmi mivtza`; `canteen-pos` is
-paused), so a throwaway project means pausing one first: the owner's call. Outline (admin PowerShell, `$pg` = the tools folder):
-```powershell
-$pg = "C:\Program Files\PostgreSQL\pgsql\bin"; $dump = (Get-ChildItem C:\ProgramData\Printio-Backups\printio-*.dump | Sort-Object Name)[-1].FullName
-& "$pg\pg_restore.exe" --no-owner --schema=public --schema=private --schema=supabase_migrations -f "$env:TEMP\app.sql" $dump
-& "$pg\pg_restore.exe" -l $dump | Where-Object { $_ -match 'TABLE DATA (auth|storage) ' -and $_ -notmatch 'schema_migrations|storage migrations' } | Set-Content "$env:TEMP\auth.list"
-& "$pg\pg_restore.exe" --data-only -L "$env:TEMP\auth.list" -f "$env:TEMP\auth-data.sql" $dump
-$env:PGHOST = "aws-0-us-east-1.pooler.supabase.com"; $env:PGUSER = "postgres.<NEW-PROJECT-REF>"; $env:PGDATABASE = "postgres"; $env:PGSSLMODE = "require"
-& "$pg\psql.exe" -c "SET session_replication_role = replica" -f "$env:TEMP\auth-data.sql" -f "$env:TEMP\app.sql"
-```
-(`psql` asks for the new project's password; the auth users go in first, with triggers off, so the app tables' rows and rules
-follow; run without `--single-transaction` first to see every failure, as Supabase's own guide advises, and fix those.)
-Afterwards, by hand: Auth URL configuration and Google provider, email templates (`docs/email-templates`), new API keys into
-`apps/gateway/.env` **and** the anon key and project ref hard-coded in `tools/self-host/setup-web.ps1`, re-upload the org fonts,
-then rerun `setup-web.ps1`. Everyone signs in again (new JWT secret). Delete the `%TEMP%` SQL files after: they hold all data.
-
-## Optional, not built: a copy off the PC
-Today every copy sits on the same PC as everything else: a dead disk or a stolen PC loses both. Free options, each needing the
-owner's yes because a dump holds every user's email and password hash: (a) a USB drive swapped in now and then
-(`Copy-Item C:\ProgramData\Printio-Backups\printio-*.dump E:\`), or (b) a folder synced by Google Drive for desktop if it is
-already on the PC. For (b) the weekly task cannot simply write there: it runs as SYSTEM, and a Drive folder belongs to one
-signed-in user, so it would need a second, user-level task. Supabase Pro (daily backups off-site) remains the plan before the
-second school.
+## For whoever changes the code
+`cd tools/cloud-backup; npm install; npm run typecheck; npm test; npm run e2e`. `e2e` (Docker needed) builds a local
+database with Supabase's own images and every repo migration, runs the Worker and container under `wrangler dev`,
+restores both ways and compares. The folder has its own `package-lock.json` and is outside the pnpm workspace.
+Limits: the whole copy passes through the Worker's memory (128 MB), so revisit if a copy approaches 30 MB. The container
+uses the `durable_object` scheduling policy, which Cloudflare still labels beta (the other one is deprecated).
