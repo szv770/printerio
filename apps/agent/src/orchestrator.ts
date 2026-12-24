@@ -39,7 +39,7 @@ import {
   validateQueueName,
   type DownloadUrlPolicy,
 } from "./input-validation.js";
-import { CloudApiError, DownloadValidationError, PrintExecutionError, SpoolerError, TransientDownloadError } from "./errors.js";
+import { CloudApiError, CloudNetworkError, DownloadValidationError, PrintExecutionError, SpoolerError, TransientDownloadError } from "./errors.js";
 import type { Logger } from "./logger.js";
 
 export interface OrchestratorDeps {
@@ -542,7 +542,17 @@ export function createOrchestrator(deps: OrchestratorDeps) {
     try {
       // --- Download ---
       const dlStarted = now();
-      const dl = await cloudClient.getDownloadUrl(claimable.jobId, { keepClaimed: true });
+      let dl: Awaited<ReturnType<typeof cloudClient.getDownloadUrl>>;
+      try {
+        dl = await cloudClient.getDownloadUrl(claimable.jobId, { keepClaimed: true });
+      } catch (err) {
+        // The website or its database is down: that says nothing about the job, so it waits instead of failing.
+        if (err instanceof CloudNetworkError || (err instanceof CloudApiError && err.status >= 500)) {
+          holdsClaim = true;
+          throw new TransientDownloadError(err.message);
+        }
+        throw err;
+      }
       // How long the website took to hand over the link (incl. retries): stored with the "downloading" event, so slow jobs
       // can be explained from the database (2026-12-08: 13% of jobs lost 15+ s here, cause not yet known).
       const downloadUrlMs = Math.max(0, Math.round(now() - dlStarted));

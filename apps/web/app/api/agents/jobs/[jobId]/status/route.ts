@@ -50,7 +50,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ job
   }
 
   const supabase = createServiceRoleClient();
-  const { data: job } = await supabase.from("print_jobs").select(JOB_COLUMNS).eq("id", jobId).maybeSingle();
+  const { data: job, error: readError } = await supabase.from("print_jobs").select(JOB_COLUMNS).eq("id", jobId).maybeSingle();
+  // An unreadable database is not "no such job": the Agent reads 404 as "do not print". (22P02 = not a uuid.)
+  if (readError && readError.code !== "22P02") return apiError(500, "internal_error", "Failed to read the job.");
   if (!job || job.organization_id !== agent.organizationId) return apiError(404, "not_found", "Job not found.");
   if (job.lease_owner_agent_id !== agent.id) return apiError(403, "no_lease", "You do not hold the lease on this job.");
 

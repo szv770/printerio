@@ -28,11 +28,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ job
 
   const supabase = createServiceRoleClient();
 
-  const { data: job } = await supabase
+  const { data: job, error: readError } = await supabase
     .from("print_jobs")
     .select("id, organization_id, printer_profile_id")
     .eq("id", jobId)
     .maybeSingle();
+  // An unreadable database is not "no such job". (22P02 = not a uuid.)
+  if (readError && readError.code !== "22P02") return apiError(500, "internal_error", "Failed to read the job.");
   if (!job || job.organization_id !== agent.organizationId) {
     return apiError(404, "not_found", "Job not found.");
   }

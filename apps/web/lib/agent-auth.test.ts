@@ -44,6 +44,13 @@ describe("authenticateAgentRequest", () => {
     fake = fakeSupabase((c) => respond(c));
   });
 
+  it("a database error throws (5xx), it is not a refusal; an id that is not a uuid is", async () => {
+    respond = () => ({ data: null, error: { code: "57P01", message: "terminating connection" } }) as FakeResult;
+    await expect(authenticateAgentRequest(req(`a1.${secret}`))).rejects.toThrow(/terminating connection/);
+    respond = () => ({ data: null, error: { code: "22P02", message: "invalid input syntax for type uuid" } }) as FakeResult;
+    await expect(authenticateAgentRequest(req(`a1.${secret}`))).resolves.toBeNull();
+  });
+
   it("selects only the columns it uses (not *), and exposes the last reported state for the heartbeat", async () => {
     row = { ...row!, version: "1.2.3", hostname: "pc", discovered_queues: [{ windowsQueueName: "q" }] };
     const agent = await authenticateAgentRequest(req(`a1.${secret}`));

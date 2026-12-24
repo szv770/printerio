@@ -265,7 +265,11 @@ type RequeueActor = { type: "user"; id: string } | { type: "system" };
 
 /**
  * failed -> approved, the retry edge. Guarded on the job still being failed with the attempt count we saw, and
- * refused once attempts are used up. Never touches quota (the reservation is kept) and clears the lease so the
+ * refused once attempts are used up.
+ *
+ * A PERSON's retry writes its history event FIRST and throws if that fails: the claim tells the Agent the latest such
+ * event, and a job claimed without it would be taken for an automatic re-queue and not printed. An extra history line
+ * when the update then matches nothing is harmless. Never touches quota (the reservation is kept) and clears the lease so the
  * normal claim loop picks the job up. Returns whether THIS call re-queued it.
  */
 export async function requeueFailedJob(
@@ -274,6 +278,18 @@ export async function requeueFailedJob(
   actor: RequeueActor,
 ): Promise<boolean> {
   if (job.attempt_count >= job.max_attempts) return false;
+  const logRetry = () =>
+    service.from("print_job_events").insert({
+      job_id: job.id,
+      event_type: "RETRY_SCHEDULED",
+      actor_type: actor.type,
+      actor_id: actor.type === "user" ? actor.id : null,
+      metadata: { attempt: job.attempt_count + 1, of: job.max_attempts, automatic: actor.type === "system" },
+    });
+  if (actor.type === "user") {
+    const { error: logError } = await logRetry();
+    if (logError) throw new Error(`could not record the retry: ${logError.message}`);
+  }
   let update = service
     .from("print_jobs")
     .update({ status: "approved", lease_owner_agent_id: null, lease_expires_at: null, error_message: null })
@@ -285,13 +301,7 @@ export async function requeueFailedJob(
   const { data, error } = await update.select("id");
   if (error || !data || data.length === 0) return false;
 
-  await service.from("print_job_events").insert({
-    job_id: job.id,
-    event_type: "RETRY_SCHEDULED",
-    actor_type: actor.type,
-    actor_id: actor.type === "user" ? actor.id : null,
-    metadata: { attempt: job.attempt_count + 1, of: job.max_attempts, automatic: actor.type === "system" },
-  });
+  if (actor.type === "system") await logRetry();
   return true;
 }
 
@@ -307,7 +317,13 @@ export async function retryOwnJob(service: Client, ref: OwnerRef): Promise<JobAc
     return { ok: false, error: "The stored copy of this document was deleted, so it can't be tried again. Upload it again to print." };
   }
 
-  const queued = await requeueFailedJob(service, job, { type: "user", id: ref.userId });
+  let queued: boolean;
+  try {
+    queued = await requeueFailedJob(service, job, { type: "user", id: ref.userId });
+  } catch (err) {
+    logger.error("retry job failed", { jobId: ref.jobId, error: err instanceof Error ? err.message : String(err) });
+    return { ok: false, error: "Could not try this job again right now. Try again in a moment." };
+  }
   if (!queued) return { ok: false, error: "This job just changed. Refresh the page and try again." };
   return { ok: true, message: "Queued again. It will print as soon as the print computer picks it up." };
 }

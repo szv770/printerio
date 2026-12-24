@@ -64,6 +64,7 @@ function world(kind: Path) {
     rawResult: undefined as undefined | (() => unknown),
     windowsResult: undefined as undefined | (() => unknown),
     preSendFailure: null as unknown,
+    downloadUrlFailure: null as unknown,
 
     reachable() {
       if (w.offline) throw new CloudNetworkError("offline");
@@ -124,6 +125,7 @@ function cloudFor(w: World): CloudClient {
       return { ok: true as const, leaseExpiresAt: new Date(w.leaseEnd).toISOString(), personRetry: w.personRetry };
     },
     async getDownloadUrl(jobId: string) {
+      if (w.downloadUrlFailure) throw w.downloadUrlFailure;
       w.reachable();
       owned();
       if (w.status !== "claimed") throw new CloudApiError("wrong state", "wrong_state", 409);
@@ -344,6 +346,30 @@ describe.each<Path>(["raw", "windows"])("never twice, %s path", (kind) => {
     expect(w.now - started).toBeGreaterThan(0);
     expect(w.now - started).toBeLessThanOrEqual(6_000);
     w.offline = false;
+    await orch.pollClaimableJobs();
+    expect(w.sends).toBe(1);
+    expect(w.status).toBe("completed");
+  });
+
+  it("the website's database drops before the send (5xx on every report): prints once", async () => {
+    const w = world(kind);
+    w.preSendFailure = new CloudApiError("Failed to read the job.", "internal_error", 500);
+    const { orch } = agent(w);
+    await orch.pollClaimableJobs();
+    w.preSendFailure = null;
+    await orch.pollClaimableJobs();
+    expect(w.sends).toBe(1);
+    expect(w.status).toBe("completed");
+  });
+
+  it("5xx while asking for the download link: the job waits instead of failing, then prints once", async () => {
+    const w = world(kind);
+    w.downloadUrlFailure = new CloudApiError("Failed to read the job.", "internal_error", 500);
+    const { orch } = agent(w);
+    await orch.pollClaimableJobs();
+    expect(w.status).toBe("approved");
+    w.downloadUrlFailure = null;
+    w.now += 60_000;
     await orch.pollClaimableJobs();
     expect(w.sends).toBe(1);
     expect(w.status).toBe("completed");
