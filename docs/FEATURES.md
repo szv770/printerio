@@ -111,6 +111,8 @@ a hosted option that needs no server in the building. Pricing and billing do not
 |---|---|
 | Sign in with an emailed link; sign-in code box for a different browser | Built, testing |
 | Sign in with Google (any Google account; it gives no access without an invite or an allowed domain). The button switches itself on when the Google provider is enabled in Supabase (no setting on the PC); on an invite link it comes first and the invite is kept. | Built, testing. Not tried yet with a real Google account |
+| New members choose a display name once, right after joining (prefilled from Google); their print code is made from it | Built, testing |
+| Privacy Policy and Terms of Service pages (`/privacy`, `/terms`), linked from the home, sign-in and invite pages | Built, testing |
 | Presets: each person saves their own named print settings (copies, sides, booklet, staple, colour, paper size and type, hole punch; never pages), up to 8. On the Print page: tap one to set everything, "Save these settings" with a suggested name, Edit to remove. On Home they open the Print page already set. Nobody else sees them, admins included (migration 0065, own-rows-only RLS) | Built, testing. Not yet used on a real device |
 | Look, per device: Light / Dark / Same as phone, and Larger text, under Profile ("For this device only", saved in the browser, applied before the page draws). On a computer, admins see one Print button (the sidebar) instead of two | Built, testing. Not yet seen on a real device |
 | Job page: while a job waits, "Waiting for the printer" says how many jobs are ahead on the same printer ("2 jobs ahead of yours", "Yours is next"). Only the number is shown, never whose jobs; it refreshes with the page | Built, testing. Not yet seen with a real queue |

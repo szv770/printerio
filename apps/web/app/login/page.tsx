@@ -39,7 +39,8 @@ export default async function LoginPage({
         </div>
         <MagicLinkForm />
         <p className="mt-4 text-xs text-[var(--color-muted)]">
-          <a className="underline" href={routes.privacy}>Privacy</a> · <a className="underline" href={routes.terms}>Terms</a>
+          By signing in you agree to the <a className="underline" href={routes.terms}>Terms of Service</a> and{" "}
+          <a className="underline" href={routes.privacy}>Privacy Policy</a>.
         </p>
       </Card>
     </main>

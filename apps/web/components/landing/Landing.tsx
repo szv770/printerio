@@ -120,6 +120,10 @@ export function Landing({ signedIn = false }: { signedIn?: boolean }) {
 
       <footer className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-6 text-sm text-[var(--ink-2)] sm:px-6">
         <span>Printio</span>
+        <span className="flex gap-4">
+          <a className="underline" href={routes.privacy}>Privacy Policy</a>
+          <a className="underline" href={routes.terms}>Terms of Service</a>
+        </span>
         <span>Made by TachTach Screens</span>
       </footer>
     </div>

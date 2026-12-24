@@ -35,6 +35,16 @@ describe("/go sends each person to their own home", () => {
       expect(await where()).toBe("/admin");
     }
   });
+  it("someone who just joined (no print code yet), any role: choose a name first", async () => {
+    for (const role of ["org_admin", "student"]) {
+      getCurrentSession.mockResolvedValue({ membership: { role, user_code: null } });
+      expect(await where()).toBe("/welcome");
+    }
+  });
+  it("an existing member (has a print code) is never asked", async () => {
+    getCurrentSession.mockResolvedValue({ membership: { role: "student", user_code: "ML" } });
+    expect(await where()).toBe("/home");
+  });
   it("everyone else: their dashboard", async () => {
     getCurrentSession.mockResolvedValue({ membership: { role: "staff" } });
     expect(await where()).toBe("/home");

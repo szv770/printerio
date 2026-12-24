@@ -75,6 +75,10 @@ export function JoinCard({
             <MagicLinkForm inviteCode={code} />
             {!googleEnabled && orDivider}
             {!googleEnabled && <GoogleSignInButton enabled={false} />}
+            <p className="text-center text-xs text-[var(--color-muted)]">
+              By signing in you agree to the <a className="underline" href={routes.terms}>Terms of Service</a> and{" "}
+              <a className="underline" href={routes.privacy}>Privacy Policy</a>.
+            </p>
           </div>
         )}
       </Card>

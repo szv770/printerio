@@ -4,6 +4,7 @@ import { GroupsPreview, InvitesPreview, SetupStatusPreview, MemberAccessPreview,
 import { ActivityPreview, AllJobsPreview, ApprovalsPreview, FilesPreview, LimitsPreview, ReportsPreview, RulesPreview } from "./admin-b";
 import { SetupWizard } from "@/app/admin/printers/setup/SetupWizard";
 import { JoinCard } from "@/app/join/JoinCard";
+import { WelcomeCard } from "@/app/welcome/WelcomeCard";
 import { PwaPreviewSection } from "./pwa";
 import { DailyStudyPreview } from "./daily";
 import { BookletPreviewSection } from "./booklet";
@@ -40,6 +41,8 @@ export default async function PreviewPage({
       );
     case "join":
       return <JoinCard code="a1b2c3d4e5f6" orgName="Beth Rivkah" problem={variant === "google" ? undefined : variant} googleEnabled={variant === "google"} />;
+    case "welcome":
+      return <WelcomeCard suggestedName="Mendel Levi" />;
     case "daily":
       return <DailyStudyPreview />;
     case "pwa":

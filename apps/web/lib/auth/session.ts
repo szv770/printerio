@@ -23,7 +23,7 @@ export type SessionProfile = Pick<
 >;
 export type SessionMembership = Pick<
   Tables<"organization_members">,
-  "user_id" | "organization_id" | "role" | "status" | "department" | "early_tools"
+  "user_id" | "organization_id" | "role" | "status" | "department" | "early_tools" | "user_code"
 >;
 
 /**
@@ -63,7 +63,7 @@ export const getCurrentSession = cache(async function getCurrentSession(): Promi
 
   const { data: membership, error: membershipError } = await supabase
     .from("organization_members")
-    .select("user_id, organization_id, role, status, department, early_tools")
+    .select("user_id, organization_id, role, status, department, early_tools, user_code")
     .eq("user_id", user.id)
     .eq("status", "active")
     .limit(1)

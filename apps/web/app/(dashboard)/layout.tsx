@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/lib/auth/session";
+import { needsWelcome } from "@/lib/auth/welcome";
 import { routes } from "@/lib/routes";
 import { AppShell } from "@/components/shell/AppShell";
 
@@ -10,6 +11,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const session = await getCurrentSession();
   if (!session) redirect(routes.login);
   if (!session.membership) redirect(routes.noAccess);
+  if (needsWelcome(session.membership)) redirect(routes.welcome);
 
   return <AppShell session={{ ...session, membership: session.membership }}>{children}</AppShell>;
 }
