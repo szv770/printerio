@@ -64,7 +64,7 @@ Both databases get the same numbered migrations; CI fails when one is behind. Ea
 - Being a platform owner never comes from a school's admin page; the first one is set directly in the database.
 
 **Build order** (each a small pull request)
-- D1. Page 1 and 2, looking only, with the tight sign-in; remove the "join" button. Useful now, on beta, with MLM as the one school.
+- D1. Page 1 and 2, looking only, with the tight sign-in; remove the "join" button. Useful now, on beta, with MLM as the one school. **Built, testing** (migration 0066; disk space left is not collected yet).
 - D2. The apply page, applications, add a school, pause, support access, adding a developer or secretary. Before the pretend school.
 - D3. Health and alerts. Before the first outside school.
 - D4. Updates page, together with signed updates (phase 5).

@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { resolveShell, roleLabel } from "@/lib/nav";
+import { isTeamRole } from "@/lib/platform/roles";
 import type { SessionWithMembership } from "@/lib/auth/session";
 import { AdminFrame } from "./AdminFrame";
 import { MemberHeader } from "./MemberHeader";
@@ -17,7 +18,8 @@ export async function AppShell({
   session: SessionWithMembership;
   children: React.ReactNode;
 }) {
-  const isSuperAdmin = session.profile.platform_role === "super_admin";
+  // Anybody on the platform team gets the "Platform" link; /platform itself checks the role and the second step.
+  const isSuperAdmin = isTeamRole(session.profile.platform_role);
 
   const user = {
     name: session.profile.display_name,

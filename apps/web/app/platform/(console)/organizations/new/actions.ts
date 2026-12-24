@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requirePlatformRole } from "@/lib/auth/session";
+import { requirePlatformRole } from "@/lib/platform/access";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { describeDatabaseError } from "@/lib/action-errors";
 import { parseAllowedDomainsInput } from "@/lib/auth/domains";
@@ -18,21 +18,20 @@ export interface CreateOrganizationActionState {
  * tables lib/auth/bootstrap.ts's single-org bootstrap path also creates
  * together (read there for exactly what a correctly-initialized org needs;
  * that file itself is left untouched). Deliberately does NOT also create a
- * first org_admin membership - unlike the bootstrap path, this platform
- * console separates "create the organization" from "become a member of it"
- * (see JoinOrganizationButton/app/platform/actions.ts), so a super_admin can
- * create an org for a customer without themselves becoming a member of it.
+ * membership of any kind: the platform team never becomes a member of a
+ * school by creating it (support access needs the school's permission and is
+ * not built yet).
  *
  * Both inserts go through the service-role client: organizations has no
  * insert policy for authenticated clients at all (see
  * supabase/migrations/0006_rls_policies.sql) - creating one is meant to be
- * possible only through this exact, audited, requirePlatformRole()-gated path.
+ * possible only through this exact, audited, Owner-only path.
  */
 export async function createOrganizationAction(
   _prev: CreateOrganizationActionState,
   formData: FormData,
 ): Promise<CreateOrganizationActionState> {
-  const session = await requirePlatformRole();
+  const session = await requirePlatformRole(["super_admin"]);
 
   const parsed = parseOrganizationInput(String(formData.get("name") ?? ""), String(formData.get("slug") ?? ""));
   if ("field" in parsed) return { error: parsed.message };
@@ -96,7 +95,5 @@ export async function createOrganizationAction(
   }
 
   revalidatePath(routes.platform);
-  return {
-    success: `Created ${org.name}. Use "Join organization as admin" from the Overview page, or have an invited admin sign in, to add a first admin.`,
-  };
+  return { success: `Created ${org.name}. It has no admin yet.` };
 }

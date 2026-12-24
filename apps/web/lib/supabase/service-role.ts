@@ -20,15 +20,12 @@ import { getPublicEnv, getServiceRoleEnv } from "@/lib/env";
  *     own session cannot refund the submitter. Strictly a decrease, on a job
  *     row already verified server-side to be in the caller's organization -
  *     see the comment at that call site.
- *   - the /platform super-admin console (app/platform/**): every cross-org
- *     read (the Overview page's per-organization stats), organization
- *     creation, super_admin promotion/demotion (RLS-blocked entirely for
- *     authenticated clients - see private.prevent_platform_role_escalation),
- *     and a super_admin self-granting org_admin access to a specific
- *     organization ("Join organization as admin"). Every one of these calls
- *     MUST sit behind requirePlatformRole() (lib/auth/session.ts) and only
- *     ever run in a Server Component or Server Action - never anything
- *     client-bundled.
+ *   - the /platform dashboard (app/platform/**): the cross-school reads, school
+ *     creation and changes to profiles.platform_role (RLS-blocked entirely for
+ *     authenticated clients - see private.prevent_platform_role_escalation).
+ *     Every one of these calls MUST sit behind requirePlatformRole()
+ *     (lib/platform/access.ts) and only ever run in a Server Component or
+ *     Server Action - never anything client-bundled.
  *
  *   - ALL writes to print_jobs, monthly_usage (adjust_monthly_usage) and the
  *     print-jobs Storage bucket (migration 0034 removes members' and approvers'

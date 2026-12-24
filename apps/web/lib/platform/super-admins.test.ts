@@ -11,7 +11,7 @@ describe("checkSuperAdminDemotion", () => {
   it("blocks demoting the last remaining super admin", () => {
     const result = checkSuperAdminDemotion({ targetUserId: "u2", actingUserId: "u1", totalSuperAdmins: 1 });
     expect(result.allowed).toBe(false);
-    expect(result.reason).toMatch(/last super admin/i);
+    expect(result.reason).toMatch(/last owner/i);
   });
 
   it("allows demoting someone else when more than one super admin remains", () => {

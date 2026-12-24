@@ -22,7 +22,7 @@ function make(opts: { memberIds?: string[]; superIds?: string[]; deleteError?: b
       return ok(ids.filter((i) => memberIds.includes(i)).map((user_id) => ({ user_id })));
     }
     if (c.table === "profiles" && c.op === "select") {
-      const ids = (c.filters.find((f) => f[0] === "in")?.[2] as string[]) ?? [];
+      const ids = (c.filters.find((f) => f[0] === "in" && f[1] === "id")?.[2] as string[]) ?? [];
       return ok(ids.filter((i) => superIds.includes(i)).map((id) => ({ id })));
     }
     return ok();

@@ -1,4 +1,5 @@
 import "server-only";
+import { TEAM_ROLES } from "@/lib/platform/roles";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /**
@@ -37,7 +38,7 @@ export async function findUnmatchedSignups(admin: SupabaseClient): Promise<Unmat
     const chunk = ids.slice(i, i + 100);
     const [members, supers] = await Promise.all([
       admin.from("organization_members").select("user_id").in("user_id", chunk),
-      admin.from("profiles").select("id").in("id", chunk).eq("platform_role", "super_admin"),
+      admin.from("profiles").select("id").in("id", chunk).in("platform_role", [...TEAM_ROLES]),
     ]);
     if (members.error) throw members.error;
     if (supers.error) throw supers.error;

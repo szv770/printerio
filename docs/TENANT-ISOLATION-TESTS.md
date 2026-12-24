@@ -72,6 +72,15 @@ Each is marked `it.fails` plus a "still reproducible" case, so CI is green while
 
 Observations, not gaps: `agents.enrollment_code` is stored in plain text and shown to the school's admins on purpose; `adjust_monthly_usage`, `claim_invitation_use` and `join_org_by_domain` take organization/user/invitation ids from their arguments, which is safe only because just the service role can execute them (asserted).
 
+## The platform dashboard (0066)
+
+`platform-team.db.test.ts`: no signed-in caller (school admin, approver, member, or a platform owner, developer
+or secretary) can execute the two dashboard functions or give anybody a platform role; developer and secretary
+get no extra rows; a school admin can neither see nor forge the "viewed a school" records.
+`lib/db-test/platform-page-data.db.test.ts` checks that the data the pages receive names no document or person.
+The second sign-in step and the roles are website rules: `lib/platform/access.test.ts`,
+`app/platform/platform-actions.test.ts` and `platform-guard.test.ts` (fails when a page or action has no check).
+
 ## What is NOT covered (cannot be tested in PGlite, or is outside the database rules)
 
 - **The server code uses the service role** for most writes, which bypasses every rule tested here. Isolation there depends on each route/action checking the caller's school; this test cannot see it. (Every route would need its own test, or move reads and writes to the user's own session.)
