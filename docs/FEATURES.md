@@ -57,6 +57,7 @@ a hosted option that needs no server in the building. Pricing and billing do not
 | Print from the normal Print button on iPhone (AirPrint profile) | Proven |
 | Print from the normal Print button on Mac (Terminal or IP tab steps) | Built, testing |
 | Print from the normal Print button on Chromebook (protocol must be IPPS) | Proven (6 finished jobs, seen 2026-12-25) |
+| A short "Get started" list on a member's Home that ticks itself (print something; print from your phone or computer), can be hidden, and Home shows one prompt at a time | Built, testing |
 | Clearer screens: Help opens on screen with short answers for the page you are on; a new print server shows its setup code at once; a five-step admin checklist in plain words; on a phone the print bar waits for a file; no icon names in the Library | Built, testing |
 | Upload and print a PDF on the website, with page ranges and a preview | Proven |
 | Files live on the organization's own print server, not in Supabase: uploads, print-ready PDFs, conversions and fonts are kept on its disk (one or more drives; 1 GB always left free, and when the disk is that full a job still prints from the reserve and its file is deleted right after; the folder only SYSTEM and administrators can open) and served by short-lived signed links. Big files (over about 3.5 MB) upload in resumable 8 MB pieces with a progress bar; a dropped connection resumes where it stopped, and every failure names its cause (connection dropped at 60%, link ran out, disk full). Largest file 100 MB by default, 1-200 MB in Admin > Settings. Old files in Supabase are moved over by the nightly cleanup | Built, testing. Unit tests only: not yet run on the PC, not tried with a real big upload or a print from it |
@@ -172,7 +173,7 @@ a hosted option that needs no server in the building. Pricing and billing do not
 | Home page demo: optional synthesized sound (off by default) timed to the staple and fold | Built, testing, needs an ear-check |
 | Home page: an 8 page booklet you can flip through, English and Hebrew (mirrored) | Built, testing |
 | "I have an invite" box on /join: paste an invite link or code | Built, testing |
-| Guided tour for new users | Switched off until it is rebuilt |
+| Guided tour (members 4 steps, admins 5), offered once and replayed from Help | Built, switched off until the owner has looked at every step |
 
 ### Planned (see `docs/ROADMAP.md`)
 

@@ -94,7 +94,7 @@ export default async function AdminOverviewPage() {
             .limit(DEVICE_CAP)
         : Promise.resolve(null),
       isOrgAdmin
-        ? supabase.from("organization_members").select("id", { count: "exact", head: true }).eq("organization_id", orgId)
+        ? supabase.from("organization_members").select("user_id", { count: "exact", head: true }).eq("organization_id", orgId)
         : Promise.resolve(null),
       isOrgAdmin
         ? supabase.from("print_policies").select("id", { count: "exact", head: true }).eq("organization_id", orgId)

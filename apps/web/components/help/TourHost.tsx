@@ -40,6 +40,8 @@ const HEADER = 72;
 
 /** Scroll so the target is in view with room for the card above or below it. Fixed bars do not move and need nothing. */
 function bringIntoView(el: HTMLElement, cardHeight: number, viewHeight: number) {
+  // First inside its own scrolling box (the admin side menu on a short screen).
+  el.scrollIntoView({ block: "nearest", inline: "nearest" });
   const r = el.getBoundingClientRect();
   const roomBelow = viewHeight - r.bottom;
   const roomAbove = r.top;
@@ -76,7 +78,7 @@ function Tour({ steps, step }: { steps: TourStep[]; step: number }) {
       const el = current ? visibleTarget(current) : null;
       if (!el) {
         tries += 1;
-        if (tries < 12) {
+        if (tries < 30) { // about 4.5 s, for a slow page
           timer = setTimeout(measure, 150);
           return;
         }
@@ -194,7 +196,7 @@ function Tour({ steps, step }: { steps: TourStep[]; step: number }) {
 
   return createPortal(
     // Catches taps outside the card so the page is not used by accident; Skip and Esc are the ways out.
-    <div className="fixed inset-0 z-[100] touch-none" data-testid="tour">
+    <div className={`fixed inset-0 z-[100] touch-none ${ready ? "" : "pointer-events-none"}`} data-testid="tour">
       {shown ? (
         <div
           aria-hidden="true"
@@ -210,7 +212,7 @@ function Tour({ steps, step }: { steps: TourStep[]; step: number }) {
         aria-label="Tour"
         aria-describedby="tour-text"
         className="absolute flex w-[min(20rem,calc(100%-1rem))] flex-col gap-3 overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 text-[var(--color-text)] shadow-2xl"
-        style={place ? { top: place.top, left: place.left, maxHeight: place.maxHeight } : { top: 0, left: 0, visibility: "hidden" }}
+        style={place ? { top: place.top, left: place.left, maxHeight: place.maxHeight } : { top: 0, left: 0, opacity: 0 }}
       >
         <p className="text-[13px] text-[var(--color-muted)]">{shown ? `${shown.index + 1} of ${shown.total}` : " "}</p>
         <p id="tour-text" aria-live="polite" className="printio-text text-base font-semibold [text-wrap:balance]">

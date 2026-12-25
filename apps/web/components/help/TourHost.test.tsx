@@ -22,7 +22,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const later = () => act(() => void vi.advanceTimersByTime(3000));
+const later = () => act(() => void vi.advanceTimersByTime(8000));
 
 /** A student Home with the phone step's targets missing. */
 function Home({ path = "/home" }: { path?: string }) {
