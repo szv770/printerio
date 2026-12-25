@@ -106,7 +106,9 @@ export function shareNotice(code: string | null, limitBytes: number): string | n
     case "many":
       return "Printio prints one file at a time. Share just one.";
     case "nofile":
-      return "Printio did not receive a file. Try sharing it again.";
+      // Chrome 153+ dropped shared files for icons installed before the late-October 2026 fix (crbug.com/561685220): the
+      // fix is in the installed icon, so a reinstall is the cure.
+      return "Your phone opened Printio but did not send the file. Remove Printio from your phone, install it again from Chrome, then share again. For now, choose the file below.";
     case "storage":
       return "Your browser would not hold the file. Choose it with the button below instead.";
     default:

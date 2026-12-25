@@ -33,7 +33,7 @@ export const TOUR_HOME: Record<TourVariant, string> = { student: "/home", admin:
 export const TOURS: Record<TourVariant, TourStep[]> = {
   student: [
     { text: "Print a file from here.", targets: [at("home-print-cta")] },
-    { text: "Use your phone's normal Print button. Set it up here.", targets: [at("home-setup-phone"), at("nav-devices")] },
+    { text: "Print from any app with its Print button. Set it up here.", targets: [at("home-setup-phone"), at("nav-devices")] },
     { text: "See if it printed.", targets: [at("nav-my-jobs")] },
     { text: "Stuck? Tap Help.", targets: [at("help-button")] },
   ],
@@ -66,6 +66,7 @@ export const HELP_TOPICS = {
   devices: [
     { q: "How do I set up my phone?", a: "Press Set up this phone, or Set up this computer, and follow the pictures. For another one, press I'm setting up something else." },
     { q: "Nothing printed.", a: "Look in My jobs. If your file is there, open it to see why. If it is not there, it never arrived: try another Wi-Fi, or print from this website." },
+    { q: "How do I share a file to Printio on Android?", a: "Install Printio from Chrome first: open the menu, then Install app. Then open your file, press Share and choose Printio. If the file does not arrive, remove Printio from the phone and install it again." },
   ],
   overview: [
     { q: "What do I set up first?", a: "Follow Finish setting up at the top of the Overview page, from the top down." },
