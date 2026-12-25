@@ -49,6 +49,8 @@ export interface FileStoreOptions {
   /** Absolute origin for signed links (the agent needs one); defaults to NEXT_PUBLIC_APP_URL. */
   publicOrigin?: string | null;
   now?(): number;
+  /** Overridable in tests (a locked file on Windows). */
+  rename?: typeof rename;
 }
 
 export const DISK_FULL_MESSAGE = "The print server's disk is full, so Printio cannot save this file. Ask your Printio admin to free up space.";
@@ -73,6 +75,21 @@ async function exists(p: string): Promise<boolean> {
     return (await stat(p)).isFile();
   } catch {
     return false;
+  }
+}
+
+const RENAME_WAITS_MS = [50, 100, 200, 400, 800, 1500];
+const errorCode = (err: unknown) => (err as NodeJS.ErrnoException | null)?.code;
+
+/** On Windows a virus scanner may hold a just-written file for a moment, and the rename is refused: try again. */
+async function renameWithRetry(from: string, to: string, doRename: typeof rename): Promise<void> {
+  for (let i = 0; ; i++) {
+    try {
+      return await doRename(from, to);
+    } catch (err) {
+      if (!["EPERM", "EACCES", "EBUSY"].includes(errorCode(err) ?? "") || i >= RENAME_WAITS_MS.length) throw err;
+      await new Promise((r) => setTimeout(r, RENAME_WAITS_MS[i]));
+    }
   }
 }
 
@@ -107,6 +124,7 @@ export function createFileStore(opts: FileStoreOptions = {}) {
   const floor = Math.min(reserve, opts.floorBytes ?? floorFromEnv());
   const freeBytes = opts.freeBytes ?? defaultFreeBytes;
   const now = opts.now ?? Date.now;
+  const moveIntoPlace = (from: string, to: string) => renameWithRetry(from, to, opts.rename ?? rename);
   const origin = (opts.publicOrigin === undefined ? process.env.NEXT_PUBLIC_APP_URL : opts.publicOrigin)?.replace(/\/+$/, "") ?? "";
 
   /** The disk path of an existing key, searching every root, or null. */
@@ -131,10 +149,21 @@ export function createFileStore(opts: FileStoreOptions = {}) {
   async function uploadOffset(bucket: FileBucketName, key: string, size: number): Promise<number> {
     if (await locate(bucket, key)) return size;
     for (const root of roots) {
+      const target = diskPath(root, bucket, key);
+      let received: number;
       try {
-        return (await stat(`${diskPath(root, bucket, key)}.part`)).size;
+        received = (await stat(`${target}.part`)).size;
       } catch {
-        /* not in this root */
+        continue; // not in this root
+      }
+      if (received < size) return received;
+      // Every byte is here but the last rename failed. Finish it now; if it still cannot be done, ask for the last byte
+      // again, so the upload is never called complete while the file is not in place.
+      try {
+        await moveIntoPlace(`${target}.part`, target);
+        return size;
+      } catch {
+        return (await exists(target)) ? size : size - 1;
       }
     }
     return 0;
@@ -165,7 +194,7 @@ export function createFileStore(opts: FileStoreOptions = {}) {
           await mkdir(path.dirname(target), { recursive: true });
           const tmp = `${target}.${randomUUID()}.part`;
           await writeFile(tmp, bytes, { flag: "wx" });
-          await rename(tmp, target);
+          await moveIntoPlace(tmp, target);
           return { data: { path: key, inReserve }, error: null };
         } catch (err) {
           return { data: null, error: { message: `Could not save the file (${(err as Error).message}).`, code: "io" } };
@@ -274,7 +303,7 @@ export function createFileStore(opts: FileStoreOptions = {}) {
        * Appends one chunk at `offset`. The offset must equal the bytes already received (a resend of an old chunk, or a gap,
        * gets `mismatch` with the real offset so the browser resumes from there). The finished file is renamed into place.
        */
-      async appendChunk(key: string, size: number, offset: number, chunk: Uint8Array): Promise<{ ok: true; offset: number; done: boolean } | { ok: false; reason: "mismatch" | "too_big" | "disk_full" | "io"; offset: number }> {
+      async appendChunk(key: string, size: number, offset: number, chunk: Uint8Array): Promise<{ ok: true; offset: number; done: boolean } | { ok: false; reason: "mismatch" | "too_big" | "disk_full" | "io"; offset: number; code?: string }> {
         const current = await uploadOffset(name, key, size);
         if (current === size) return { ok: true, offset: size, done: true };
         if (offset !== current) return { ok: false, reason: "mismatch", offset: current };
@@ -299,12 +328,12 @@ export function createFileStore(opts: FileStoreOptions = {}) {
           }
           const after = offset + chunk.byteLength;
           if (after === size) {
-            await rename(partPath, partPath.slice(0, -".part".length));
+            await moveIntoPlace(partPath, partPath.slice(0, -".part".length));
             return { ok: true, offset: size, done: true };
           }
           return { ok: true, offset: after, done: false };
-        } catch {
-          return { ok: false, reason: "io", offset: current };
+        } catch (err) {
+          return { ok: false, reason: "io", offset: current, code: errorCode(err) };
         }
       },
 

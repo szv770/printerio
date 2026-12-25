@@ -1,4 +1,5 @@
 import { mkdtemp, readdir, rm } from "node:fs/promises";
+import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -123,4 +124,33 @@ describe("chunked upload", () => {
     expect(await s.size(key)).toBe(10);
     expect(await s.appendChunk(key, 10, 10, bytes(1))).toEqual({ ok: true, offset: 10, done: true });
   });
+
+  const locked = () => Object.assign(new Error("locked"), { code: "EPERM" });
+
+  it("waits out a virus scanner holding the finished file", async () => {
+    let refusals = 2;
+    const rename = (async (from: string, to: string) => {
+      if (refusals-- > 0) throw locked();
+      await fs.rename(from, to);
+    }) as unknown as typeof fs.rename;
+    const s = createFileStore({ roots: [a], reserveBytes: 0, rename }).bucket("print-jobs");
+    const key = "gateway-intake/u1/locked-a.pdf";
+    expect(await s.appendChunk(key, 4, 0, bytes(4))).toEqual({ ok: true, offset: 4, done: true });
+    expect(await s.size(key)).toBe(4);
+  });
+
+  it("never says an upload is complete while the finished file could not be put in place", async () => {
+    let isLocked = true;
+    const rename = (async (from: string, to: string) => {
+      if (isLocked) throw locked();
+      await fs.rename(from, to);
+    }) as unknown as typeof fs.rename;
+    const s = createFileStore({ roots: [a], reserveBytes: 0, rename }).bucket("print-jobs");
+    const key = "gateway-intake/u1/locked-b.pdf";
+    expect(await s.appendChunk(key, 4, 0, bytes(4))).toMatchObject({ ok: false, reason: "io", code: "EPERM" });
+    expect(await s.uploadOffset(key, 4)).toBe(3);
+    isLocked = false;
+    expect(await s.uploadOffset(key, 4)).toBe(4);
+    expect(await s.size(key)).toBe(4);
+  }, 20_000);
 });
