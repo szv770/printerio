@@ -13,7 +13,7 @@ export function LegalContact() {
 }
 
 /** Shown on both legal pages. Change it whenever their wording changes. */
-export const LEGAL_UPDATED = "December 24, 2026";
+export const LEGAL_UPDATED = "December 25, 2026";
 
 export function LegalPage({ title, children }: { title: string; children: React.ReactNode }) {
   return (

@@ -30,6 +30,15 @@ export default function PrivacyPage() {
           <li><strong>Devices and technical information:</strong> connected devices, browser and system type, IP address, sign-in times, and security, error and activity logs.</li>
           <li><strong>Print server and printers:</strong> computer name, network addresses, software version, printer status and supplies.</li>
           <li><strong>What you tell us:</strong> messages and feedback, including when you ask for help.</li>
+          <li>
+            <strong>School applications:</strong> if you apply for your school, the school&apos;s name, your name, email, phone number if you give it, about
+            how many people and printers there are, your note, and our own notes about the application. To stop misuse we also keep a scrambled form of
+            your network address, not the address itself.
+          </li>
+          <li>
+            <strong>Billing, if your organization has a paid plan:</strong> billing contact, plan and payment records. Card details go to a payment
+            company, not to us.
+          </li>
         </LegalList>
       </LegalSection>
 
@@ -45,7 +54,12 @@ export default function PrivacyPage() {
         <LegalList>
           <li>To provide, maintain, troubleshoot and improve the Service, and to print what you send.</li>
           <li>To apply your organization&apos;s rules, limits, approvals and reports.</li>
-          <li>To send sign-in emails and service messages.</li>
+          <li>To send sign-in emails and service messages, such as a notice that a print server is offline.</li>
+          <li>To answer school applications, set up schools, and handle billing where it applies.</li>
+          <li>
+            To find and fix faults early. Automated tools, including artificial intelligence, may check technical information such as server status and
+            kinds of errors. We do not give them your documents, file names or people&apos;s names for this.
+          </li>
           <li>To keep the Service safe, prevent misuse, and enforce our terms.</li>
           <li>To follow the law and protect the rights, property and safety of people, organizations and the Service.</li>
           <li>To understand use in combined form that does not identify you.</li>
@@ -60,12 +74,15 @@ export default function PrivacyPage() {
           </li>
           <li><strong>People near the printer.</strong> Printed pages can be seen or taken by others, and may carry your print code.</li>
           <li>
-            <strong>Us.</strong> We may access information, including documents, when reasonably needed to run, secure or fix the Service, to help
-            you or your organization, or to follow the law.
+            <strong>Us.</strong> Our team sees basic numbers for each organization, such as whether its print server is online and how many jobs were printed or
+            failed. Our support pages also show technical details, such as settings and logs, unless your organization&apos;s administrator turns that
+            off. They show people or documents only after an administrator allows it, for up to 24 hours, and what
+            our team opens or changes there is recorded for the administrator to see. Outside those pages, we may still access information, including
+            documents, when reasonably needed to run, secure or fix the Service, or to follow the law.
           </li>
           <li>
-            <strong>Service providers.</strong> Companies that supply hosting, databases, network security, email delivery and sign-in, such as
-            Supabase, Cloudflare, Google and our email provider. They may process information to provide those services. We may change providers.
+            <strong>Service providers.</strong> Companies that supply hosting, databases, network security, backups, email delivery, sign-in, fault checking and
+            payments, such as Supabase, Cloudflare, Google and our email provider. They may process information to provide those services. We may change providers.
           </li>
           <li><strong>Legal and safety reasons.</strong> When we believe in good faith that the law requires it, or that it is needed to prevent harm, fraud or misuse.</li>
           <li><strong>A change of ownership.</strong> If Printio is merged, sold, reorganized or moved to another operator, information may move with it, still protected as this policy says.</li>
@@ -88,8 +105,9 @@ export default function PrivacyPage() {
         <p>
           Accounts and job records are kept with our database provider in the United States. Documents are kept mainly on a print server, a computer
           that may be at your organization, and some may be held by our storage provider. Documents are removed after the period your
-          organization sets. Accounts, job records and logs may be kept longer, for reporting, security, disputes and legal duties. Deleted
-          information can stay in backups and logs for a time. If you use the Service from outside the United States, your information is processed
+          organization sets. Accounts, job records and logs may be kept longer, for reporting, security, disputes and legal duties. We keep
+          school applications while we answer them and set up the school, and afterwards for our records; you can ask us to delete yours. Deleted
+          information can stay in backups for up to about a year, and in logs for a time. If you use the Service from outside the United States, your information is processed
           in the United States.
         </p>
       </LegalSection>
@@ -112,7 +130,7 @@ export default function PrivacyPage() {
       <LegalSection title="10. Your choices">
         <p>
           You can change your display name in your profile, remove devices, and delete documents from your own jobs. To see, correct, export or delete
-          other information, ask your organization&apos;s administrator. Depending on where you live, you may have more rights by law, and we will
+          other information, ask your organization&apos;s administrator. If you applied for a school, email us. Depending on where you live, you may have more rights by law, and we will
           honor them. We may need to confirm who you are, and may keep what the law allows or requires.
         </p>
       </LegalSection>
