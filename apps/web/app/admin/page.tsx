@@ -7,6 +7,7 @@ import { stuckReason } from "@/lib/devices/admin";
 import { isStale } from "@/lib/home/format";
 import { buildAttentionItems, buildRightNow } from "@/lib/home/admin-home";
 import { firstName, jobMetaLine } from "@/lib/home/teacher-home";
+import { jobListBucket } from "@/lib/job-progress";
 import { AutoRefresh } from "@/components/home/AutoRefresh";
 import { BigPrintCard } from "@/components/home/BigPrintCard";
 import { NeedsAttention } from "@/components/home/NeedsAttention";
@@ -198,8 +199,8 @@ export default async function AdminOverviewPage() {
     <div>
       <AutoRefresh
         filter={`organization_id=eq.${orgId}`}
-        moving={(active.data ?? []).length > 0}
-        version={[...(active.data ?? []), ...(recent.data ?? [])].map((j) => `${j.id}:${j.status}`).join()}
+        moving={(active.data ?? []).length > 0 || (recent.data ?? []).some((j) => jobListBucket(j.status) === "active")}
+        version={[...(active.data ?? []), ...(recent.data ?? [])].map((j) => `${j.id}:${j.status}`).join() + `|${pending.count},${failed.count},${held.count},${waiting.count}`}
       />
       <PageHeader
         title={`Hi, ${firstName(session.profile.display_name, session.email)}`}
