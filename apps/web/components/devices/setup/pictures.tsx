@@ -18,7 +18,7 @@ function Spot({ tag, children, className = "", round = "rounded-lg" }: { tag: st
 const box = "rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]";
 const Row = ({ children, faded = false, end }: { children: ReactNode; faded?: boolean; end?: ReactNode }) => (
   <div className={`${box} flex min-h-11 items-center justify-between gap-2 px-3 py-2 ${faded ? "text-[var(--color-faint)]" : ""}`}>
-    <span className="min-w-0">{children}</span>
+    <span className="min-w-0 flex-1">{children}</span>
     {end}
   </div>
 );
@@ -99,7 +99,7 @@ function Alert({ text, choices, spot, tag }: { text: string; choices: string[]; 
   return (
     <div className={`${box} p-3 text-center`}>
       <p className="[text-wrap:balance]">{text}</p>
-      <div className="mt-4 flex justify-center gap-3">
+      <div className="mt-7 flex justify-center gap-3">
         {choices.map((c) =>
           c === spot ? (
             <Spot key={c} tag={tag} className="!mt-0" round="rounded-full">
@@ -166,7 +166,7 @@ function drawing(id: PictureId, hostname: string): ReactNode {
     case "win-device-type":
       return (
         <Dialog heading="Type a printer hostname or IP address" footer={<Buttons spot="3. Next" />}>
-          <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-2 gap-y-6 pt-4">
+          <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-2 gap-y-6 pt-6">
             <span>Device type:</span>
             <Spot tag="1. Choose IPP Device" className="!mt-0">
               <Box strong>

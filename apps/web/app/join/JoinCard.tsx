@@ -1,6 +1,6 @@
 import { Printer, TriangleAlert } from "lucide-react";
 import { routes } from "@/lib/routes";
-import { Card, ButtonLink } from "@/components/ui";
+import { Card, ButtonLink, Sentences } from "@/components/ui";
 import { MagicLinkForm } from "@/app/login/MagicLinkForm";
 import { GoogleSignInButton } from "@/app/login/GoogleSignInButton";
 import { RememberInvite } from "./RememberInvite";
@@ -42,18 +42,19 @@ export function JoinCard({
           {p ? (
             <>
               <h1 className="text-xl font-semibold">{p.title}</h1>
-              <p className="mt-2 text-sm text-[var(--color-muted)]">{p.body}</p>
+              <p className="printio-text mt-2 text-sm text-[var(--color-muted)]">
+                <Sentences>{p.body}</Sentences>
+              </p>
             </>
           ) : (
             <>
               <h1 className="text-xl font-semibold">
                 {orgName ? `You're invited to print at ${orgName}` : "You're invited to print with Printio"}
               </h1>
-              <p className="mt-2 text-sm text-[var(--color-muted)]">
-                {googleEnabled
-                  ? "Use your school or personal Google account, or type your email and we'll send you a sign-in link."
-                  : "Type your email and we'll send you a sign-in link."}{" "}
-                Your invite is already filled in.
+              <p className="printio-text mt-2 text-sm text-[var(--color-muted)]">
+                <Sentences>
+                  {`${googleEnabled ? "Use your school or personal Google account, or type your email and we'll send you a sign-in link." : "Type your email and we'll send you a sign-in link."} Your invite is already filled in.`}
+                </Sentences>
               </p>
             </>
           )}

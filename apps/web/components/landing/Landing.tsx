@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Check, FlaskConical } from "lucide-react";
+import { Sentences } from "@/components/ui/Sentences";
 import { landingDevices } from "@/lib/landing-content";
 import { routes } from "@/lib/routes";
 import { BookletDemo } from "./BookletDemo";
@@ -39,15 +40,15 @@ export function Landing({ signedIn = false, applications = false }: { signedIn?:
           <div className={styles.halftone} aria-hidden="true" />
           <div className="relative mx-auto grid max-w-6xl gap-6 px-4 pt-6 pb-14 sm:px-6 lg:grid-cols-[1.25fr_1fr] lg:gap-x-12 lg:gap-y-10 lg:pt-10 lg:pb-20">
             <h1 className={`${styles.display} text-[clamp(2.3rem,6vw,4.25rem)] font-extrabold leading-[1.02] lg:col-start-1 lg:row-start-1 lg:self-end`}>
-              Press Print. It comes out of the right printer.
+              <Sentences>Press Print. It comes out of the right printer.</Sentences>
             </h1>
             {/* On a phone the demo comes straight after the headline, so the page is visible without scrolling. */}
             <div className="order-2 lg:order-none lg:col-span-2 lg:row-start-2">
               <HeroDemo />
             </div>
             <div className="order-3 lg:order-none lg:col-start-2 lg:row-start-1 lg:self-end">
-              <p className="max-w-md text-[1.0625rem] leading-7 text-[var(--ink-2)]">
-                Your school or office printer, in everyone&apos;s normal Print menu. With rules, approvals and real booklets.
+              <p className="printio-text max-w-md text-[1.0625rem] leading-7 text-[var(--ink-2)]">
+                <Sentences>{"Your school or office printer, in everyone's normal Print menu. With rules, approvals and real booklets."}</Sentences>
               </p>
               <div className="mt-5 flex flex-wrap gap-3">
                 <Link href={primary.href} className={`${btnBase} bg-[var(--blue)] text-white hover:bg-[#0752b3] focus-visible:outline-[var(--blue)]`}>

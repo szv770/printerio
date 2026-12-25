@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Download, Share } from "lucide-react";
 import { LogoMark } from "@/components/shell/Logo";
-import { Button } from "@/components/ui";
+import { Button, Sentences } from "@/components/ui";
 import { dismissInstallCard, promptInstall } from "@/lib/pwa/install-prompt";
 import type { InstallMode } from "@/lib/pwa/install";
 import { useInstallMode } from "./useInstallFacts";
@@ -59,8 +59,11 @@ export function InstallCard({
           Install Printio
         </button>
         {mode === "ios" && open && (
-          <p className="px-3 pb-2 text-sm leading-5 text-[var(--color-text-2)]">
-            {IOS_STEPS} <span className="text-[var(--color-muted)]">{IOS_NO_SHARE}</span>
+          <p className="printio-text px-3 pb-2 text-sm leading-5 text-[var(--color-text-2)]">
+            {IOS_STEPS}{" "}
+            <span className="text-[var(--color-muted)]">
+              <Sentences>{IOS_NO_SHARE}</Sentences>
+            </span>
           </p>
         )}
       </div>
@@ -77,8 +80,8 @@ export function InstallCard({
         <h2 className="text-[15px] font-bold tracking-[-0.01em]">Keep Printio on your home screen</h2>
         {mode === "prompt" ? (
           <>
-            <p className="mt-1 text-sm leading-5 text-[var(--color-text-2)]">
-              It opens like an app. Then in Files, Drive or Gmail, tap Share and choose Printio to send a PDF here.
+            <p className="printio-text mt-1 text-sm leading-5 text-[var(--color-text-2)]">
+              <Sentences>It opens like an app. Then in Files, Drive or Gmail, tap Share and choose Printio to send a PDF here.</Sentences>
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <Button size="sm" onClick={() => void install()} pending={busy} pendingLabel="Opening...">
@@ -92,11 +95,13 @@ export function InstallCard({
           </>
         ) : (
           <>
-            <p className="mt-1 text-sm leading-5 text-[var(--color-text-2)]">
+            <p className="printio-text mt-1 text-sm leading-5 text-[var(--color-text-2)]">
               To install: tap Share
               <Share className="ml-1 inline h-4 w-4 align-[-3px] text-[var(--color-primary)]" aria-hidden="true" />, then Add to Home Screen.
             </p>
-            <p className="mt-1.5 text-sm leading-5 text-[var(--color-muted)]">{IOS_NO_SHARE}</p>
+            <p className="printio-text mt-1.5 text-sm leading-5 text-[var(--color-muted)]">
+              <Sentences>{IOS_NO_SHARE}</Sentences>
+            </p>
             <div className="mt-3">
               <Button size="sm" variant="ghost" onClick={dismissInstallCard}>
                 Got it

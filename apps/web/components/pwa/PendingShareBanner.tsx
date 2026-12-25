@@ -1,5 +1,6 @@
 "use client";
 
+import { Sentences } from "@/components/ui/Sentences";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { FileText } from "lucide-react";
@@ -31,10 +32,14 @@ export function PendingShareBanner({ where }: { where: "login" | "home" }) {
       <div className="min-w-0 flex-1">
         <p className="break-words text-[15px] font-semibold leading-5 text-[var(--color-text)]">{pending.name}</p>
         {where === "login" ? (
-          <p className="mt-0.5 text-sm leading-5 text-[var(--color-text-2)]">Your shared PDF is waiting. Sign in and Printio will have it ready.</p>
+          <p className="mt-0.5 text-sm leading-5 text-[var(--color-text-2)] [text-wrap:balance]">
+            <Sentences>Your shared PDF is waiting. Sign in and Printio will have it ready.</Sentences>
+          </p>
         ) : (
           <>
-            <p className="mt-0.5 text-sm leading-5 text-[var(--color-text-2)]">You shared this PDF. It is waiting to be printed.</p>
+            <p className="mt-0.5 text-sm leading-5 text-[var(--color-text-2)] [text-wrap:balance]">
+            <Sentences>You shared this PDF. It is waiting to be printed.</Sentences>
+          </p>
             <Link
               href={`${routes.print}?shared=${encodeURIComponent(pending.id)}`}
               className="mt-2 inline-flex min-h-11 items-center rounded-[var(--radius-control)] bg-[var(--color-primary)] px-4 text-sm font-medium text-[var(--color-primary-fg)] hover:bg-[var(--color-primary-hover)] focus-visible:outline-none focus-visible:shadow-[var(--ring)]"

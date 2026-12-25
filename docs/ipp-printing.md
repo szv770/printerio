@@ -136,3 +136,15 @@ PCL XL page attribute, booklet is driver-side imposition; replay experiment pend
    table + migration, intake through the existing preflight/policy/quota pipeline, `source='ipp'`.
 5. Policy question for Phase 1: map Windows' `two-sided-short-edge` / Android's `two-sided-long-edge`
    to the existing duplex setting; paper size sent is Letter (we advertise A4 default).
+
+## The drawn set-up screens (2026-12-25)
+`apps/web/components/devices/setup/pictures.tsx` draws the real menus; `lib/devices/setup-guide.ts` holds the words.
+Checked against: the owner's Windows 11 screenshots (Settings, "Add Printer" windows), ChromeOS
+`os_settings_strings.grdp` (field names, protocol list, "Add"), AOSP BuiltInPrintService `strings.xml` ("Add printer by
+IP address", "Hostname or IP address"), Apple support 102400 ("Profile Downloaded", "Install").
+**Not checked on a real screen:** the last row of the Windows printer list ("The printer that I want isn't listed" /
+"Add manually"); the ChromeOS dialog with the protocol list open; Android's Settings search, "Printing" and 3-dot menu
+(Pixel wording from the earlier steps); the iOS Safari "trying to download a configuration profile" and "Profile
+Downloaded" pop-ups and the "Not Signed" warning screens.
+Chromebook's Address box takes at most 63 characters: with a 39-character token plus ":443" the base domain can be at
+most 17 characters.
