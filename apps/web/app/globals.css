@@ -194,6 +194,12 @@ h1, h2, h3 {
   text-wrap: balance;
 }
 p { text-wrap: pretty; }
+/* Short texts (titles, hints, notices, dialogs) wrap into lines of about equal length, never one leftover word.
+ * components/ui/Sentences.tsx starts each sentence on its own line; real paragraphs keep "pretty". */
+h4, figcaption, label, dt, .printio-text,
+[role="alert"], [role="status"], [role="note"],
+[role="alert"] p, [role="status"] p, [role="note"] p,
+dialog p, [role="dialog"] p, [role="alertdialog"] p { text-wrap: balance; }
 
 /* Form controls stay at 16px on phones so iOS Safari does not zoom on focus.
  * In @layer base so Tailwind utilities (text-sm on a button) can still override it. */

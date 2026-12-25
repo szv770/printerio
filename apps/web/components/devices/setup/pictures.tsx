@@ -1,0 +1,293 @@
+/** Small drawings of the real setup screens, with the spot to tap ringed. HTML only (no image files), in the theme's
+ *  colours. Hidden from screen readers: the step text next to each says the same thing. */
+import type { ReactNode } from "react";
+import { ChevronRight, EllipsisVertical, Minus, Search, Square, X } from "lucide-react";
+import { codeFor, shortCode, type PictureId } from "@/lib/devices/setup-guide";
+
+function Spot({ tag, children, className = "", round = "rounded-lg" }: { tag: string; children: ReactNode; className?: string; round?: string }) {
+  return (
+    <div className={`relative ${tag ? "mt-4" : ""} ${round} outline-[3px] outline-offset-2 outline-[var(--color-primary)] outline-solid ${className}`}>
+      <span className="absolute right-0 bottom-full z-10 mb-0.5 rounded-md bg-[var(--color-primary)] px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-[var(--color-primary-fg)]">
+        {tag}
+      </span>
+      {children}
+    </div>
+  );
+}
+
+const box = "rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]";
+const Row = ({ children, faded = false, end }: { children: ReactNode; faded?: boolean; end?: ReactNode }) => (
+  <div className={`${box} flex min-h-11 items-center justify-between gap-2 px-3 py-2 ${faded ? "text-[var(--color-faint)]" : ""}`}>
+    <span className="min-w-0">{children}</span>
+    {end}
+  </div>
+);
+const Btn = ({ children }: { children: ReactNode }) => (
+  <span className="block rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 py-1 font-semibold whitespace-nowrap">{children}</span>
+);
+const Box = ({ children, strong = false }: { children: ReactNode; strong?: boolean }) => (
+  <div className={`flex min-h-9 items-center justify-between gap-2 overflow-hidden rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 whitespace-nowrap ${strong ? "font-semibold" : ""}`}>
+    {children}
+  </div>
+);
+const Title = ({ children }: { children: ReactNode }) => <p className="text-base font-semibold">{children}</p>;
+
+/** A computer window with its title bar. */
+function Window({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="overflow-hidden rounded-xl border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] shadow-[var(--shadow-card)]">
+      <div className="flex items-center justify-between px-3 pt-2 text-xs text-[var(--color-muted)]">
+        <span>{title}</span>
+        <span className="flex gap-2">
+          <Minus className="h-3 w-3" />
+          <Square className="h-3 w-3" />
+          <X className="h-3 w-3" />
+        </span>
+      </div>
+      <div className="flex flex-col gap-2 p-3">{children}</div>
+    </div>
+  );
+}
+
+/** The top of a phone screen. */
+function Phone({ children }: { children: ReactNode }) {
+  return (
+    <div className="mx-auto w-full max-w-72 rounded-[1.75rem] border-[6px] border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-3 pt-2 pb-4">
+      <div className="mx-auto mb-3 h-1 w-14 rounded-full bg-[var(--color-border-strong)]" />
+      <div className="flex flex-col gap-2">{children}</div>
+    </div>
+  );
+}
+
+/** An iPhone pop-up with its choices. */
+function Alert({ text, choices, spot, tag }: { text: string; choices: string[]; spot: string; tag: string }) {
+  return (
+    <div className={`${box} p-3 text-center`}>
+      <p className="[text-wrap:balance]">{text}</p>
+      <div className="mt-4 flex justify-center gap-3">
+        {choices.map((c) =>
+          c === spot ? (
+            <Spot key={c} tag={tag} className="!mt-0" round="rounded-full">
+              <span className="block rounded-full bg-[var(--color-primary-soft)] px-5 py-1.5 font-semibold text-[var(--color-primary)]">{c}</span>
+            </Spot>
+          ) : (
+            <span key={c} className="rounded-full bg-[var(--color-surface-2)] px-5 py-1.5">{c}</span>
+          ),
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Radio({ on = false, children }: { on?: boolean; children: ReactNode }) {
+  return (
+    <div className={`flex items-center gap-2 px-2 py-1.5 ${on ? "font-semibold" : "text-[var(--color-faint)]"}`}>
+      <span className={`h-3.5 w-3.5 shrink-0 rounded-full ${on ? "border-4 border-[var(--color-primary)]" : "border border-[var(--color-border-strong)]"}`} />
+      <span>{children}</span>
+    </div>
+  );
+}
+
+function drawing(id: PictureId, hostname: string): ReactNode {
+  switch (id) {
+    case "win-add-device":
+      return (
+        <Window title="Settings">
+          <Title>Printers &amp; scanners</Title>
+          <Row end={<Spot tag="Click here" className="!mt-0"><Btn>Add device</Btn></Spot>}>Add a printer or scanner</Row>
+          <Row faded>Microsoft Print to PDF</Row>
+        </Window>
+      );
+    case "win-add-manually":
+      return (
+        <Window title="Settings">
+          <Title>Printers &amp; scanners</Title>
+          <Row faded>Searching for printers…</Row>
+          <div className="pt-3">
+            <Row end={<Spot tag="Click here" className="!mt-0"><Btn>Add manually</Btn></Spot>}>The printer that I want isn&apos;t listed</Row>
+          </div>
+        </Window>
+      );
+    case "win-ip-option":
+      return (
+        <Window title="Add Printer">
+          <p className="text-[var(--color-primary)]">Find a printer by other options</p>
+          <Radio>Select a shared printer by name</Radio>
+          <Spot tag="Choose this">
+            <Radio on>Add a printer using an IP address or hostname</Radio>
+          </Spot>
+          <Radio>Add a local printer or network printer with manual settings</Radio>
+        </Window>
+      );
+    case "win-device-type":
+      return (
+        <Window title="Add Printer">
+          <p className="text-[var(--color-primary)]">Type a printer hostname or IP address</p>
+          <p>Device type:</p>
+          <Spot tag="1. Change to IPP Device" className="!mt-1">
+            <Box strong>
+              IPP Device <span>▾</span>
+            </Box>
+          </Spot>
+          <p className="pt-2">Hostname or IP address:</p>
+          <Spot tag="2. Paste the link here" className="!mt-1">
+            <Box>{shortCode(codeFor("windows", hostname), 30)}</Box>
+          </Spot>
+        </Window>
+      );
+    case "cros-search":
+      return (
+        <Window title="Settings">
+          <Spot tag="Type this" round="rounded-full">
+            <div className="flex min-h-10 items-center gap-2 rounded-full border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-4 font-semibold">
+              <Search className="h-3.5 w-3.5 text-[var(--color-muted)]" /> printers
+            </div>
+          </Spot>
+          <Row end={<ChevronRight className="h-4 w-4" />}>Printers</Row>
+        </Window>
+      );
+    case "cros-add":
+      return (
+        <Window title="Settings">
+          <Title>Printers</Title>
+          <div className="pt-3">
+            <Row end={<Spot tag="Click here" className="!mt-0"><Btn>+ Add</Btn></Spot>}>Add printer</Row>
+          </div>
+          <Row faded>No printers saved</Row>
+        </Window>
+      );
+    case "cros-form":
+      return (
+        <Window title="Add a printer manually">
+          <p>Name</p>
+          <Box>Printio</Box>
+          <p>Address</p>
+          <Box>{`${shortCode(hostname)}:443`}</Box>
+          <p>Protocol</p>
+          <Spot tag="Change to IPPS" className="!mt-1">
+            <Box strong>
+              Internet Printing Protocol (IPPS) <span>▾</span>
+            </Box>
+          </Spot>
+          <p className="pt-1">Queue</p>
+          <Box>ipp/print</Box>
+        </Window>
+      );
+    case "android-search":
+      return (
+        <Phone>
+          <Spot tag="Type this" round="rounded-full">
+            <div className="flex min-h-10 items-center gap-2 rounded-full border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-4 font-semibold">
+              <Search className="h-3.5 w-3.5 text-[var(--color-muted)]" /> Printing
+            </div>
+          </Spot>
+          <Row end={<ChevronRight className="h-4 w-4" />}>Printing</Row>
+        </Phone>
+      );
+    case "android-service":
+      return (
+        <Phone>
+          <Title>Printing</Title>
+          <Spot tag="Tap this">
+            <Row end={<ChevronRight className="h-4 w-4" />}>Default Print Service</Row>
+          </Spot>
+        </Phone>
+      );
+    case "android-menu":
+      return (
+        <Phone>
+          <div className="flex items-center justify-between">
+            <Title>Default Print Service</Title>
+            <Spot tag="1. Tap" className="!mt-0" round="rounded-full">
+              <EllipsisVertical className="h-5 w-5" />
+            </Spot>
+          </div>
+          <div className="ml-auto w-40 pt-3">
+            <Spot tag="2. Then this">
+              <Row>Add printer</Row>
+            </Spot>
+          </div>
+        </Phone>
+      );
+    case "android-add":
+      return (
+        <Phone>
+          <Title>Add printer</Title>
+          <Row>
+            <span className="font-semibold text-[var(--color-primary)]">Add printer by IP address</span>
+          </Row>
+          <div className={`${box} flex flex-col gap-2 p-3`}>
+            <p>Hostname or IP address</p>
+            <Spot tag="Paste here">
+              <Box>{shortCode(hostname, 20)}</Box>
+            </Spot>
+            <div className="ml-auto pt-3">
+              <Spot tag="Then tap" className="!mt-0">
+                <Btn>Add</Btn>
+              </Spot>
+            </div>
+          </div>
+        </Phone>
+      );
+    case "ios-allow":
+      return (
+        <Phone>
+          <Alert text="This website is trying to download a configuration profile. Do you want to allow this?" choices={["Ignore", "Allow"]} spot="Allow" tag="Tap Allow" />
+        </Phone>
+      );
+    case "ios-close":
+      return (
+        <Phone>
+          <Alert text="Profile Downloaded. Review the profile in Settings if you want to install it." choices={["Close"]} spot="Close" tag="Tap Close" />
+        </Phone>
+      );
+    case "ios-settings":
+      return (
+        <Phone>
+          <Title>Settings</Title>
+          <Row faded>Apple Account</Row>
+          <Spot tag="Tap this">
+            <Row end={<ChevronRight className="h-4 w-4" />}>Profile Downloaded</Row>
+          </Spot>
+          <Row faded>Airplane Mode</Row>
+        </Phone>
+      );
+    case "ios-install":
+      return (
+        <Phone>
+          <div className="flex items-center justify-between">
+            <span className="text-[var(--color-primary)]">Cancel</span>
+            <span className="font-semibold">Install Profile</span>
+            <Spot tag="Tap Install" className="!mt-0">
+              <span className="block px-1 font-semibold text-[var(--color-primary)]">Install</span>
+            </Spot>
+          </div>
+          <div className="pt-2">
+            <Row end={<span className="text-[var(--color-danger)]">Not Signed</span>}>Printio</Row>
+          </div>
+        </Phone>
+      );
+    case "ios-confirm":
+      return (
+        <Phone>
+          <Title>Warning</Title>
+          <Row faded>Unsigned Profile</Row>
+          <div className="pt-2">
+            <Spot tag="Tap Install">
+              <Row>
+                <span className="block text-center font-semibold text-[var(--color-danger)]">Install</span>
+              </Row>
+            </Spot>
+          </div>
+        </Phone>
+      );
+  }
+}
+
+export function Picture({ id, hostname }: { id: PictureId; hostname: string }) {
+  return (
+    <div aria-hidden="true" data-picture={id} dir="ltr" className="min-w-0 text-[13px] leading-5 select-none">
+      {drawing(id, hostname)}
+    </div>
+  );
+}

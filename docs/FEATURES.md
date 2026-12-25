@@ -19,24 +19,24 @@ network. Staff email files to someone who prints them. Nobody knows whose pile i
 why a job vanished. Booklets (the thing schools print most) come out with tiny text and wrong page order, and
 right-to-left languages like Hebrew are an afterthought.
 
-**The answer.** Printio puts the printer in everyone's normal Print menu on Windows, iPhone and Android, through a
+**The answer.** Printio puts the printer in everyone's normal Print menu on Windows, iPhone, Android and Chromebook, through a
 private address per device. Jobs go to a small program in the building that talks to the printer directly. An admin
 sees every device and every job, sets the rules, and can switch any device off.
 
 **The greatest features**
 
-1. **The normal Print button, on every device.** No app to learn, no driver to install. Proven on Windows, iPhone and Android.
+1. **The normal Print button, on every device.** No app to learn, no driver to install. Proven on Windows, iPhone, Android and Chromebook.
 2. **Booklets done properly.** Left binding for English, right binding for Hebrew. Pages are scaled as large as they fit
    without cutting anything off, even for scans of mixed sizes. A larger 11x17 booklet is being tested.
 3. **Whose pile is this?** Every page and print job carries the sender's short code.
 4. **You always know where your job is.** Waiting, printing, printed or held, with a plain reason and a one-tap retry.
 5. **Rules without the headache.** Groups, page limits, approvals, invite links, an activity log.
-6. **Setup that explains itself.** Step-by-step instructions per device, plus a "Test my connection" check that says
-   whether the network is the problem.
+6. **Setup that explains itself.** One button, then drawn steps showing where to tap. If it does not work, the likely
+   causes and a connection check.
 7. **Runs on the building's own print server.** The printer never faces the internet.
 
 **Who it is for.** Schools, yeshivos, offices and community organisations with one or a few shared printers and a mix
-of Windows, iPhone and Android devices.
+of Windows, iPhone, Android and Chromebook devices.
 
 **Why it is different.** Most print-management products are built for large companies, charge per seat, and treat
 booklets and right-to-left text as edge cases. Printio is built around the real day-to-day jobs of a school office.
@@ -56,7 +56,7 @@ a hosted option that needs no server in the building. Pricing and billing do not
 | Print from the normal Print button on Android | Proven |
 | Print from the normal Print button on iPhone (AirPrint profile) | Proven |
 | Print from the normal Print button on Mac (Terminal or IP tab steps) | Built, testing |
-| Print from the normal Print button on Chromebook | Built, testing |
+| Print from the normal Print button on Chromebook (protocol must be IPPS) | Proven (6 finished jobs, seen 2026-12-25) |
 | Clearer screens: Help opens on screen with short answers for the page you are on; a new print server shows its setup code at once; a five-step admin checklist in plain words; on a phone the print bar waits for a file; no icon names in the Library | Built, testing |
 | Upload and print a PDF on the website, with page ranges and a preview | Proven |
 | Files live on the organization's own print server, not in Supabase: uploads, print-ready PDFs, conversions and fonts are kept on its disk (one or more drives; 1 GB always left free, and when the disk is that full a job still prints from the reserve and its file is deleted right after; the folder only SYSTEM and administrators can open) and served by short-lived signed links. Big files (over about 3.5 MB) upload in resumable 8 MB pieces with a progress bar; a dropped connection resumes where it stopped, and every failure names its cause (connection dropped at 60%, link ran out, disk full). Largest file 100 MB by default, 1-200 MB in Admin > Settings. Old files in Supabase are moved over by the nightly cleanup | Built, testing. Unit tests only: not yet run on the PC, not tried with a real big upload or a print from it |
@@ -138,8 +138,8 @@ a hosted option that needs no server in the building. Pricing and billing do not
 |---|---|
 | A private address per device; any device can be switched off or deleted | Proven |
 | Printer name per device: `Printio-<printer>-<user code>` | Built, testing |
-| Step-by-step setup per device type, labelled when untested | Proven |
-| "Test my connection" check in the add-device flow, result visible to admins | Built, testing |
+| "Print from your phone or computer": one button makes the code, then steps with drawn pictures of each real screen (Windows, Chromebook, Android, iPhone/iPad; Mac offers the website first), "It printed." by itself, "Start over" | Built, testing. The new screens have not been followed on a real device; Mac has never connected |
+| "Test my connection" check under "It didn't work" in the set-up, result visible to admins | Built, testing |
 | "Did it come out OK?" follow-up and per-setup status for admins | Built, testing |
 | Banner showing which devices are confirmed | Proven |
 | Install as an app (home screen) | Built, testing |
@@ -190,14 +190,14 @@ Chromebooks with their own limits.
 **WhatsApp status, short**
 
 > New project is up and running: Printio.
-> Press Print on your phone or laptop and it comes out of the right printer. Windows, iPhone and Android all work.
+> Press Print on your phone or laptop and it comes out of the right printer. Windows, iPhone, Android and Chromebook all work.
 > Real booklets, left or right binding, with each page as big as it can be. Invite only for now.
 
 **WhatsApp status, with a few highlights**
 
 > Printio is live (invite only for now).
 >
-> - Print from the normal Print button on Windows, iPhone and Android
+> - Print from the normal Print button on Windows, iPhone, Android and Chromebook
 > - Booklets that read the right way, left or right edge
 > - Every page carries the sender's code, so nobody grabs the wrong pile
 > - Rules, approvals and one link to invite your whole staff
@@ -208,7 +208,7 @@ Chromebooks with their own limits.
 
 > I built a print system for schools: you press Print on any device and it comes out of the right printer, with proper booklets.
 
-**Do not say** (not true yet): that Mac or Chromebook are confirmed, that it has paying customers, or that it is
+**Do not say** (not true yet): that Mac is confirmed, that it has paying customers, or that it is
 available to the public.
 
 ---

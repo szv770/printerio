@@ -1,14 +1,12 @@
+import { headers } from "next/headers";
 import { requireSessionOrRedirect } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { listDevicesForMember, listIssuesForDevices } from "@/lib/devices/devices";
-import { PageHeader } from "@/components/ui";
 import { DevicesView } from "./DevicesView";
-import { ConfirmedBanner } from "@/components/devices/ConfirmedBanner";
 import { SetupFeedbackCard } from "@/components/devices/SetupFeedbackCard";
 import { listFeedbackCardDevices } from "@/lib/devices/setup-feedback-server";
 
-export default async function DevicesPage({ searchParams }: { searchParams: Promise<{ add?: string }> }) {
-  const { add } = await searchParams;
+export default async function DevicesPage() {
   const session = await requireSessionOrRedirect();
   if (!session.membership) return null; // the dashboard layout already redirects members without an organization
   const supabase = await createClient();
@@ -21,15 +19,11 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
   const feedbackDevices = await listFeedbackCardDevices(supabase, { userId: session.userId, organizationId: session.membership.organization_id });
 
   return (
-    <main className="mx-auto max-w-2xl px-4 py-6 sm:py-10">
-      <PageHeader
-        title="My devices"
-        description="Add your phone, tablet or laptop to print from its normal Print button. Each device gets its own private address."
-      />
-      <ConfirmedBanner />
-      <SetupFeedbackCard devices={feedbackDevices} />
+    <main className="mx-auto max-w-4xl px-4 py-6 sm:py-10">
       <DevicesView
-        startAdding={add === "1"}
+        userId={session.userId}
+        userAgent={(await headers()).get("user-agent") ?? ""}
+        feedback={<SetupFeedbackCard devices={feedbackDevices} />}
         devices={devices.map((d) => ({
           id: d.id,
           name: d.name,

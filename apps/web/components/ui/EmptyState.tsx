@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { Sentences } from "./Sentences";
 
 /**
  * Every "nothing here yet" state in the app renders through this one
@@ -29,8 +30,8 @@ export function EmptyState({
         </span>
       )}
       <div className="max-w-sm">
-        {title && <p className="text-base font-semibold">{title}</p>}
-        {body && <p className={`text-sm text-[var(--color-muted)] ${title ? "mt-1" : ""}`}>{body}</p>}
+        {title && <p className="text-base font-semibold [text-wrap:balance]"><Sentences>{title}</Sentences></p>}
+        {body && <p className={`text-sm text-[var(--color-muted)] [text-wrap:balance] ${title ? "mt-1" : ""}`}><Sentences>{body}</Sentences></p>}
       </div>
       {action}
     </div>

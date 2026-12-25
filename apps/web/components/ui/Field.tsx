@@ -1,5 +1,6 @@
 import { Check, AlertCircle } from "lucide-react";
 import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import { Sentences } from "./Sentences";
 
 const FIELD_CLASSES =
   "block w-full min-h-11 rounded-[var(--radius-control)] border bg-[var(--color-surface)] px-3 py-2 text-[var(--color-text)] shadow-[var(--shadow-xs)] placeholder:text-[var(--color-faint)] transition-[border-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:shadow-[var(--ring)] disabled:cursor-not-allowed disabled:bg-[var(--color-surface-2)] disabled:text-[var(--color-muted)] [@media(pointer:fine)]:min-h-10";
@@ -14,7 +15,7 @@ export function FieldLabel({ children, htmlFor, hint }: { children: ReactNode; h
   return (
     <label htmlFor={htmlFor} className="mb-1.5 block text-[13px] font-medium leading-5 text-[var(--color-text)]">
       {children}
-      {hint && <span className="ml-1.5 font-normal text-[var(--color-muted)]">{hint}</span>}
+      {hint && <span className="ml-1.5 font-normal text-[var(--color-muted)]"><Sentences>{hint}</Sentences></span>}
     </label>
   );
 }
@@ -67,7 +68,7 @@ export function Field({
       </FieldLabel>
       {children}
       <div id={`${htmlFor}-desc`}>
-        {error ? <FieldError message={error} /> : help ? <p className="mt-1.5 text-[13px] text-[var(--color-muted)]">{help}</p> : null}
+        {error ? <FieldError message={error} /> : help ? <p className="mt-1.5 text-[13px] text-[var(--color-muted)] [text-wrap:balance]"><Sentences>{help}</Sentences></p> : null}
       </div>
     </div>
   );
@@ -79,7 +80,7 @@ export function FieldError({ message }: { message?: string | null }) {
   return (
     <p role="alert" className="mt-1.5 flex items-start gap-1.5 text-[13px] text-[var(--color-danger)]">
       <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      <span>{message}</span>
+      <span className="[text-wrap:balance]"><Sentences>{message}</Sentences></span>
     </p>
   );
 }
@@ -100,7 +101,7 @@ export function Checkbox({
       />
       <span className="min-w-0">
         <span className="block text-sm font-medium leading-5 text-[var(--color-text)]">{label}</span>
-        {description && <span className="mt-0.5 block text-[13px] text-[var(--color-muted)]">{description}</span>}
+        {description && <span className="mt-0.5 block text-[13px] text-[var(--color-muted)] [text-wrap:balance]"><Sentences>{description}</Sentences></span>}
       </span>
     </label>
   );
@@ -118,7 +119,7 @@ export function Switch({
     <label className={`flex min-h-11 cursor-pointer items-start justify-between gap-4 py-2 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60 ${className}`}>
       <span className="min-w-0">
         <span className="block text-sm font-medium leading-6 text-[var(--color-text)]">{label}</span>
-        {description && <span className="mt-0.5 block text-[13px] text-[var(--color-muted)]">{description}</span>}
+        {description && <span className="mt-0.5 block text-[13px] text-[var(--color-muted)] [text-wrap:balance]"><Sentences>{description}</Sentences></span>}
       </span>
       <span className="relative mt-0.5 inline-flex h-6 w-11 shrink-0">
         <input {...rest} type="checkbox" role="switch" className="peer absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed" />
@@ -137,7 +138,7 @@ export function FormError({ message }: { message?: string | null }) {
   return (
     <p role="alert" className="flex items-start gap-1.5 text-sm text-[var(--color-danger)]">
       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-      <span>{message}</span>
+      <span className="[text-wrap:balance]"><Sentences>{message}</Sentences></span>
     </p>
   );
 }
@@ -152,7 +153,7 @@ export function FormSuccess({ message }: { message?: string | null }) {
   return (
     <p role="status" className="flex items-start gap-1.5 text-sm text-[var(--color-success)]">
       <Check className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-      <span>{message}</span>
+      <span className="[text-wrap:balance]"><Sentences>{message}</Sentences></span>
     </p>
   );
 }
