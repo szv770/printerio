@@ -11,6 +11,8 @@ import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { isMissingSupport, isSupportLevel, REQUEST_DAYS, SUGGESTED_LEVEL } from "@/lib/support/levels";
 import { ReadProblem, SchoolView } from "../../../views";
 import { SetupProgress, SupportPanel, type SupportStatus } from "./SupportPanel";
+import { PauseControl } from "./pause/PauseControl";
+import { loadSchoolPause } from "@/lib/platform/pause";
 
 export default async function SchoolPage({ params }: { params: Promise<{ schoolId: string }> }) {
   const session = await platformPage();
@@ -23,6 +25,7 @@ export default async function SchoolPage({ params }: { params: Promise<{ schoolI
   // No record, no page.
   if (!(await recordSchoolView(db, session, result.school.id))) return <ReadProblem state="error" />;
   const progress = await loadSetupProgress(db, result.school.id);
+  const pause = session.role === "secretary" ? null : await loadSchoolPause(db, result.school.id);
 
   // Support access: what may be seen is loaded only after the one check says yes, on every visit.
   const gate = await checkSupport(result.school.id, "look");
@@ -59,6 +62,7 @@ export default async function SchoolPage({ params }: { params: Promise<{ schoolI
   return (
     <div className="flex flex-col gap-6">
       <SchoolView school={await protectNames(db, result.school)} now={now} />
+      {pause && <PauseControl schoolId={result.school.id} pause={pause} />}
       <SetupProgress steps={progress} />
       <SupportPanel schoolId={result.school.id} status={status} now={now} />
     </div>

@@ -24,7 +24,7 @@ export interface FakeCall {
 
 export interface FakeResult {
   data: unknown;
-  error: { message: string } | null;
+  error: { message: string; code?: string } | null;
   count?: number | null;
 }
 
@@ -93,4 +93,4 @@ export function fakeSupabase(responder: Responder) {
 }
 
 export const ok = (data: unknown = null): FakeResult => ({ data, error: null });
-export const failure = (message = "boom"): FakeResult => ({ data: null, error: { message } });
+export const failure = (message = "boom", code?: string): FakeResult => ({ data: null, error: { message, ...(code ? { code } : {}) } });

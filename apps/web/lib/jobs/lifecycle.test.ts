@@ -8,10 +8,15 @@ import { GONE_TO_PRINTER, cancelOwnJob, holdsReservation, isAutoRetryEnabled, re
 type Row = Record<string, unknown>;
 
 /** A tiny stateful stand-in: applies eq/in filters to an in-memory print_jobs table so races/double clicks are real. */
-function fakeService(initial: Row, settings: Row | null = null, settingsError = false, eventError = false) {
+function fakeService(initial: Row, settings: Row | null = null, settingsError = false, eventError = false, paused = false) {
   const state = { job: { ...initial } as Row, events: [] as Row[], updates: 0 };
   const client = {
     from(table: string) {
+      // The school's pause (0068): a row when paused.
+      if (table === "school_pauses") {
+        const q: Record<string, unknown> = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: paused ? { organization_id: "org1" } : null, error: null }) };
+        return q;
+      }
       if (table === "print_job_events")
         return { insert: async (v: Row) => (eventError ? { error: { message: "down" } } : (state.events.push({ ...v, jobStatusAtInsert: state.job.status }), { error: null })) };
       if (table === "organization_settings") {
@@ -69,6 +74,21 @@ describe("holdsReservation", () => {
     expect(holdsReservation({ status: "failed", attempt_count: 3, max_attempts: 3, is_test_print: false })).toBe(false);
     expect(holdsReservation({ status: "held", attempt_count: 0, max_attempts: 3, is_test_print: false })).toBe(false);
     expect(holdsReservation({ status: "approved", attempt_count: 0, max_attempts: 3, is_test_print: true })).toBe(false);
+  });
+});
+
+describe("a paused school (0068)", () => {
+  it("cannot try a failed job again, and cancelling still works", async () => {
+    const f = fakeService(base({ status: "failed", attempt_count: 1 }), null, false, false, true);
+    expect(await retryOwnJob(f.client, ids)).toMatchObject({ ok: false, error: expect.stringMatching(/paused/i) });
+    expect(f.state.job.status).toBe("failed");
+    expect(f.state.events).toEqual([]);
+    expect(await cancelOwnJob(f.client, ids)).toMatchObject({ ok: true });
+  });
+
+  it("does not stop the system's own retry of a job already sent", async () => {
+    const f = fakeService(base({ status: "failed", attempt_count: 1 }), null, false, false, true);
+    expect(await requeueFailedJob(f.client, { id: "j1", organization_id: "org1", attempt_count: 1, max_attempts: 3 }, { type: "system" })).toBe(true);
   });
 });
 

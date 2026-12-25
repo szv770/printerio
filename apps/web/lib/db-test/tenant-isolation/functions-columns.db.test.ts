@@ -53,6 +53,9 @@ const FUNCTIONS: Record<string, { secdef: boolean; exposed: "service_role" | "pr
   "public.platform_school_detail(p_organization_id uuid, p_now timestamp with time zone)": {
     secdef: false, exposed: "service_role", takesIdFromArguments: "p_organization_id", why: "One school's servers, printers and problems (0066).",
   },
+  "public.create_school_from_application(p_application_id uuid, p_name text, p_slug text, p_domains text[], p_timezone text, p_admin_email text, p_code text, p_expires_at timestamp with time zone, p_actor uuid)": {
+    secdef: false, exposed: "service_role", why: "Makes a school from one application in one transaction (0068). The action checks the Owner or Secretary role and second step first.",
+  },
   "public.support_live_grant(p_organization_id uuid)": {
     secdef: false, exposed: "service_role", takesIdFromArguments: "p_organization_id", why: "The live support grant of one school (0067). lib/platform/support-access.ts checks role and second step first.",
   },
@@ -109,6 +112,10 @@ const CALLS: Record<string, { sql: string; params?: unknown[]; skipControl?: str
   join_org_by_domain: { sql: `select public.join_org_by_domain($1)`, params: [NOMEMBER] },
   platform_school_overview: { sql: `select * from public.platform_school_overview()` },
   platform_school_detail: { sql: `select public.platform_school_detail($1)`, params: [B.org] },
+  create_school_from_application: {
+    sql: `select public.create_school_from_application(gen_random_uuid(), 'X', 'x-' || md5($1), '{}', 'UTC', 'a@x.test', md5($1), now(), $2)`,
+    params: [B.org, B.users.admin],
+  },
   support_live_grant: { sql: `select * from public.support_live_grant($1)`, params: [B.org] },
   prune_rate_limit_buckets: { sql: `select public.prune_rate_limit_buckets('1 day'::interval)` },
 };

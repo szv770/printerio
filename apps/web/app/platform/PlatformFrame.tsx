@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { LayoutDashboard, Building2, ShieldCheck, type LucideIcon } from "lucide-react";
+import { LayoutDashboard, Building2, Inbox, ShieldCheck, type LucideIcon } from "lucide-react";
 import { signOutAction } from "@/lib/auth/actions";
 import { ROLE_NAMES, type TeamRole } from "@/lib/platform/roles";
 import { routes } from "@/lib/routes";
 
 /** The dashboard's frame: the menu above the content on a phone, beside it on a desktop. */
-export function PlatformFrame({ role, children }: { role: TeamRole; children: React.ReactNode }) {
+export function PlatformFrame({ role, newApplications = 0, children }: { role: TeamRole; newApplications?: number; children: React.ReactNode }) {
   return (
     <div className="mx-auto flex min-h-dvh max-w-6xl flex-col gap-4 px-4 py-4 md:flex-row md:gap-8 md:py-8">
       <nav className="w-full shrink-0 md:w-48">
@@ -17,15 +17,26 @@ export function PlatformFrame({ role, children }: { role: TeamRole; children: Re
           <NavLink href={routes.platform} icon={LayoutDashboard}>
             All schools
           </NavLink>
-          {role === "super_admin" && (
+          {role !== "developer" && (
             <>
+              <NavLink href={routes.platformApplications} icon={Inbox}>
+                Applications
+                {newApplications > 0 && (
+                  <span className="ml-2 inline-flex min-w-5 items-center justify-center rounded-full bg-[var(--color-primary)] px-1.5 text-xs font-semibold text-[var(--color-primary-fg)]">
+                    {newApplications}
+                    <span className="sr-only"> new</span>
+                  </span>
+                )}
+              </NavLink>
               <NavLink href={routes.platformNewOrganization} icon={Building2}>
                 Add a school
               </NavLink>
-              <NavLink href={routes.platformSuperAdmins} icon={ShieldCheck}>
-                Team
-              </NavLink>
             </>
+          )}
+          {role === "super_admin" && (
+            <NavLink href={routes.platformSuperAdmins} icon={ShieldCheck}>
+              Team
+            </NavLink>
           )}
         </ul>
 
@@ -34,7 +45,7 @@ export function PlatformFrame({ role, children }: { role: TeamRole; children: Re
             Back to app
           </Link>
           <form action={signOutAction}>
-            <button type="submit" className="block w-full rounded-lg px-3 py-2 text-left text-[var(--color-muted)] hover:bg-[var(--color-surface)]">
+            <button type="submit" className="block w-full rounded-lg px-3 py-2 text-left text-sm text-[var(--color-muted)] hover:bg-[var(--color-surface)]">
               Sign out
             </button>
           </form>

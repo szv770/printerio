@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getCurrentSession } from "@/lib/auth/session";
 import { Landing } from "@/components/landing/Landing";
+import { takingApplications } from "@/lib/apply/open";
 
 export const metadata: Metadata = {
   title: { absolute: "Printio: press Print, it comes out of the right printer" },
@@ -15,6 +16,6 @@ export const metadata: Metadata = {
 
 // The public home page is for everyone, including people who are signed in (they get an "Open Printio" button).
 export default async function HomePage() {
-  const session = await getCurrentSession();
-  return <Landing signedIn={!!session} />;
+  const [session, applications] = await Promise.all([getCurrentSession(), takingApplications()]);
+  return <Landing signedIn={!!session} applications={applications} />;
 }

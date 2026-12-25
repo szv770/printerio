@@ -1,4 +1,6 @@
 import { platformPage } from "@/lib/platform/page-guard";
+import { APPLICATION_ROLES, countNewApplications } from "@/lib/platform/applications";
+import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { PlatformFrame } from "../PlatformFrame";
 
 /**
@@ -7,5 +9,12 @@ import { PlatformFrame } from "../PlatformFrame";
  */
 export default async function PlatformLayout({ children }: { children: React.ReactNode }) {
   const session = await platformPage();
-  return <PlatformFrame role={session.role}>{children}</PlatformFrame>;
+  const applications = (APPLICATION_ROLES as readonly string[]).includes(session.role)
+    ? await countNewApplications(createServiceRoleClient())
+    : 0;
+  return (
+    <PlatformFrame role={session.role} newApplications={applications}>
+      {children}
+    </PlatformFrame>
+  );
 }

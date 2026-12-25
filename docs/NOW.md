@@ -63,8 +63,9 @@ Last updated: 2026-12-24 (plan for the cloud move). Next: `docs/PLAN-CLOUD-MOVE.
   (2026-12-25, with their yes). The owner's Update server on 2026-12-25 00:31 UTC failed at the website build (the old site kept running). Cause, recreated here:
   leftover `apps/web/.next/types` of the very first build named pages that 0066's version moved. `update-web.ps1` now clears it and repeats the error at the end of its log.
   Update server worked 2026-12-25 03:42 UTC and the owner has the dashboard open with two-step sign-in.
-  D2a (support access, migration 0067) is built; the live database does NOT have 0067 until the owner says yes, and pages say so plainly until then.
-  Next: a clearer look, "add a device" made simple, checklist and tour (findings: `docs/DESIGN-REVIEW-2026-12-25.md`; plan: `docs/PLAN-MANY-SCHOOLS.md`). Until the update with this note runs on the PC, website prints by members skip print rules and monthly limits (fixed in code 2026-12-25). A school added there has no way to get its first admin until D2.
+  D2a (support access, migration 0067) is merged; 0067 was applied to the live database 2026-12-25 (owner's yes). Not tried on the live site yet: needs Update server.
+  Next: a clearer look, "add a device" made simple, checklist and tour (findings: `docs/DESIGN-REVIEW-2026-12-25.md`; plan: `docs/PLAN-MANY-SCHOOLS.md`). Until the update with this note runs on the PC, website prints by members skip print rules and monthly limits (fixed in code 2026-12-25).
+  D2b (apply page, applications, first admin's invite, pause a school; migration 0068) is built; the live database does NOT have 0068 until the owner says yes. Printing works as before without it.
   Upload trial is in `tools/upload-spike` (README has the owner's steps); PC result 2026-12-24: everything OK, 105 MB in 4.1 s.
   The owner's laptop could not open the page (reason not known yet); phone and school Chromebook not tried yet.
   Cloudflare website trial done (`docs/phase1-cloudflare-trial.md`): it runs, but far too many requests; calmer page refreshing is built (195 to 2 requests a minute on a busy job list).

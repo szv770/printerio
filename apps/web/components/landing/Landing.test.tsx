@@ -22,6 +22,14 @@ describe("public home page, signed in", () => {
   });
 });
 
+describe("public home page, applications", () => {
+  it("links to the form only while applications are open, and never to someone signed in", () => {
+    expect(html).not.toContain('href="/apply"');
+    expect(renderToStaticMarkup(<Landing applications />)).toContain('href="/apply"');
+    expect(renderToStaticMarkup(<Landing applications signedIn />)).not.toContain('href="/apply"');
+  });
+});
+
 describe("public home page", () => {
   it("says what Printio is and gives visitors a way in", () => {
     expect(html).toContain("Press Print. It comes out of the right printer.");

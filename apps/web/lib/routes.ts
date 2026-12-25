@@ -19,6 +19,8 @@ export const routes = {
   welcome: "/welcome",
   privacy: "/privacy",
   terms: "/terms",
+  /** "Apply for your school": public, no account needed. */
+  apply: "/apply",
 
   dashboard: "/home",
   print: "/print",
@@ -65,6 +67,10 @@ export const routes = {
   platformTwoStep: "/platform/two-step",
   platformNewOrganization: "/platform/organizations/new",
   platformSuperAdmins: "/platform/super-admins",
+  platformApplications: "/platform/applications",
+  platformApplication: (id: string) => `/platform/applications/${id}`,
+  /** "Add a school" filled in from an application. */
+  platformApprove: (id: string) => `/platform/organizations/new?application=${encodeURIComponent(id)}`,
 } as const;
 
 /** API routes the Agent and the admin dashboard call - kept alongside the
