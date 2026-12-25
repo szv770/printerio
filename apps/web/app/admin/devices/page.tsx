@@ -3,7 +3,7 @@ import { requireOrgRole } from "@/lib/auth/session";
 import { listDevicesForAdmin, listIssuesForDevices } from "@/lib/devices/devices";
 import { sortStuckFirst, stuckReason } from "@/lib/devices/admin";
 import { Plus } from "lucide-react";
-import { ButtonLink, PageHeader, Tabs } from "@/components/ui";
+import { ButtonLink, Collapsible, PageHeader, Tabs } from "@/components/ui";
 import { routes } from "@/lib/routes";
 import { printerTabs } from "@/lib/admin/tabs";
 import { DevicesAdmin, type AdminDevice } from "./DevicesAdmin";
@@ -78,8 +78,13 @@ export default async function AdminDevicesPage() {
       />
       <Tabs label="Printers and devices" items={printerTabs("devices", true)} />
       <ConfirmedBanner />
-      <SetupStatusPanel setups={setups} canConfirm />
       <DevicesAdmin devices={items} />
+      {/* Internal testing, not about the people above: closed, at the bottom. */}
+      <div className="mt-6">
+        <Collapsible id="setup-testing" title="Does each way of adding a device work?" summary="Testing notes">
+          <SetupStatusPanel setups={setups} canConfirm />
+        </Collapsible>
+      </div>
     </div>
   );
 }

@@ -788,6 +788,14 @@ export function PrintForm({
 
   return (
     <form ref={formRef} onSubmit={onSubmit} className="flex flex-col gap-4">
+      {!hasPrinters && (
+        <div className="flex items-start gap-2 rounded-xl bg-[var(--color-warning-soft)] p-3 text-sm text-[var(--color-warning-ink)]">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            No printer is connected yet. You can still choose a file and set things up. Printing starts once an administrator adds a printer.
+          </span>
+        </div>
+      )}
       {needsConfirm && (
         <div
           ref={bigJobConfirmRef}
@@ -1021,14 +1029,6 @@ export function PrintForm({
         {/* Always rendered (the tour points at it), but it only asks for a choice when there is one to make. */}
         <fieldset className="flex min-w-0 flex-col gap-2" data-tour="print-printer-fieldset">
           <legend className={printerProfiles.length > 1 ? "mb-1.5 text-sm font-medium" : "sr-only"}>Printer</legend>
-          {!hasPrinters && (
-            <div className="flex items-start gap-2 rounded-xl bg-[var(--color-warning-soft)] p-3 text-sm text-[var(--color-warning-ink)]">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>
-                No printer is connected yet. You can still choose a file and set things up. Printing starts once an administrator adds a printer.
-              </span>
-            </div>
-          )}
           {printerProfiles.length === 1 && profile && (
             <>
               <input type="hidden" name="printerProfileId" value={profile.id} />
@@ -1424,8 +1424,9 @@ export function PrintForm({
       </Collapsible>
 
       {/* 4. The action bar. On a phone it floats just above the tab bar (--sticky-bottom, set by the member shell);
-          from sm up it is a card that sticks to the bottom of the window. */}
-      <div className="sticky bottom-[var(--sticky-bottom,0.75rem)] z-30 -mx-1 rounded-[1.25rem] border border-[var(--color-border)] bg-[var(--color-surface)]/95 p-3 shadow-[var(--shadow-pop)] backdrop-blur sm:static sm:mx-0 sm:p-4 sm:shadow-[var(--shadow-card)]">
+          from sm up it is a card that sticks to the bottom of the window. On a phone it waits for a file, so it does
+          not cover the choices before there is anything to print. */}
+      <div data-testid="print-bar" className={`${fileName || barError || tapNote ? "" : "hidden sm:block "}sticky bottom-[var(--sticky-bottom,0.75rem)] z-30 -mx-1 rounded-[1.25rem] border border-[var(--color-border)] bg-[var(--color-surface)]/95 p-3 shadow-[var(--shadow-pop)] backdrop-blur sm:static sm:mx-0 sm:p-4 sm:shadow-[var(--shadow-card)]`}>
         <div aria-live="polite" className="flex items-baseline justify-between gap-3">
           {fileName || estimatedPages ? (
             <p className="min-w-0 text-sm font-medium leading-5 text-[var(--color-text)]">{liveLine}</p>

@@ -6,7 +6,7 @@ import { BigPrintCard } from "@/components/home/BigPrintCard";
 import { NeedsAttention } from "@/components/home/NeedsAttention";
 import { RightNow } from "@/components/home/RightNow";
 import { RecentJobs, type RecentJobRow } from "@/components/home/RecentJobs";
-import { SetupCard } from "@/components/home/SetupCard";
+import { SetupCardView } from "@/components/home/SetupCardView";
 import { QuotaLine } from "@/components/home/QuotaLine";
 import { PrinterStatusPill } from "@/components/home/PrinterStatusPill";
 import { setupChecklist } from "@/lib/admin-setup-checklist";
@@ -61,7 +61,7 @@ export function AdminHomeSection({ variant = "busy" }: { variant?: "busy" | "cle
   return (
     <AdminFrame isOrgAdmin isSuperAdmin userId="preview-user" pendingApprovals={busy ? 3 : 0} user={USER} pathnameOverride="/admin">
       <PageHeader title="Hi, Dana" description="Here is what needs you and what is printing right now." />
-      {variant === "setup" && <SetupCard steps={steps} />}
+      {variant === "setup" && <SetupCardView steps={steps} />}
       <NeedsAttention items={attention} />
       <RightNow rows={rightNow} />
       <div className="mb-6">

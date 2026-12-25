@@ -169,7 +169,7 @@ export function describeAgentConnection(
     return {
       label: "Awaiting setup",
       tone: "warning",
-      detail: "This Agent has been registered here but has never connected - run its enrollment code on the Windows machine.",
+      detail: "This print server has never connected. Type its setup code on the Windows computer.",
     };
   }
   if (agent.paused) {

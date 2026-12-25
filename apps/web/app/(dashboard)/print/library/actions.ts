@@ -3,6 +3,7 @@
 import { requireSessionOrRedirect } from "@/lib/auth/session";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { canUseLinks } from "@/lib/sources/access";
+import { stripIconNames } from "@printio/shared/library/mafteiach-parse";
 import { loadEntry, loadLikkutVolume, loadList } from "@/lib/library/mafteiach-fetch";
 import { revalidatePath } from "next/cache";
 import { fetchPdf } from "@/lib/sources/fetch-pdf";
@@ -54,7 +55,7 @@ async function viaServer(who: Allowed, ref: PageRef, isShape: (payload: unknown)
   const db = createServiceRoleClient();
 
   const cached = await getFreshPage(db, key);
-  if (cached !== null && isShape(cached)) return { hit: cached };
+  if (cached !== null && isShape(cached)) return { hit: stripIconNames(cached) };
 
   if (!(await onlineFetcherExists(db))) return { ok: false, offline: true, message: OFFLINE_MESSAGE };
 

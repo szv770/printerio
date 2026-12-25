@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseEntryPage, parseLikkutSichos, parseListPage } from "./mafteiach-parse";
+import { parseEntryPage, parseLikkutSichos, parseListPage, stripIconNames } from "./mafteiach-parse";
 
 // Trimmed copies of the real mafteiach.app pages (see fixtures/), so these tests break if the parser stops matching them.
 const fixture = (name: string) => readFileSync(join(__dirname, "fixtures", name), "utf8");
@@ -93,5 +93,23 @@ describe("parseEntryPage (what one maamar or farbrengen offers)", () => {
 
   it("returns nothing for markup it does not recognise", () => {
     expect(parseEntryPage("<p>hi</p>")).toEqual([]);
+  });
+});
+
+describe("icon names", () => {
+  const icon = (word: string) => `<span class="material-symbols-outlined">${word}</span>`;
+
+  it("leaves the site's icons out of headings and labels", () => {
+    const page = parseLikkutSichos(
+      `<div class="parsha"><button class="parsha-button">${icon("expand_more")} בראשית</button>` +
+        `<button class="likkut-sicha-button" id="s_1__button">ח"א ${icon("share")}</button><div id="s_1__content"></div></div>`,
+    );
+    expect(page.parshiyos[0]!.name).toBe("בראשית");
+    expect(page.parshiyos[0]!.entries[0]!.label).toBe('ח"א');
+  });
+
+  it("cleans a page that was cached with them, and keeps real words", () => {
+    const cached = { parshiyos: [{ name: "expand_more בראשית", entries: [{ label: "expand_more ח\"א share", summary: "we share", title: "Time to share" }] }] };
+    expect(stripIconNames(cached)).toEqual({ parshiyos: [{ name: "בראשית", entries: [{ label: 'ח"א', summary: "we share", title: "Time to share" }] }] });
   });
 });

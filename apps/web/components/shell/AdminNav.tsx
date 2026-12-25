@@ -119,6 +119,7 @@ export function AdminNav({
             <span aria-label={`${pendingApprovals} to approve`} className="rounded-full bg-[var(--color-warning-soft)] px-2.5 py-0.5">{pendingApprovals}<span className="hidden min-[420px]:inline"> to approve</span></span>
           </Link>
         )}
+        <HelpMenu userId={userId} variant="admin" canAskPrintio={isOrgAdmin} compact pathnameOverride={pathname} />
         <Link
           href={PRINT_ITEM.href}
           className="flex h-11 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] bg-[var(--color-primary)] px-3.5 text-sm font-medium text-[var(--color-primary-fg)] shadow-[var(--shadow-xs)] hover:bg-[var(--color-primary-hover)]"
@@ -180,7 +181,7 @@ export function AdminNav({
             About Printio
           </Link>
           <div className={`${ROW} text-[var(--color-text-2)] hover:bg-[var(--color-surface-2)] [&_button]:min-h-11 [&_button]:w-full [&_button]:text-sm [&_button]:font-medium md:[&_button]:min-h-10`}>
-            <HelpMenu userId={userId} variant="admin" />
+            <HelpMenu userId={userId} variant="admin" canAskPrintio={isOrgAdmin} pathnameOverride={pathname} />
           </div>
           <InstallCard
             variant="row"

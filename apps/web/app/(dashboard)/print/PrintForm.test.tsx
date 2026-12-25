@@ -57,3 +57,15 @@ describe("PrintForm: the quick controls (static markup, the clean start)", () =>
     expect(q).toContain("Single-sided");
   });
 });
+
+describe("PrintForm: on a phone", () => {
+  it("keeps the print bar away until a file is chosen", () => {
+    const html = renderToStaticMarkup(<PrintForm printerProfiles={[raw]} maxUploadBytes={1000} />);
+    expect(html).toMatch(/data-testid="print-bar" class="hidden sm:block sticky/);
+  });
+
+  it("says at the top that there is no printer yet", () => {
+    const html = renderToStaticMarkup(<PrintForm printerProfiles={[]} maxUploadBytes={1000} />);
+    expect(html.indexOf("No printer is connected yet")).toBeLessThan(html.indexOf('type="file"'));
+  });
+});
