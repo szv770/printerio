@@ -5,7 +5,7 @@ Supabase's free plan keeps **no backups**. `tools/cloud-backup` makes one every 
 (`tools/self-host/*backup*.ps1`, `restore-test.ps1`; never run) remain as an alternative.
 
 > **Status: running at Cloudflare since 2026-12-24.** The first copy of the live database (19:26 UTC, 1.5 MB) arrived with "Restore tested: yes".
-> Still to do: step 4 below, by the owner. The database address uses `aws-0-us-east-1.pooler.supabase.com` (`aws-1` is wrong for this project).
+> The owner opened it with their key on 2026-12-25 (step 4). The database address uses `aws-0-us-east-1.pooler.supabase.com` (`aws-1` is wrong for this project).
 
 ## Your part (4 steps)
 
