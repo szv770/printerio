@@ -63,9 +63,29 @@ Both databases get the same numbered migrations; CI fails when one is behind. Ea
 - Email the platform owner when a school's server is offline for 30 minutes on a school day, a backup is missing or an update failed.
 - Being a platform owner never comes from a school's admin page; the first one is set directly in the database.
 
+**Support access (owner, 2026-12-25)**
+The school's admin turns it on, for 24 hours, and picks one ready-made level, never a list of ticks. They can stop it any time and see everything that was done.
+
+| Level | The Printio team can | Never |
+|---|---|---|
+| **Look only** | See print servers, printers, print settings, setup progress and logs | Change anything; people; documents |
+| **Fix printing** (suggested) | Also change printers, print servers and print settings, and use the help buttons below | People; documents |
+| **Full help** | Also see people and the job list with document names, and open a document | Change people's roles, or anything else outside the list |
+
+- It works **inside `/platform`** (the school's page grows more sections). The team never becomes a member of the school and never uses the school's own admin pages,
+  so one server check decides everything. The dashboard can ask ("Request access"); only the school's admin can say yes.
+- Owner and Developer can use it, a Secretary cannot. Every view and change is recorded in a place the school's admin can read.
+- **Help buttons**, a fixed list, no free commands: refresh printer status, restart the print queue, restart the print server program, clear temporary files, get logs,
+  check for updates, print a test page.
+- **Seeing their screen:** Windows' own Quick Assist, step by step on both sides. The person at the PC types the code and approves each time. Printio itself gets no remote control.
+
+**Onboarding (owner, 2026-12-25): both.** First a "Get started" checklist that ticks itself (one for members, one for admins), then a rebuilt guided tour where a checklist
+item can show where to click. "Last one was a fail": the tour goes live only after it was watched working on every page it touches, at phone and desktop width.
+
 **Build order** (each a small pull request)
 - D1. Page 1 and 2, looking only, with the tight sign-in; remove the "join" button. Useful now, on beta, with MLM as the one school. **Built, testing** (migration 0066; disk space left is not collected yet).
-- D2. The apply page, applications, add a school, pause, support access, adding a developer or secretary. Before the pretend school.
+- D2a. Support access with the three levels, help buttons, Quick Assist guide, setup progress of a school.
+- D2b. The apply page, applications, add a school with its first admin, pause. Before the pretend school.
 - D3. Health and alerts. Before the first outside school.
 - D4. Updates page, together with signed updates (phase 5).
 - D5. Messages; plan and payments when the owner decides about charging.
