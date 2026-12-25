@@ -12,16 +12,25 @@ import { routes } from "@/lib/routes";
  * the home screen, not on /print). It is still waiting in the share inbox, so say so and offer one tap to carry on.
  * `where="login"` is the signed-out version: it only says the file is safe. Nothing here reads or sends the file.
  */
-export function PendingShareBanner({ where }: { where: "login" | "home" }) {
-  const [pending, setPending] = useState<{ id: string; name: string } | null>(null);
+/** The shared file still waiting, null when there is none, undefined while the browser is being asked. */
+export function usePendingShare(): { id: string; name: string } | null | undefined {
+  const [pending, setPending] = useState<{ id: string; name: string } | null | undefined>(undefined);
 
   useEffect(() => {
     let live = true;
-    void peekLatestEntry(createIndexedDbStore(), Date.now()).then((p) => live && setPending(p));
+    void peekLatestEntry(createIndexedDbStore(), Date.now())
+      .catch(() => null)
+      .then((p) => live && setPending(p));
     return () => {
       live = false;
     };
   }, []);
+
+  return pending;
+}
+
+export function PendingShareBanner({ where }: { where: "login" | "home" }) {
+  const pending = usePendingShare();
 
   if (!pending) return null;
   return (

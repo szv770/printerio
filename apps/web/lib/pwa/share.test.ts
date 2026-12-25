@@ -73,6 +73,7 @@ describe("shareNotice", () => {
     expect(shareNotice("notready", LIMIT)).toBe("Open Printio once, then share again.");
     expect(shareNotice("empty", LIMIT)).toMatch(/empty/i);
     expect(shareNotice("many", LIMIT)).toMatch(/one file at a time/i);
+    expect(shareNotice("nofile", LIMIT)).toMatch(/install it again from Chrome/);
   });
   it("returns null for unknown codes", () => {
     expect(shareNotice("whatever", LIMIT)).toBeNull();

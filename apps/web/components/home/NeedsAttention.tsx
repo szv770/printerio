@@ -19,7 +19,7 @@ export function NeedsAttention({ items }: { items: AttentionItem[] }) {
   return (
     <section aria-labelledby="needs" className="mb-6">
       <h2 id="needs" className="mb-3 text-base font-bold tracking-[-0.01em]">
-        Needs attention
+        <span data-tour="admin-needs">Needs attention</span>
       </h2>
       {items.length === 0 ? (
         <Card className="flex items-center gap-3 p-4 sm:p-4">

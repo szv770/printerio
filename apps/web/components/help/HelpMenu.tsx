@@ -3,30 +3,15 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { HelpCircle, X, PlayCircle } from "lucide-react";
-import { STUDENT_TOUR, ADMIN_TOUR, HELP_TOPICS, helpTopicFor, TOUR_ENABLED } from "@/lib/onboarding-content";
+import { HELP_TOPICS, TOUR_HOME, helpTopicFor, tourEnabled } from "@/lib/onboarding-content";
 import { routes } from "@/lib/routes";
-import { SpotlightTour, readTourSession, clearTourSession } from "./SpotlightTour";
-
-function storageKey(userId: string): string {
-  return `printio:onboarding:${userId}:done`;
-}
+import { startTour } from "@/lib/tour-state";
 
 /**
- * Mounted once in each layout shell ((dashboard)/layout.tsx and
- * admin/layout.tsx) - shows the first-login tour automatically (tracked in
- * localStorage, per-user, so a shared machine or multiple accounts don't
- * collide; a real cross-device "seen" flag would need a DB column, left as
- * a follow-up rather than racing this against unrelated in-flight schema
- * work), and is always reachable afterward via the Help button to replay
- * the tour or read the short answers for the page they are on.
- *
- * The tour itself is a full-viewport spotlight walkthrough (SpotlightTour)
- * that highlights the real element each step is about, rather than a plain
- * slideshow - this component just owns *when* it's showing (first login,
- * "Replay tour", resuming one already in progress after a cross-page
- * navigation) and records that the user has seen it.
+ * The Help button and its box: short answers for the page the person is on, and "Show me around" when the tour is
+ * switched on. The tour itself is TourHost, mounted by the shell.
  */
 export function HelpMenu({
   userId,
@@ -37,7 +22,7 @@ export function HelpMenu({
 }: {
   userId: string;
   variant: "student" | "admin";
-  /** A round "?" for the phone top bar. It opens the same Help but never runs the tour (the menu's copy does). */
+  /** A round "?" for the phone top bar. */
   compact?: boolean;
   /** School admins: they may let the Printio team in (Admin, Help from Printio). */
   canAskPrintio?: boolean;
@@ -46,60 +31,14 @@ export function HelpMenu({
 }) {
   const realPathname = usePathname();
   const pathname = pathnameOverride ?? realPathname ?? "";
-  const slides = variant === "admin" ? ADMIN_TOUR : STUDENT_TOUR;
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const [tourActive, setTourActive] = useState(false);
-  const [tourStep, setTourStep] = useState(0);
 
-  useEffect(() => {
-    if (compact) return;
-    if (!TOUR_ENABLED) {
-      // Tour switched off: drop any half-finished tour left in this browser so it can never resume.
-      clearTourSession();
-      return;
-    }
-    // Reads browser-only APIs not available during SSR/hydration, so this
-    // can only run as an effect (not a lazy useState initializer) without
-    // risking a hydration mismatch - every piece of state above is already
-    // at a safe default, so only these two need setting here.
-    const resumeStep = readTourSession(variant);
-    if (resumeStep !== null) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setTourStep(resumeStep);
-      setTourActive(true);
-      return;
-    }
-    try {
-      if (!localStorage.getItem(storageKey(userId))) {
-        // First login: jump straight into the spotlight tour, not the plain
-        // Help dialog.
-        setTourActive(true);
-      }
-    } catch {
-      // localStorage unavailable (private browsing, blocked cookies/storage)
-      // - just skip auto-start; Help is still reachable manually below.
-    }
-  }, [userId, variant, compact]);
-
-  function markSeen() {
-    try {
-      localStorage.setItem(storageKey(userId), "1");
-    } catch {
-      // best-effort only - not worth surfacing an error over a UI nicety
-    }
-  }
-
-  function endTour() {
-    markSeen();
-    clearTourSession();
-    setTourActive(false);
-  }
-
-  function startTour() {
+  function showMeAround() {
     setOpen(false);
-    setTourStep(0);
-    setTourActive(true);
+    startTour(userId);
+    if (pathname !== TOUR_HOME[variant]) router.push(TOUR_HOME[variant]);
   }
 
   function close() {
@@ -112,7 +51,7 @@ export function HelpMenu({
       <button
         ref={triggerRef}
         type="button"
-        data-tour={compact ? undefined : "help-button"}
+        data-tour="help-button"
         onClick={() => setOpen(true)}
         aria-label={compact ? "Help" : undefined}
         aria-haspopup="dialog"
@@ -127,18 +66,9 @@ export function HelpMenu({
       </button>
 
       {open && (
-        <HelpDialog pathname={pathname} variant={variant} canAskPrintio={canAskPrintio} onClose={close} onStartTour={TOUR_ENABLED && !compact ? startTour : undefined} />
+        <HelpDialog pathname={pathname} variant={variant} canAskPrintio={canAskPrintio} onClose={close} onStartTour={tourEnabled() ? showMeAround : undefined} />
       )}
 
-      {tourActive && (
-        <SpotlightTour
-          slides={slides}
-          variant={variant}
-          step={tourStep}
-          setStep={setTourStep}
-          onExit={endTour}
-        />
-      )}
     </>
   );
 }

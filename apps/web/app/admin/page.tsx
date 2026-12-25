@@ -14,6 +14,7 @@ import { NeedsAttention } from "@/components/home/NeedsAttention";
 import { RightNow } from "@/components/home/RightNow";
 import { RecentJobs } from "@/components/home/RecentJobs";
 import { SetupCard } from "@/components/home/SetupCard";
+import { TourOffer } from "@/components/help/TourOffer";
 import { readDiskSpace } from "@/lib/files/disk-space";
 import { REQUEST_DAYS } from "@/lib/support/levels";
 
@@ -93,7 +94,7 @@ export default async function AdminOverviewPage() {
             .limit(DEVICE_CAP)
         : Promise.resolve(null),
       isOrgAdmin
-        ? supabase.from("organization_members").select("id", { count: "exact", head: true }).eq("organization_id", orgId)
+        ? supabase.from("organization_members").select("user_id", { count: "exact", head: true }).eq("organization_id", orgId)
         : Promise.resolve(null),
       isOrgAdmin
         ? supabase.from("print_policies").select("id", { count: "exact", head: true }).eq("organization_id", orgId)
@@ -219,6 +220,7 @@ export default async function AdminOverviewPage() {
         title={`Hi, ${firstName(session.profile.display_name, session.email)}`}
         description="Here is what needs you and what is printing right now."
       />
+      <TourOffer userId={session.userId} />
       {showSetup && <SetupCard steps={steps} />}
       <div data-tour="admin-overview-stats">
         <NeedsAttention items={attention} />

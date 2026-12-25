@@ -11,12 +11,10 @@ import { firstName, jobMetaLine, quotaCard, teacherEmptyText } from "@/lib/home/
 import { jobListBucket } from "@/lib/job-progress";
 import { jobActionPlan } from "@/lib/jobs/action-plan";
 import { AutoRefresh } from "@/components/home/AutoRefresh";
-import { PendingShareBanner } from "@/components/pwa/PendingShareBanner";
-import { InstallCard } from "@/components/pwa/InstallCard";
+import { HomePrompt } from "@/components/home/HomePrompt";
 import { BigPrintCard } from "@/components/home/BigPrintCard";
 import { QuotaLine } from "@/components/home/QuotaLine";
 import { RecentJobs } from "@/components/home/RecentJobs";
-import { SetupFeedbackCard } from "@/components/devices/SetupFeedbackCard";
 import { listFeedbackCardDevices } from "@/lib/devices/setup-feedback-server";
 import { PrinterStatusPill } from "@/components/home/PrinterStatusPill";
 import { printerAccess, readPrinterLists } from "@/lib/printers/access";
@@ -71,11 +69,17 @@ export default async function DashboardHomePage() {
     department: session.membership.department,
     groupIds: (groupRows ?? []).map((g) => g.group_id),
   };
-  const [limit, usage, feedbackDevices, presets] = await Promise.all([
+  const [limit, usage, feedbackDevices, presets, { count: printedDevices }] = await Promise.all([
     getApplicableQuotaLimit(createServiceRoleClient(), ctx),
     getUsageSnapshot(supabase, orgId, session.userId, currentPeriod()),
     listFeedbackCardDevices(supabase, { userId: session.userId, organizationId: orgId }),
     listPresets(supabase, session.userId, orgId),
+    supabase
+      .from("member_devices")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .eq("user_id", session.userId)
+      .not("first_printed_at", "is", null),
   ]);
 
   // The printer this member prints to by default (the first profile they may print to, default first); none = no pill.
@@ -126,9 +130,15 @@ export default async function DashboardHomePage() {
         <BigPrintCard tourId="home-print-cta" />
       </div>
       {quota && <QuotaLine quota={quota} />}
-      <PendingShareBanner where="home" />
-      <SetupFeedbackCard devices={feedbackDevices} />
-      <InstallCard />
+      <HomePrompt
+        userId={session.userId}
+        feedback={feedbackDevices}
+        getStarted={
+          session.membership.role === "org_admin" || session.membership.role === "approver"
+            ? null
+            : { hasPrinted: rows.length > 0, devicePrinted: (printedDevices ?? 0) > 0, printerReady: !!homePrinter }
+        }
+      />
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-base font-bold tracking-[-0.01em]">Last jobs</h2>
         {rows.length > 0 && (
