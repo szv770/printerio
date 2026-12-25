@@ -53,6 +53,18 @@ const FUNCTIONS: Record<string, { secdef: boolean; exposed: "service_role" | "pr
   "public.platform_school_detail(p_organization_id uuid, p_now timestamp with time zone)": {
     secdef: false, exposed: "service_role", takesIdFromArguments: "p_organization_id", why: "One school's servers, printers and problems (0066).",
   },
+  "public.support_live_grant(p_organization_id uuid)": {
+    secdef: false, exposed: "service_role", takesIdFromArguments: "p_organization_id", why: "The live support grant of one school (0067). lib/platform/support-access.ts checks role and second step first.",
+  },
+  "private.support_level_rank(p_level text)": { secdef: false, exposed: "private-schema", why: "Orders the three support levels (0067)." },
+  "private.support_person_name(p_user uuid)": { secdef: true, exposed: "private-schema", why: "Trigger helper: the name written into the support record (0067)." },
+  "private.support_setting_guard()": { secdef: false, exposed: "private-schema", why: "Trigger: who and when for the Look only switch (0067)." },
+  "private.support_setting_after()": { secdef: true, exposed: "private-schema", why: "Trigger: records the switch being turned off or on (0067)." },
+  "private.support_grant_guard()": { secdef: false, exposed: "private-schema", why: "Trigger: sets a grant's times; afterwards only 'stop' (0067)." },
+  "private.support_grant_after()": { secdef: true, exposed: "private-schema", why: "Trigger: ends the previous grant, writes the record (0067)." },
+  "private.support_request_guard()": { secdef: false, exposed: "private-schema", why: "Trigger: a request is answered once (0067)." },
+  "private.support_request_after()": { secdef: true, exposed: "private-schema", why: "Trigger: writes the record (0067)." },
+  "private.support_event_guard()": { secdef: true, exposed: "private-schema", why: "Trigger: no event without a live grant; no changes ever (0067)." },
   "private.user_org_ids()": { secdef: true, exposed: "private-schema", why: "RLS helper: the caller's active schools." },
   "private.is_org_admin(target_org uuid)": { secdef: true, exposed: "private-schema", why: "RLS helper (checks the CALLER, via auth.uid())." },
   "private.is_org_approver(target_org uuid)": { secdef: true, exposed: "private-schema", why: "RLS helper (checks the CALLER)." },
@@ -97,6 +109,7 @@ const CALLS: Record<string, { sql: string; params?: unknown[]; skipControl?: str
   join_org_by_domain: { sql: `select public.join_org_by_domain($1)`, params: [NOMEMBER] },
   platform_school_overview: { sql: `select * from public.platform_school_overview()` },
   platform_school_detail: { sql: `select public.platform_school_detail($1)`, params: [B.org] },
+  support_live_grant: { sql: `select * from public.support_live_grant($1)`, params: [B.org] },
   prune_rate_limit_buckets: { sql: `select public.prune_rate_limit_buckets('1 day'::interval)` },
 };
 

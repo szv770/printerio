@@ -223,7 +223,7 @@ for (const t of Object.keys(EXPECTED)) {
         }
       }
       // Positive control for "service role only" tables: the same statement works for the server, so the denials above are real.
-      if (t !== "profiles") {
+      if (t !== "profiles" && !spec.serverNeverInserts) {
         for (const school of ["A", "B"] as School[]) {
           const stmt = spec.makeInsert({ actor: ACTORS.find((a) => a.school === school && a.roleKey === "admin")!, T: IDS[school] });
           const o = await fx.run(SERVICE, stmt.sql, stmt.params, { pre: stmt.pre });

@@ -8,7 +8,8 @@ import { describeDatabaseError } from "@/lib/action-errors";
 import { routes } from "@/lib/routes";
 import { generateEnrollmentCode } from "@/lib/auth/invitations";
 import { issueRemoteCommand } from "@/lib/remote-commands";
-import { parsePollSeconds } from "@/lib/poll-interval";
+import { renameAgent, setAgentPaused as setPaused, setAgentPollInterval } from "@/lib/agents/admin-ops";
+import { schoolOpContext } from "@/lib/printers/admin-ops";
 
 export interface AgentActionState {
   error?: string;
@@ -167,32 +168,9 @@ export async function resumeAgentAction(_prev: AgentActionState, formData: FormD
 async function setAgentPaused(formData: FormData, paused: boolean): Promise<AgentActionState> {
   const session = await requireOrgRole(["org_admin"]);
   const agentId = String(formData.get("agentId") ?? "");
-
-  const supabase = await createClient();
-  const { data: updated, error } = await supabase
-    .from("agents")
-    .update({
-      paused,
-      paused_at: paused ? new Date().toISOString() : null,
-      paused_by: paused ? session.userId : null,
-    })
-    .eq("id", agentId)
-    .eq("organization_id", session.membership.organization_id)
-    .select("id")
-    .maybeSingle();
-  if (error) {
-    return { error: describeDatabaseError(error, paused ? "Couldn't pause that agent." : "Couldn't resume that agent.") };
-  }
-  if (!updated) return { error: "Agent not found." };
-
-  await supabase.from("audit_logs").insert({
-    organization_id: session.membership.organization_id,
-    actor_id: session.userId,
-    action: paused ? "agent.paused" : "agent.resumed",
-    target_type: "agents",
-    target_id: agentId,
-    metadata: {},
-  });
+  const ctx = schoolOpContext(await createClient(), session.membership.organization_id, session.userId);
+  const result = await setPaused(ctx, formData, paused);
+  if (result.error) return result;
 
   revalidatePath(routes.adminAgents);
   revalidatePath(routes.adminAgentDetail(agentId));
@@ -332,17 +310,9 @@ export async function refreshAgentPrinterStatusAction(
  *  credential, printer_profiles mappings, or Windows queue names. */
 export async function renameAgentAction(_prev: AgentActionState, formData: FormData): Promise<AgentActionState> {
   const session = await requireOrgRole(["org_admin"]);
-  const agentId = String(formData.get("agentId") ?? "");
-  const name = String(formData.get("name") ?? "").trim();
-  if (!name) return { error: "Name is required." };
-
-  const supabase = await createClient();
-  const { error } = await supabase
-    .from("agents")
-    .update({ name })
-    .eq("id", agentId)
-    .eq("organization_id", session.membership.organization_id);
-  if (error) return { error: describeDatabaseError(error, "Couldn't rename that agent.") };
+  const ctx = schoolOpContext(await createClient(), session.membership.organization_id, session.userId);
+  const result = await renameAgent(ctx, formData);
+  if (result.error) return result;
 
   revalidatePath(routes.adminAgents);
   return {};
@@ -414,16 +384,9 @@ export async function deleteAgentAction(_prev: AgentActionState, formData: FormD
 export async function setAgentPollIntervalAction(_prev: AgentActionState, formData: FormData): Promise<AgentActionState> {
   const session = await requireOrgRole(["org_admin"]);
   const agentId = String(formData.get("agentId") ?? "");
-  const parsed = parsePollSeconds(String(formData.get("seconds") ?? ""));
-  if (!parsed.ok) return { error: "Choose a speed from the list." };
-
-  const supabase = await createClient();
-  const { error } = await supabase
-    .from("agents")
-    .update({ poll_interval_seconds: parsed.value })
-    .eq("id", agentId)
-    .eq("organization_id", session.membership.organization_id);
-  if (error) return { error: describeDatabaseError(error, "Couldn't save that speed.") };
+  const ctx = schoolOpContext(await createClient(), session.membership.organization_id, session.userId);
+  const result = await setAgentPollInterval(ctx, formData);
+  if (result.error) return result;
 
   revalidatePath(routes.adminAgentDetail(agentId));
   return {};
