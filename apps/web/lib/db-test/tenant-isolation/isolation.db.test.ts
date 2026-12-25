@@ -139,7 +139,8 @@ describe("coverage (fails closed when a table is added without stating its acces
   it("the fixture has data for BOTH schools in every school table (so a leak has something to leak)", () => {
     const thin: string[] = [];
     for (const [t, spec] of Object.entries(EXPECTED)) {
-      if (spec.shared) {
+      // Not any one school's data: shared library tables, and the installation's own settings row.
+      if (spec.shared || spec.school === null) {
         if ((rows[t]?.length ?? 0) < 1) thin.push(`${t}: no shared rows`);
         continue;
       }

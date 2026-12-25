@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { AuthError, requireOrgRole, type SessionWithMembership } from "@/lib/auth/session";
 import { routes } from "@/lib/routes";
 import { AppShell } from "@/components/shell/AppShell";
+import { PausedNotice } from "@/components/PausedNotice";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   let session: SessionWithMembership;
@@ -13,5 +14,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     if (err instanceof AuthError) redirect(routes.start);
     throw err;
   }
-  return <AppShell session={session}>{children}</AppShell>;
+  return (
+    <AppShell session={session}>
+      <PausedNotice organizationId={session.membership.organization_id} />
+      {children}
+    </AppShell>
+  );
 }

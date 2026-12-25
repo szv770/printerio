@@ -287,6 +287,9 @@ async function seed(db: Db) {
     await q(`insert into support_grants (organization_id, level) values ($1,'fix')`, [I.org]);
     await q(`insert into support_settings (organization_id, look_enabled) values ($1, true)`, [I.org]);
     await q(ask, [I.org, I.users.admin, `Waiting request ${s}`]);
+    // 0068 (server only): the application the school came from, and a pause.
+    await q(`insert into school_applications (school_name, contact_name, email, people_estimate, printers_estimate, organization_id) values ($1,'Contact','c@x.test',5,1,$2)`, [`School ${s}`, I.org]);
+    await q(`insert into school_pauses (organization_id) values ($1)`, [I.org]);
   }
   // A signed-in user with no school, and a platform-level audit row (organization_id null: only a super_admin may read it).
   await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'nobody@nowhere.test', now())`, [NOMEMBER]);

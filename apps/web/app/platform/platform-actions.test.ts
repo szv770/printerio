@@ -54,9 +54,17 @@ describe("platform actions", () => {
     expect(service.calls).toEqual([]);
   });
 
-  it.each(ACTIONS)("%s: refused to a developer, a secretary and an ordinary user", async (_n, run) => {
+  it.each(ACTIONS.slice(1))("%s: refused to a developer, a secretary and an ordinary user", async (_n, run) => {
     for (role of ["developer", "secretary", "user"]) await expect(run()).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(service.calls).toEqual([]);
+  });
+
+  it("adding a school is refused to a developer and an ordinary user; a secretary may", async () => {
+    for (role of ["developer", "user"]) await expect(ACTIONS[0]![1]()).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(service.calls).toEqual([]);
+    role = "secretary";
+    service = fakeSupabase((c) => (c.table === "organizations" ? ok({ id: "o1", name: "New School" }) : ok()));
+    expect((await createOrganizationAction({}, form({ name: "New School" }))).success).toContain("New School");
   });
 
   it("the Owner creates a school without becoming a member of it", async () => {

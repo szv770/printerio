@@ -407,6 +407,99 @@ export type Database = {
         }
         Relationships: []
       }
+      school_applications: {
+        Row: {
+          id: string
+          school_name: string
+          contact_name: string
+          email: string
+          phone: string | null
+          people_estimate: number
+          printers_estimate: number
+          note: string | null
+          status: string
+          team_note: string | null
+          created_at: string
+          answered_at: string | null
+          answered_by: string | null
+          organization_id: string | null
+          invitation_id: string | null
+        }
+        Insert: {
+          id?: string
+          school_name: string
+          contact_name: string
+          email: string
+          phone?: string | null
+          people_estimate: number
+          printers_estimate: number
+          note?: string | null
+          status?: string
+          team_note?: string | null
+          created_at?: string
+          answered_at?: string | null
+          answered_by?: string | null
+          organization_id?: string | null
+          invitation_id?: string | null
+        }
+        Update: {
+          id?: string
+          school_name?: string
+          contact_name?: string
+          email?: string
+          phone?: string | null
+          people_estimate?: number
+          printers_estimate?: number
+          note?: string | null
+          status?: string
+          team_note?: string | null
+          created_at?: string
+          answered_at?: string | null
+          answered_by?: string | null
+          organization_id?: string | null
+          invitation_id?: string | null
+        }
+        Relationships: []
+      }
+      platform_settings: {
+        Row: {
+          id: boolean
+          taking_applications: boolean
+          changed_at: string | null
+          changed_by: string | null
+        }
+        Insert: {
+          id?: boolean
+          taking_applications?: boolean
+          changed_at?: string | null
+          changed_by?: string | null
+        }
+        Update: {
+          id?: boolean
+          taking_applications?: boolean
+          changed_at?: string | null
+          changed_by?: string | null
+        }
+        Relationships: []
+      }
+      school_pauses: {
+        Row: {
+          organization_id: string
+          paused_at: string
+          paused_by: string | null
+        }
+        Insert: {
+          organization_id: string
+          paused_at?: string
+          paused_by?: string | null
+        }
+        Update: {
+          organization_id?: string
+          paused_at?: string
+          paused_by?: string | null
+        }
+        Relationships: []
+      }
       support_requests: {
         Row: {
           id: string
@@ -1954,6 +2047,20 @@ export type Database = {
           p_user_id: string
         }
         Returns: boolean
+      }
+      create_school_from_application: {
+        Args: {
+          p_application_id: string
+          p_name: string
+          p_slug: string
+          p_domains: string[]
+          p_timezone: string
+          p_admin_email: string
+          p_code: string
+          p_expires_at: string
+          p_actor: string
+        }
+        Returns: Json
       }
       support_live_grant: {
         Args: { p_organization_id: string }

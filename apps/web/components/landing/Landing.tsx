@@ -15,7 +15,7 @@ const btnBase = "inline-flex min-h-12 items-center justify-center rounded-full p
  * proven, a booklet you can flip through, what is inside, and a way in. Everything it claims comes from
  * lib/landing-content.ts.
  */
-export function Landing({ signedIn = false }: { signedIn?: boolean }) {
+export function Landing({ signedIn = false, applications = false }: { signedIn?: boolean; applications?: boolean }) {
   const devices = landingDevices();
   // Signed-in people see the same page; their main button takes them to their own home instead of the sign-in page.
   const primary = signedIn ? { href: routes.start, label: "Open Printio" } : { href: routes.login, label: "Sign in" };
@@ -59,6 +59,13 @@ export function Landing({ signedIn = false }: { signedIn?: boolean }) {
                   </Link>
                 )}
               </div>
+              {applications && !signedIn && (
+                <p className="mt-3">
+                  <Link href={routes.apply} className="inline-block py-2 font-semibold text-[var(--blue)] underline">
+                    Apply for your school
+                  </Link>
+                </p>
+              )}
             </div>
           </div>
         </section>
@@ -111,6 +118,11 @@ export function Landing({ signedIn = false }: { signedIn?: boolean }) {
               {!signedIn && (
                 <Link href="/join" className={`${btnBase} border border-[#5b6f94] text-white hover:border-white focus-visible:outline-white`}>
                   I have an invite
+                </Link>
+              )}
+              {applications && !signedIn && (
+                <Link href={routes.apply} className={`${btnBase} border border-[#5b6f94] text-white hover:border-white focus-visible:outline-white`}>
+                  Apply for your school
                 </Link>
               )}
             </div>

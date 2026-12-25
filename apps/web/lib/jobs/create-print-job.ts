@@ -1,3 +1,4 @@
+import { pauseRefusal } from "@/lib/school-pause";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { preflightPdf } from "@/lib/pdf/preflight";
@@ -80,6 +81,8 @@ export type CreatePrintJobErrorCode =
   | "invalid_request"
   | "needs_picture_copy_choice"
   | "rate_limited"
+  | "school_paused"
+  | "pause_unknown"
   | "printer_unavailable"
   | "unsupported_option"
   | "too_large"
@@ -176,6 +179,10 @@ export async function createPrintJob(
   } else if (!withinLimit) {
     return fail("You're submitting jobs too quickly. Wait a few minutes and try again.", "rate_limited");
   }
+
+  // A paused school takes nothing new (lib/school-pause.ts), from the website or from a device's print dialog.
+  const paused = await pauseRefusal(writer, organizationId);
+  if (paused) return fail(paused.message, paused.code);
 
   // One person cannot stack up an endless queue (paper, toner and everyone else's waiting time). Checked before any
   // expensive work. A failed count is not a reason to refuse the job.

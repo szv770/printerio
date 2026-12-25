@@ -329,6 +329,38 @@ describe("createPrintJob: error path", () => {
     expect(fake.calls.filter((c) => c.table !== "check_rate_limit")).toHaveLength(0);
   });
 
+  describe("a paused school (0068)", () => {
+    const withPause = (pause: FakeResult) => {
+      const rest = defaults();
+      respond = (c) => (c.table === "school_pauses" ? pause : rest(c));
+      fake = fakeSupabase((c) => respond(c));
+    };
+    const wroteNothing = () => fake.calls.every((c) => c.op !== "insert" && c.op !== "upload") && rpcs("adjust_monthly_usage").length === 0;
+
+    for (const source of ["web", "ipp"] as const) {
+      it(`takes no new job (${source}): nothing stored, no quota used`, async () => {
+        withPause(ok({ organization_id: ORG }));
+        const res = await run(pdf3, baseOpts({ source }));
+        expect(res).toMatchObject({ ok: false, code: "school_paused", error: expect.stringMatching(/paused/) });
+        expect(wroteNothing()).toBe(true);
+        expect(fake.calls.find((c) => c.table === "school_pauses")!.filters).toContainEqual(["eq", "organization_id", ORG]);
+      });
+    }
+
+    it("prints as before when the table is not there yet (migration not applied)", async () => {
+      for (const code of ["42P01", "PGRST205"]) {
+        withPause({ data: null, error: { message: "no such table", code } });
+        expect(await run()).toMatchObject({ ok: true });
+      }
+    });
+
+    it("refuses this one job, with try again, when the pause cannot be read", async () => {
+      withPause({ data: null, error: { message: "connection reset", code: "08006" } });
+      expect(await run()).toMatchObject({ ok: false, code: "pause_unknown", error: expect.stringMatching(/Try again/) });
+      expect(wroteNothing()).toBe(true);
+    });
+  });
+
   it("over quota: no job row, no upload", async () => {
     use({ usage: false });
     expect(await run()).toMatchObject({ ok: false, code: "quota_exceeded", error: expect.stringMatching(/monthly print quota/) });

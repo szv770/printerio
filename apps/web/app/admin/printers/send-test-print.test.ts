@@ -41,10 +41,16 @@ const member = {
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => member }));
 
 const serviceOps: string[] = [];
+let pauseRow: { organization_id: string } | null = null;
 let insertedJob: Record<string, unknown> | null = null;
 const service = {
   rpc: async (name: string, args: unknown) => (serviceRpcs.push({ name, args }), serviceRateResult),
   from(table: string) {
+    // The school's pause (0068): a row when paused.
+    if (table === "school_pauses") {
+      const q: Record<string, unknown> = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: pauseRow, error: null }) };
+      return q;
+    }
     return {
       insert: async (v: Record<string, unknown>) => {
         serviceOps.push(`insert:${table}`);
@@ -75,6 +81,7 @@ const fd = () => {
 
 beforeEach(() => {
   allowed = true;
+  pauseRow = null;
   profileRow = profile;
   memberWrites.length = 0;
   serviceOps.length = 0;
@@ -98,6 +105,12 @@ describe("sendTestPrintAction", () => {
   it("refuses a profile outside the caller's organization and writes nothing", async () => {
     profileRow = { ...profile, printers: { ...profile.printers, organization_id: "org2" } };
     expect(await sendTestPrintAction({}, fd())).toMatchObject({ error: expect.stringMatching(/isn't in your organization/i) });
+    expect(serviceOps).toEqual([]);
+  });
+
+  it("sends nothing while the school is paused", async () => {
+    pauseRow = { organization_id: "org1" };
+    expect(await sendTestPrintAction({}, fd())).toMatchObject({ error: expect.stringMatching(/paused/i) });
     expect(serviceOps).toEqual([]);
   });
 

@@ -11,6 +11,7 @@ import { isPrinterProfileIconKey } from "@/lib/printer-profile-icons";
 import { parseOutputTarget, type OutputTarget } from "@/lib/printers/raw-target";
 import { isTrayKey, mergeTrayLabels } from "@/lib/printers/tray-labels";
 import { jobFilePath, PRINT_JOBS_BUCKET } from "@/lib/storage";
+import { pauseRefusal } from "@/lib/school-pause";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 
 /**
@@ -420,6 +421,9 @@ export async function sendTestPrint(
   } else if (!withinLimit) {
     return { error: "You've sent a lot of test prints in the last few minutes. Wait a moment and try again." };
   }
+
+  const paused = await pauseRefusal(createServiceRoleClient(), organizationId);
+  if (paused) return { error: paused.code === "school_paused" ? "Printing is paused for this school, so no test page was sent." : paused.message };
 
   const [{ data: profile }, { data: organization }, { data: settings }] = await Promise.all([
     ctx.db

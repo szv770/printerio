@@ -1,4 +1,5 @@
 import "server-only";
+import { pauseRefusal } from "@/lib/school-pause";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { adjustMonthlyUsage, usageAmountsForJob } from "@/lib/quota";
@@ -316,6 +317,10 @@ export async function retryOwnJob(service: Client, ref: OwnerRef): Promise<JobAc
   if (job.files_purged_at) {
     return { ok: false, error: "The stored copy of this document was deleted, so it can't be tried again. Upload it again to print." };
   }
+
+  // Trying again is a new print. The system's own retry of a job already sent is not stopped.
+  const paused = await pauseRefusal(service, ref.organizationId);
+  if (paused) return { ok: false, error: paused.message };
 
   let queued: boolean;
   try {

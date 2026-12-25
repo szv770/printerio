@@ -16,7 +16,7 @@ Files (all in `apps/web/lib/db-test/tenant-isolation/`):
 
 ## What is proven
 
-- **35 tables** in `public`, all with row-level security on. `anon` holds no privilege on any table and no policy is open to `anon` or PUBLIC.
+- **38 tables** in `public`, all with row-level security on. `anon` holds no privilege on any table and no policy is open to `anon` or PUBLIC.
 - **7 callers** for each table: School A admin, School A approver, School A member, School B admin, School B member, a signed-in user with no school, and anon.
 - **4 operations** each (select, insert, update, delete), roughly 2,500 real statements, each in a transaction that is rolled back.
   - Select: the set of rows each caller sees must equal exactly the expected set. A single School B row visible to a School A caller fails the test.
@@ -53,6 +53,7 @@ Full reasons are in `expected-access.ts`. "own" = rows the person owns (their jo
 | support_events | admin only | server, and only under a live grant or the Look only switch | never | never |
 | server_jobs | all / all / all (the requesting school's own rows) | server only | server | server |
 | library_fetchers | nobody (no privilege at all, not even for admins) | server only | server | server |
+| school_applications, school_pauses, platform_settings | nobody (no privilege at all) | server only | server | server |
 
 ## How to add a table (the test fails until you do)
 

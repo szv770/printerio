@@ -35,11 +35,19 @@ function Fact({ label, value, bad = false }: { label: string; value: string | nu
   );
 }
 
-export function SchoolsView({ schools, now }: { schools: SchoolRow[]; now: Date }) {
+export function SchoolsView({ schools, now, waiting = 0, paused = [] }: { schools: SchoolRow[]; now: Date; waiting?: number; paused?: string[] }) {
   const count = (level: Level) => schools.filter((s) => s.health.level === level).length;
   return (
     <div>
       <PageHeader title="All schools" description="Schools with trouble are first. Open a school to see its print servers and printers." />
+      {waiting > 0 && (
+        <Link href={routes.platformApplications} className="mb-4 block">
+          <Card className="flex items-center justify-between gap-3 border-[var(--color-primary)]">
+            <span className="font-medium">{waiting === 1 ? "1 school is waiting for an answer" : `${waiting} schools are waiting for an answer`}</span>
+            <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+          </Card>
+        </Link>
+      )}
       {schools.length === 0 ? (
         <EmptyState icon={Building2} message="No schools yet." />
       ) : (
@@ -61,6 +69,7 @@ export function SchoolsView({ schools, now }: { schools: SchoolRow[]; now: Date 
                         {s.health.reasons.length > 1 && <p className="text-sm text-[var(--color-muted)]">Also: {s.health.reasons.slice(1).join(". ")}</p>}
                       </div>
                       <span className="flex shrink-0 items-center gap-1">
+                        {paused.includes(s.id) && <Badge tone="warning">Paused</Badge>}
                         <LevelBadge level={s.health.level} />
                         <ChevronRight className="h-4 w-4 text-[var(--color-muted)]" aria-hidden="true" />
                       </span>

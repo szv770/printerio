@@ -101,7 +101,8 @@ item can show where to click. "Last one was a fail": the tour goes live only aft
 **Build order** (each a small pull request)
 - D1. Page 1 and 2, looking only, with the tight sign-in; remove the "join" button. Useful now, on beta, with MLM as the one school. **Built, testing** (migration 0066; disk space left is not collected yet).
 - D2a. Support access with the three levels, help buttons, Quick Assist guide, setup progress of a school.
-- D2b. The apply page, applications, add a school with its first admin, pause. Before the pretend school.
+- D2b. The apply page, applications, add a school with its first admin, pause. Before the pretend school. Built 2026-12-25 (migration 0068, not yet on the live database).
+  Still to come from page 2 and 3: agreement signed on, the school checklist's address and first page ticks. Applications email comes with D3.
 - D3. Health and alerts. Before the first outside school.
 - D4. Updates page, together with signed updates (phase 5).
 - D5. Messages; plan and payments when the owner decides about charging.

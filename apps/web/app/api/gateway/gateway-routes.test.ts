@@ -369,6 +369,14 @@ describe("POST /api/gateway/jobs/finalize", () => {
     expect((await res.json()).error).toBe("bad_pdf");
   });
 
+  it("a paused school: 400 with the plain message (the deployed gateway shows it and does not send again)", async () => {
+    createPrintJob.mockResolvedValue({ ok: false, kind: "error", code: "school_paused", error: "Printing is paused for your school." });
+    const res = await finalizePOST(req("/api/gateway/jobs/finalize", goodBody()));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "school_paused", message: "Printing is paused for your school." });
+    expect(removed()).toHaveLength(1);
+  });
+
   it("a page range the document does not have: keeps the job, held, with the reason", async () => {
     createPrintJob
       .mockResolvedValueOnce({ ok: false, kind: "error", code: "invalid_page_range", error: "The document only has 3 pages." })

@@ -129,6 +129,10 @@ export async function POST(request: Request) {
       case "quota_exceeded":
         await deleteIntake(storagePath);
         return gatewayError(403, "quota_exceeded", result.error);
+      case "school_paused":
+        await deleteIntake(storagePath);
+        // 400: the gateway already deployed shows the message of a 400 to the device and does not send it again.
+        return gatewayError(400, "school_paused", result.error);
       case "rate_limited":
         await deleteIntake(storagePath);
         return gatewayError(429, "rate_limited", result.error);
