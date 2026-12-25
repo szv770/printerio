@@ -66,7 +66,7 @@ Last updated: 2026-12-24 (plan for the cloud move). Next: `docs/PLAN-CLOUD-MOVE.
   D2a (support access, migration 0067) is merged; 0067 was applied to the live database 2026-12-25 (owner's yes). Not tried on the live site yet: needs Update server.
   Next: a clearer look, "add a device" made simple, checklist and tour (findings: `docs/DESIGN-REVIEW-2026-12-25.md`; plan: `docs/PLAN-MANY-SCHOOLS.md`). Until the update with this note runs on the PC, website prints by members skip print rules and monthly limits (fixed in code 2026-12-25).
   New phone and computer set-up (menu "Phone & computer", drawn steps; never tried on a real device), app-wide short-text rule: in the code 2026-12-25. Next: member checklist, guided tour rebuilt.
-  D2b (apply page, applications, first admin's invite, pause a school; migration 0068) is built; the live database does NOT have 0068 until the owner says yes. Printing works as before without it.
+  D2b (apply page, applications, first admin's invite, pause a school; migration 0068) is built; 0068 was applied to the live database 2026-12-25 (owner's yes). "Taking applications" is off. The Privacy Policy covers applications, billing and automated fault checks (AI gets no names, file names or documents: D3 must keep to that).
   Upload trial is in `tools/upload-spike` (README has the owner's steps); PC result 2026-12-24: everything OK, 105 MB in 4.1 s.
   The owner's laptop could not open the page (reason not known yet); phone and school Chromebook not tried yet.
   Cloudflare website trial done (`docs/phase1-cloudflare-trial.md`): it runs, but far too many requests; calmer page refreshing is built (195 to 2 requests a minute on a busy job list).
