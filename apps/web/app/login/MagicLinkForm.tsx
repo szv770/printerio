@@ -115,8 +115,11 @@ function CodeEntry({ email, inviteCode, onBack }: { email: string; inviteCode?: 
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-3 text-left">
-      <p className="text-sm text-[var(--color-text)]">
-        We emailed <strong>{email}</strong>. Open the email and tap the button, or type the code from it here.
+      <p className="printio-text text-sm text-[var(--color-text)]">
+        <span className="inline-block">
+          We emailed <strong>{email}</strong>.
+        </span>{" "}
+        <span className="inline-block">Open the email and tap the button, or type the code from it here.</span>
       </p>
       <div>
         <FieldLabel htmlFor="sign-in-code">Code from the email</FieldLabel>

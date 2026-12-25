@@ -34,7 +34,7 @@ export function InviteEntry() {
             <Printer className="h-6 w-6" aria-hidden="true" />
           </span>
           <h1 className="text-xl font-semibold">Join with an invite</h1>
-          <p className="mt-2 text-sm text-[var(--color-muted)]">Paste the invite link you were sent, or just the code from it.</p>
+          <p className="printio-text mt-2 text-sm text-[var(--color-muted)]">Paste the invite link you were sent, or just the code from it.</p>
         </div>
         <form onSubmit={onSubmit} className="flex flex-col gap-3" noValidate>
           <div>

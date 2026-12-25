@@ -13,8 +13,8 @@ describe("joinWords", () => {
 describe("confirmedBannerText", () => {
   it("says what is confirmed on real devices and what is still being tested", () => {
     const t = confirmedBannerText();
-    expect(t.headline).toBe("Printing is confirmed working on Windows, iPhone and Android.");
-    expect(t.detail).toBe("Mac and Chromebook are still being tested.");
+    expect(t.headline).toBe("Printing is confirmed working on Windows, iPhone, Android and Chromebook.");
+    expect(t.detail).toBe("Mac is still being tested.");
   });
   it("a device type is never both confirmed and still testing", () => {
     for (const c of CONFIRMED_DEVICE_TYPES) expect(STILL_TESTING_DEVICE_TYPES).not.toContain(c);

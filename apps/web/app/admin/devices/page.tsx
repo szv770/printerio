@@ -70,9 +70,9 @@ export default async function AdminDevicesPage() {
         title="All devices"
         description="Phones and laptops people print from. The ones that need a look are at the top."
         action={
-          <ButtonLink href={`${routes.devices}?add=1`} size="sm" className="shrink-0">
+          <ButtonLink href={routes.devices} size="sm" className="shrink-0">
             <Plus className="h-4 w-4" aria-hidden="true" />
-            Add device
+            Set up this phone / computer
           </ButtonLink>
         }
       />

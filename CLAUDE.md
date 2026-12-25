@@ -48,6 +48,8 @@ in-app confirmed-devices banner (`apps/web/lib/devices/confirmed.ts`) repeat tho
 more than has printed on a real device. `docs/ROADMAP.md` holds what is not built yet.
 
 ## How the owner likes to work
+- Short text (titles, descriptions, hints, empty states, notices, dialogs): each sentence starts on a new line when it
+  does not fit on one, and wrapped lines are about equal. Use `components/ui/Sentences.tsx` + `text-wrap: balance`.
 - Ask clarifying questions before building, especially on detailed behavior; give a recommendation,
   not a survey. Split independent work across agents when it genuinely helps.
 - Keep usage low: read the docs above instead of re-exploring the repo, grep narrowly, don't dump

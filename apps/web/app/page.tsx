@@ -6,7 +6,7 @@ import { takingApplications } from "@/lib/apply/open";
 export const metadata: Metadata = {
   title: { absolute: "Printio: press Print, it comes out of the right printer" },
   description:
-    "Printio puts your school or office printer in everyone's normal Print menu on Windows, iPhone and Android, with rules, approvals and proper left and right booklets.",
+    "Printio puts your school or office printer in everyone's normal Print menu on Windows, iPhone, Android and Chromebook, with rules, approvals and proper left and right booklets.",
   openGraph: {
     title: "Printio",
     description: "Press Print. It comes out of the right printer. Rules, approvals and real booklets built in.",

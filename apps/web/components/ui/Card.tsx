@@ -1,5 +1,6 @@
 import type { HTMLAttributes, ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
+import { Sentences } from "./Sentences";
 
 /** Surface container. `Card` keeps its original API (children + className); the
  *  CardHeader / CardBody / CardFooter pieces are optional structure inside it. */
@@ -41,8 +42,8 @@ export function CardHeader({
           </span>
         )}
         <div className="min-w-0">
-          <Heading className="text-base font-semibold leading-6">{title}</Heading>
-          {description && <p className="mt-0.5 text-sm text-[var(--color-muted)]">{description}</p>}
+          <Heading className="text-base font-semibold leading-6"><Sentences>{title}</Sentences></Heading>
+          {description && <p className="mt-0.5 text-sm text-[var(--color-muted)] [text-wrap:balance]"><Sentences>{description}</Sentences></p>}
         </div>
       </div>
       {action}

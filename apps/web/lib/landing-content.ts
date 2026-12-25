@@ -12,7 +12,7 @@ export interface FeatureRow {
 }
 
 export const FEATURE_ROWS: FeatureRow[] = [
-  { group: "Everyone", title: "The normal Print button", detail: "Windows, iPhone and Android. Nothing to install." },
+  { group: "Everyone", title: "The normal Print button", detail: "Windows, iPhone, Android and Chromebook. Nothing to install." },
   { group: "Everyone", title: "Real booklets", detail: "Left or right edge, with every page as big as it fits." },
   { group: "Everyone", title: "11x17 booklets", detail: "Letter pages at full size on a bigger sheet.", testing: true },
   { group: "Everyone", title: "Upload a PDF", detail: "Choose the pages, preview it, then print." },

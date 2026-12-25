@@ -161,8 +161,8 @@ export function buildAttentionItems(input: AttentionInput): AttentionItem[] {
     items.push({
       id: "held",
       severity: "warning",
-      title: `${n} ${n === 1 ? "job needs" : "jobs need"} a choice from their owner`,
-      note: "They are on hold until the person picks how to print.",
+      title: n === 1 ? "1 job needs its owner to choose" : `${n} jobs need their owners to choose`,
+      note: `${n === 1 ? "It is" : "They are"} on hold until the person picks how to print.`,
       href: `${routes.adminJobs}?status=held`,
       action: "Look",
     });

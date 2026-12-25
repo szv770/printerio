@@ -8,8 +8,7 @@ import { JobStatusLive } from "@/app/(dashboard)/jobs/[id]/JobStatusLive";
 import { CancelJobButton } from "@/app/(dashboard)/jobs/[id]/CancelJobButton";
 import { RetryJobButton } from "@/app/(dashboard)/jobs/[id]/RetryJobButton";
 import { ReprintButton } from "@/app/(dashboard)/jobs/[id]/ReprintButton";
-import { SetupFeedbackCard } from "@/components/devices/SetupFeedbackCard";
-import { AddressCardPreview, DevicesView, type DeviceItem } from "@/app/(dashboard)/devices/DevicesView";
+import { DevicesPreviewClient } from "./devices";
 import { UsageView } from "@/app/(dashboard)/usage/UsageView";
 import { ProfileView } from "@/app/(dashboard)/profile/ProfileView";
 import { JobListItem } from "@/app/(dashboard)/jobs/JobListItem";
@@ -184,29 +183,11 @@ export function JobListPreview({ shell }: { shell?: string }) {
   );
 }
 
-const DEVICES: DeviceItem[] = [
-  { id: "d1", name: "My Pixel", device_type: "android", created_at: ago(60 * 24 * 12), revoked_at: null, last_seen_at: ago(20), first_job_at: ago(60 * 24 * 11), first_printed_at: ago(60 * 24 * 11), open_issues: 0 },
-  { id: "d2", name: "Classroom laptop", device_type: "windows", created_at: ago(60 * 24 * 2), revoked_at: null, last_seen_at: null, first_job_at: null, first_printed_at: null, open_issues: 1 },
-  { id: "d3", name: "Old Chromebook", device_type: "chromebook", created_at: ago(60 * 24 * 90), revoked_at: ago(60 * 24 * 5), last_seen_at: ago(60 * 24 * 6), first_job_at: null, first_printed_at: null },
-];
-
 export function DevicesPreview({ shell, variant }: { shell?: string; variant?: string }) {
   return (
     <Framed shell={shell} path="/devices">
-      <main className="mx-auto max-w-2xl px-4 py-6 sm:py-10">
-        <PageHeader
-          title="My devices"
-          description="Add your phone, tablet or laptop to print from its normal Print button. Each device gets its own private address."
-        />
-        {variant?.startsWith("address-") ? (
-          <AddressCardPreview deviceType={variant.slice(8)} />
-        ) : (
-          <>
-            {variant === "feedback" && <SetupFeedbackCard devices={[{ id: "d2", name: "Classroom laptop", device_type: "windows" }]} />}
-            {variant === "feedback-mac" && <SetupFeedbackCard devices={[{ id: "d9", name: "My MacBook", device_type: "mac" }]} />}
-            <DevicesView devices={variant === "empty" ? [] : DEVICES} />
-          </>
-        )}
+      <main className="mx-auto max-w-4xl px-4 py-6 sm:py-10">
+        <DevicesPreviewClient variant={variant} />
       </main>
     </Framed>
   );

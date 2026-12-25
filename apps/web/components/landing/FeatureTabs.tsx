@@ -1,5 +1,6 @@
 "use client";
 
+import { Sentences } from "@/components/ui/Sentences";
 import { useId, useRef, useState } from "react";
 import { FlaskConical } from "lucide-react";
 import { FEATURE_GROUPS, FEATURE_ROWS, type FeatureRow } from "@/lib/landing-content";
@@ -64,7 +65,9 @@ export function FeatureTabs() {
                 </span>
               )}
             </p>
-            <p className="mt-1 text-[0.9375rem] leading-6 text-[var(--ink-2)]">{r.detail}</p>
+            <p className="mt-1 text-[0.9375rem] leading-6 text-[var(--ink-2)] [text-wrap:balance]">
+              <Sentences>{r.detail}</Sentences>
+            </p>
           </li>
         ))}
       </ul>

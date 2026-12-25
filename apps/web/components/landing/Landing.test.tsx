@@ -9,11 +9,13 @@ import { CONFIRMED_DEVICE_TYPES, STILL_TESTING_DEVICE_TYPES } from "@/lib/device
 import { COMING_NEXT, FEATURE_ROWS, landingDevices } from "@/lib/landing-content";
 
 const html = renderToStaticMarkup(<Landing />);
+// Headlines are split into one span per sentence; this is what a visitor reads.
+const words = (markup: string) => markup.replace(/<[^>]+>/g, "");
 
 describe("public home page, signed in", () => {
   const signed = renderToStaticMarkup(<Landing signedIn />);
   it("shows the same page with an Open Printio button instead of Sign in and the invite link", () => {
-    expect(signed).toContain("Press Print. It comes out of the right printer.");
+    expect(words(signed)).toContain("Press Print. It comes out of the right printer.");
     expect(signed).toContain('href="/go"');
     expect(signed).toContain("Open Printio");
     expect(signed).not.toContain('href="/login"');
@@ -32,7 +34,7 @@ describe("public home page, applications", () => {
 
 describe("public home page", () => {
   it("says what Printio is and gives visitors a way in", () => {
-    expect(html).toContain("Press Print. It comes out of the right printer.");
+    expect(words(html)).toContain("Press Print. It comes out of the right printer.");
     expect(html).toContain('href="/login"');
     expect(html).toContain('href="/join"');
     expect(html).toContain("<main");

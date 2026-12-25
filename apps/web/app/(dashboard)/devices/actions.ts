@@ -6,18 +6,17 @@ import { createClient } from "@/lib/supabase/server";
 import { requireSessionOrRedirect } from "@/lib/auth/session";
 import { getGatewayEnv } from "@/lib/env";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
-import { createDevice, deleteDevice, reportIssue, revokeDevice } from "@/lib/devices/devices";
+import { createDevice, deleteDevice, listDevicesForMember, reportIssue, revokeDevice } from "@/lib/devices/devices";
 import { submitSetupFeedback } from "@/lib/devices/setup-feedback-server";
 import { saveConnectionTest } from "@/lib/devices/connection-test-server";
 import type { ConnectionVerdict } from "@/lib/devices/connection-test";
-import { deviceAddress } from "@/lib/devices/present";
+import { automaticName, OTHER_KINDS, thingWord } from "@/lib/devices/setup-guide";
 import { routes } from "@/lib/routes";
 
 export interface AddDeviceState {
   error?: string;
-  fieldErrors?: { name?: string; deviceType?: string };
-  /** Returned once, right after creation. The raw token only exists inside this address and is never stored. */
-  created?: { deviceId: string; name: string; deviceType: string; hostname: string; url: string };
+  /** Returned once, right after creation. The raw token only exists inside this hostname and is never stored. */
+  created?: { deviceId: string; name: string; deviceType: string; hostname: string };
 }
 
 export interface RevokeDeviceState {
@@ -25,30 +24,45 @@ export interface RevokeDeviceState {
   revokedId?: string;
 }
 
-export async function addDeviceAction(_prev: AddDeviceState, formData: FormData): Promise<AddDeviceState> {
-  const session = await requireSessionOrRedirect();
-  if (!session.membership) return { error: "Your account is not part of an organization yet." };
+type Member = { userId: string; organizationId: string; displayName: string | null };
 
-  const name = String(formData.get("name") ?? "");
-  const deviceType = String(formData.get("deviceType") ?? "");
-
+/** Makes a device and its code. The name is picked here: "Dana's iPhone", then "Dana's iPhone 2". */
+async function makeDevice(member: Member, deviceType: string, word: string): Promise<AddDeviceState> {
   const supabase = await createClient();
+  const mine = await listDevicesForMember(supabase, member);
   const res = await createDevice(supabase, {
-    organizationId: session.membership.organization_id,
-    userId: session.userId,
-    name,
+    ...member,
+    name: automaticName(member.displayName, word, mine.filter((d) => !d.revoked_at).map((d) => d.name)),
     deviceType,
     baseDomain: getGatewayEnv().baseDomain,
   });
-  if (!res.ok) {
-    if (/name/i.test(res.error)) return { error: res.error, fieldErrors: { name: res.error } };
-    if (/kind of device/i.test(res.error)) return { error: res.error, fieldErrors: { deviceType: res.error } };
-    return { error: res.error };
-  }
-
+  if (!res.ok) return { error: res.error };
   revalidatePath(routes.devices);
-  const addr = deviceAddress(res.hostname);
-  return { created: { deviceId: res.device.id, name: res.device.name, deviceType: res.device.device_type, ...addr } };
+  return { created: { deviceId: res.device.id, name: res.device.name, deviceType: res.device.device_type, hostname: res.hostname } };
+}
+
+export async function addDeviceAction(_prev: AddDeviceState, formData: FormData): Promise<AddDeviceState> {
+  const session = await requireSessionOrRedirect();
+  if (!session.membership) return { error: "Your account is not part of an organization yet." };
+  const kind = OTHER_KINDS.find((o) => o.kind === formData.get("deviceType"))?.kind;
+  if (!kind) return { error: "Choose what kind of device this is." };
+  const member = { userId: session.userId, organizationId: session.membership.organization_id, displayName: session.profile.display_name };
+  return makeDevice(member, kind, thingWord(kind, formData.get("ipad") === "1"));
+}
+
+/** "Start over": turns the old code off and makes a new one for the same kind of device. */
+export async function startOverAction(_prev: AddDeviceState, formData: FormData): Promise<AddDeviceState> {
+  const session = await requireSessionOrRedirect();
+  if (!session.membership) return { error: "Your account is not part of an organization yet." };
+  const member = { userId: session.userId, organizationId: session.membership.organization_id, displayName: session.profile.display_name };
+  const supabase = await createClient();
+  const old = (await listDevicesForMember(supabase, member)).find((d) => d.id === formData.get("deviceId"));
+  const kind = OTHER_KINDS.find((o) => o.kind === old?.device_type)?.kind;
+  if (!old || !kind) return { error: "Device not found." };
+  const off = await revokeDevice(supabase, { deviceId: old.id, organizationId: member.organizationId, userId: member.userId });
+  if (!off.ok) return { error: off.error };
+  revalidatePath(routes.devices);
+  return makeDevice(member, kind, thingWord(kind, old.name.includes("iPad")));
 }
 
 export async function revokeDeviceAction(_prev: RevokeDeviceState, formData: FormData): Promise<RevokeDeviceState> {

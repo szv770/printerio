@@ -25,11 +25,11 @@ export function StatCard({
   return (
     <div className="rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-[var(--shadow-card)]">
       <div className="flex items-start justify-between gap-2">
-        <p className="text-[13px] leading-5 text-[var(--color-muted)]">{label}</p>
+        <p className="printio-text text-[13px] leading-5 text-[var(--color-muted)]">{label}</p>
         {icon && <span className={`flex h-5 w-5 shrink-0 items-center justify-center [&_svg]:h-4 [&_svg]:w-4 ${TONE[tone]}`}>{icon}</span>}
       </div>
       <p className="mt-1 text-2xl leading-8 font-bold tracking-[-0.02em] tabular-nums">{value}</p>
-      {note && <p className="mt-1 text-xs leading-4 text-[var(--color-muted)]">{note}</p>}
+      {note && <p className="printio-text mt-1 text-xs leading-4 text-[var(--color-muted)]">{note}</p>}
     </div>
   );
 }
