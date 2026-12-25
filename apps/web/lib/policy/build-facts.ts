@@ -25,6 +25,8 @@ export interface PolicyEvalInput {
 }
 
 /**
+ * Pass the SERVICE-ROLE client: members cannot read the rules or limits, and an empty answer looks like "none set".
+ *
  * Assembles JobFacts from live DB state (never trusting client-supplied
  * facts beyond the print-option selections the caller already validated) and
  * runs the pure policy engine. See docs/architecture.md sec 6 and
@@ -37,7 +39,7 @@ export interface PolicyEvalInput {
  * job submission.
  */
 export async function evaluateJobPolicy(supabase: Client, input: PolicyEvalInput) {
-  const [{ data: groupRows }, { data: settings }, { data: policies }] = await Promise.all([
+  const [{ data: groupRows, error: groupError }, { data: settings, error: settingsError }, { data: policies, error: policiesError }] = await Promise.all([
     supabase.from("group_members").select("group_id").eq("user_id", input.userId),
     supabase
       .from("organization_settings")
@@ -50,6 +52,10 @@ export async function evaluateJobPolicy(supabase: Client, input: PolicyEvalInput
       .eq("organization_id", input.organizationId)
       .eq("enabled", true),
   ]);
+
+  // Never print on a guess: a failed read must not look like "no rules".
+  const readError = groupError ?? settingsError ?? policiesError;
+  if (readError) throw new Error(`could not read the print rules: ${readError.message}`);
 
   const groupIds = (groupRows ?? []).map((r) => r.group_id);
   const defaultAction = (settings?.default_policy_action ?? "require_approval") as PolicyAction;
@@ -105,11 +111,12 @@ export async function evaluateJobPolicy(supabase: Client, input: PolicyEvalInput
 
 async function fetchPolicyRules(supabase: Client, policyIds: string[]): Promise<PolicyRule[]> {
   if (policyIds.length === 0) return [];
-  const { data: ruleRows } = await supabase
+  const { data: ruleRows, error } = await supabase
     .from("policy_rules")
     .select("*")
     .in("policy_id", policyIds)
     .eq("enabled", true);
+  if (error) throw new Error(`could not read the print rules: ${error.message}`);
   return (ruleRows ?? []).map((r) => ({
     id: r.id,
     conditions: (r.conditions ?? []) as unknown as RuleCondition[],

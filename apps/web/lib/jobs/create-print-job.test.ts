@@ -653,6 +653,20 @@ describe("createPrintJob: separate write client (web path: member reads, service
     expect(row).toMatchObject({ created_by: USER, organization_id: ORG });
   });
 
+  it("reads the print rules and limits through writeClient: a member's own client sees none", async () => {
+    const member = fakeSupabase((c) => respond(c));
+    const service = fakeSupabase((c) => respond(c));
+    await createPrintJob(member.client as never, session, pdf3, "r.pdf", baseOpts({ writeClient: service.client as never }));
+    expect(evaluateJobPolicy.mock.calls[0]![0]).toBe(service.client);
+  });
+
+  it("makes no job and gives a plain message when the print rules cannot be read", async () => {
+    evaluateJobPolicy.mockRejectedValue(new Error("relation exploded"));
+    const res = await run();
+    expect(res).toMatchObject({ ok: false, error: expect.stringContaining("print rules") });
+    expect(fake.calls.some((c) => c.table === "print_jobs" && c.op === "insert")).toBe(false);
+  });
+
   it("rolls back (file removed from the file store, quota released through writeClient)", async () => {
     const writer = fakeSupabase((c) => defaults({ insert: failure("db down") })(c));
     const res = await run(pdf3, baseOpts({ writeClient: writer.client as never }));

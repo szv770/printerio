@@ -571,23 +571,31 @@ export async function createPrintJob(
   if (held) {
     jobStatus = "held";
   } else {
-    const evaluated = await evaluateJobPolicy(supabase, {
-      organizationId,
-      userId: session.userId,
-      role: session.membership.role as Parameters<typeof evaluateJobPolicy>[1]["role"],
-      department: session.membership.department,
-      printerId: printerProfile.printers.id,
-      pageCount: sourcePages,
-      copies,
-      colorMode,
-      duplex,
-      paperSize,
-      finishingStaple: staple,
-      finishingBooklet: booklet,
-      finishingPunch: punch,
-      estimatedPhysicalSheets: printMath.physicalSheets,
-      estimatedCostCents: costCents,
-    });
+    // With the service-role writer: only admins may read print_policies, policy_rules and quotas (0006), so a
+    // member's own client saw "no rules, no limit" and every website print skipped both.
+    let evaluated: Awaited<ReturnType<typeof evaluateJobPolicy>>;
+    try {
+      evaluated = await evaluateJobPolicy(writer, {
+        organizationId,
+        userId: session.userId,
+        role: session.membership.role as Parameters<typeof evaluateJobPolicy>[1]["role"],
+        department: session.membership.department,
+        printerId: printerProfile.printers.id,
+        pageCount: sourcePages,
+        copies,
+        colorMode,
+        duplex,
+        paperSize,
+        finishingStaple: staple,
+        finishingBooklet: booklet,
+        finishingPunch: punch,
+        estimatedPhysicalSheets: printMath.physicalSheets,
+        estimatedCostCents: costCents,
+      });
+    } catch (err) {
+      logger.error("print rules could not be read; job not created", { organizationId, error: err instanceof Error ? err.message : String(err) });
+      return fail("Could not check your school's print rules just now. Please try again in a minute.", "storage_failed");
+    }
     policyAction = evaluated.result.action;
     policyReasons = evaluated.result.reasons;
     quotaLimit = evaluated.quotaLimit;
