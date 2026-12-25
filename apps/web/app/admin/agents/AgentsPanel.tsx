@@ -59,12 +59,27 @@ export function AgentsPanel({ agents, canManage }: { agents: Tables<"agents">[];
             <FormError message={createState.error} />
             {createState.enrollmentCode && (
               <p className="text-sm text-[var(--color-text-2)]">
-                Added. Its setup code is on its card in the list above.
+                Added. Its setup code is <code className="font-mono font-semibold tracking-widest">{createState.enrollmentCode}</code>.
               </p>
             )}
           </form>
         </Collapsible>
       )}
+    </div>
+  );
+}
+
+export function SetupCode({ code, expiresAt }: { code: string; expiresAt?: string | null }) {
+  return (
+    <div className="mb-4 rounded-[var(--radius-control)] bg-[var(--color-warning-soft)] px-4 py-3 text-sm text-[var(--color-warning-ink)]">
+      <p className="font-medium">Setup code</p>
+      <code className="font-mono text-lg font-semibold tracking-widest break-all">{code}</code>
+      {expiresAt && (
+        <p className="mt-1 text-[13px]" suppressHydrationWarning>
+          Works until {new Date(expiresAt).toLocaleString()}.
+        </p>
+      )}
+      <p className="mt-1 text-[13px]">Type this code on the Windows computer when the print server setup asks for it.</p>
     </div>
   );
 }
@@ -103,19 +118,7 @@ function AgentRow({ agent, canManage }: { agent: Tables<"agents">; canManage: bo
       >
         <p className="mb-4 text-sm text-[var(--color-text-2)]">{connection.detail}</p>
 
-        {setupCode && (
-          <div className="mb-4 rounded-[var(--radius-control)] bg-[var(--color-warning-soft)] px-4 py-3 text-sm text-[var(--color-warning-ink)]">
-            <p className="font-medium">Setup code</p>
-            <code className="font-mono text-lg font-semibold tracking-widest break-all">{setupCode}</code>
-            {!rotateState.enrollmentCode && agent.enrollment_code_expires_at && (
-              <p className="mt-1 text-[13px]">Works until {new Date(agent.enrollment_code_expires_at).toLocaleString()}.</p>
-            )}
-            <p className="mt-1 text-[13px]">
-              Enter this code on the Windows computer: run the print server&apos;s <code>register</code> command, or use the prompt in{" "}
-              <code>setup-agent.bat</code>.
-            </p>
-          </div>
-        )}
+        {setupCode && <SetupCode code={setupCode} expiresAt={rotateState.enrollmentCode ? null : agent.enrollment_code_expires_at} />}
 
         <div className="flex flex-wrap items-center gap-2">
           <Link href={routes.adminAgentDetail(agent.id)} className={buttonClass("primary", "sm")}>

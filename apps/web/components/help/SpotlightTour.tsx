@@ -1,5 +1,6 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, X, MousePointerClick } from "lucide-react";
@@ -245,7 +246,8 @@ export function SpotlightTour({
 
   const waitingOnClick = !!slide.clickToAdvance && spotlighted && !clicked;
 
-  return (
+  // Drawn into document.body, for the same reason as Help (HelpMenu.tsx).
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -348,7 +350,8 @@ export function SpotlightTour({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

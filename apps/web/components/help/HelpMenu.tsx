@@ -1,8 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { HelpCircle, X, PlayCircle } from "lucide-react";
-import { STUDENT_TOUR, ADMIN_TOUR, GLOSSARY, TOUR_ENABLED } from "@/lib/onboarding-content";
+import { STUDENT_TOUR, ADMIN_TOUR, HELP_TOPICS, helpTopicFor, TOUR_ENABLED } from "@/lib/onboarding-content";
+import { routes } from "@/lib/routes";
 import { SpotlightTour, readTourSession, clearTourSession } from "./SpotlightTour";
 
 function storageKey(userId: string): string {
@@ -16,7 +20,7 @@ function storageKey(userId: string): string {
  * collide; a real cross-device "seen" flag would need a DB column, left as
  * a follow-up rather than racing this against unrelated in-flight schema
  * work), and is always reachable afterward via the Help button to replay
- * the tour or look up a term in the glossary.
+ * the tour or read the short answers for the page they are on.
  *
  * The tour itself is a full-viewport spotlight walkthrough (SpotlightTour)
  * that highlights the real element each step is about, rather than a plain
@@ -24,14 +28,32 @@ function storageKey(userId: string): string {
  * "Replay tour", resuming one already in progress after a cross-page
  * navigation) and records that the user has seen it.
  */
-export function HelpMenu({ userId, variant }: { userId: string; variant: "student" | "admin" }) {
+export function HelpMenu({
+  userId,
+  variant,
+  compact = false,
+  canAskPrintio = false,
+  pathnameOverride,
+}: {
+  userId: string;
+  variant: "student" | "admin";
+  /** A round "?" for the phone top bar. It opens the same Help but never runs the tour (the menu's copy does). */
+  compact?: boolean;
+  /** School admins: they may let the Printio team in (Admin, Help from Printio). */
+  canAskPrintio?: boolean;
+  /** Dev preview only: pretend to be on this page. */
+  pathnameOverride?: string;
+}) {
+  const realPathname = usePathname();
+  const pathname = pathnameOverride ?? realPathname ?? "";
   const slides = variant === "admin" ? ADMIN_TOUR : STUDENT_TOUR;
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<"tour" | "glossary">(TOUR_ENABLED ? "tour" : "glossary");
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [tourActive, setTourActive] = useState(false);
   const [tourStep, setTourStep] = useState(0);
 
   useEffect(() => {
+    if (compact) return;
     if (!TOUR_ENABLED) {
       // Tour switched off: drop any half-finished tour left in this browser so it can never resume.
       clearTourSession();
@@ -58,7 +80,7 @@ export function HelpMenu({ userId, variant }: { userId: string; variant: "studen
       // localStorage unavailable (private browsing, blocked cookies/storage)
       // - just skip auto-start; Help is still reachable manually below.
     }
-  }, [userId, variant]);
+  }, [userId, variant, compact]);
 
   function markSeen() {
     try {
@@ -82,63 +104,30 @@ export function HelpMenu({ userId, variant }: { userId: string; variant: "studen
 
   function close() {
     setOpen(false);
-  }
-
-  function openHelp(startTab: "tour" | "glossary") {
-    setTab(startTab);
-    setOpen(true);
+    triggerRef.current?.focus();
   }
 
   return (
     <>
       <button
+        ref={triggerRef}
         type="button"
-        data-tour="help-button"
-        onClick={() => openHelp(tab)}
-        className="flex items-center gap-1.5 text-sm text-[var(--color-muted)] hover:text-[var(--color-text)]"
+        data-tour={compact ? undefined : "help-button"}
+        onClick={() => setOpen(true)}
+        aria-label={compact ? "Help" : undefined}
+        aria-haspopup="dialog"
+        className={
+          compact
+            ? "flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[var(--color-text-2)] transition-colors hover:bg-[var(--color-surface-2)]"
+            : "flex items-center gap-1.5 text-sm text-[var(--color-muted)] hover:text-[var(--color-text)]"
+        }
       >
-        <HelpCircle className="h-4 w-4" />
-        Help
+        <HelpCircle className={compact ? "h-5 w-5" : "h-4 w-4"} aria-hidden="true" />
+        {compact ? null : "Help"}
       </button>
 
       {open && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-          onClick={close}
-        >
-          <div
-            className="flex max-h-[85vh] w-full max-w-md flex-col rounded-xl bg-[var(--color-surface)] p-6 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-4 flex items-center justify-between">
-              <div className="flex gap-4 text-sm font-medium">
-                {TOUR_ENABLED && (
-                  <button
-                    type="button"
-                    onClick={() => setTab("tour")}
-                    className={tab === "tour" ? "text-[var(--color-primary)]" : "text-[var(--color-muted)]"}
-                  >
-                    Tour
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setTab("glossary")}
-                  className={tab === "glossary" || !TOUR_ENABLED ? "text-[var(--color-primary)]" : "text-[var(--color-muted)]"}
-                >
-                  Glossary
-                </button>
-              </div>
-              <button type="button" onClick={close} aria-label="Close help">
-                <X className="h-4 w-4 text-[var(--color-muted)]" />
-              </button>
-            </div>
-
-            {TOUR_ENABLED && tab === "tour" ? <TourLauncher onStart={startTour} /> : <GlossaryPanel />}
-          </div>
-        </div>
+        <HelpDialog pathname={pathname} variant={variant} canAskPrintio={canAskPrintio} onClose={close} onStartTour={TOUR_ENABLED && !compact ? startTour : undefined} />
       )}
 
       {tourActive && (
@@ -154,34 +143,120 @@ export function HelpMenu({ userId, variant }: { userId: string; variant: "studen
   );
 }
 
-function TourLauncher({ onStart }: { onStart: () => void }) {
-  return (
-    <div className="flex flex-1 flex-col items-start justify-center gap-4 py-6 text-sm">
-      <p className="text-[var(--color-muted)]">
-        A guided walkthrough of the real screens and buttons you&apos;ll use - it highlights each one as it goes,
-        and you can click along as it explains.
-      </p>
-      <button
-        type="button"
-        onClick={onStart}
-        className="flex min-h-11 items-center gap-2 rounded-lg bg-[var(--color-primary)] px-4 py-2 text-sm font-medium text-[var(--color-primary-fg)] hover:opacity-90"
-      >
-        <PlayCircle className="h-4 w-4" />
-        Replay tour
-      </button>
-    </div>
-  );
-}
+const FOCUSABLE = 'button:not([disabled]), [href], input, [tabindex]:not([tabindex="-1"])';
 
-function GlossaryPanel() {
-  return (
-    <dl className="flex flex-1 flex-col gap-3 overflow-y-auto text-sm">
-      {GLOSSARY.map((entry) => (
-        <div key={entry.term}>
-          <dt className="font-medium">{entry.term}</dt>
-          <dd className="text-[var(--color-muted)]">{entry.definition}</dd>
+/**
+ * Drawn into document.body: inside the header (backdrop blur) or the sliding side menu (transform) a "fixed" box is
+ * trapped in that element and opens off the screen.
+ */
+function HelpDialog({
+  pathname,
+  variant,
+  canAskPrintio,
+  onClose,
+  onStartTour,
+}: {
+  pathname: string;
+  variant: "student" | "admin";
+  canAskPrintio: boolean;
+  onClose: () => void;
+  onStartTour?: () => void;
+}) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+
+  useEffect(() => {
+    closeRef.current?.focus();
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    // Capture phase, so Escape closes Help only and not also the menu drawer behind it.
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key !== "Tab" || !panelRef.current) return;
+      const items = [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (!first || !last) return;
+      const at = document.activeElement;
+      const outside = !panelRef.current.contains(at) || at === panelRef.current;
+      if (e.shiftKey ? outside || at === first : outside || at === last) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
+    }
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="help-title"
+        tabIndex={-1}
+        className="flex max-h-[85dvh] w-full max-w-md flex-col gap-4 rounded-xl bg-[var(--color-surface)] p-5 text-left text-[var(--color-text)] shadow-xl outline-none"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="help-title" className="text-lg font-semibold">
+            Help
+          </h2>
+          <button
+            ref={closeRef}
+            type="button"
+            onClick={onClose}
+            aria-label="Close help"
+            className="-m-2 flex h-11 w-11 items-center justify-center rounded-lg text-[var(--color-muted)] hover:bg-[var(--color-surface-2)]"
+          >
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
         </div>
-      ))}
-    </dl>
+        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto text-sm">
+          <dl className="flex flex-col gap-4">
+            {HELP_TOPICS[helpTopicFor(pathname)].map((entry) => (
+              <div key={entry.q}>
+                <dt className="font-semibold">{entry.q}</dt>
+                <dd className="mt-0.5 text-[var(--color-text-2)]">{entry.a}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="border-t border-[var(--color-border)] pt-3 text-[var(--color-muted)]">
+            Still stuck?{" "}
+            {canAskPrintio ? (
+              <Link href={routes.adminSupport} onClick={onClose} className="font-medium text-[var(--color-primary)] hover:underline">
+                Get help from Printio
+              </Link>
+            ) : (
+              "Ask your admin."
+            )}
+          </p>
+          {onStartTour && (
+            <button
+              type="button"
+              onClick={onStartTour}
+              className="flex min-h-11 items-center gap-2 self-start font-medium text-[var(--color-primary)]"
+            >
+              <PlayCircle className="h-4 w-4" aria-hidden="true" />
+              Show me around
+            </button>
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }

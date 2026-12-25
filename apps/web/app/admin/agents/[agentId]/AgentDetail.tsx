@@ -35,6 +35,7 @@ import type { AgentActivity, AgentVersionStatus, QueueUsage } from "@/lib/agent-
 import { commandPhase, parseCommandResult } from "@/lib/command-result";
 import { LocalTime } from "@/components/LocalTime";
 import { UpdatePanel } from "./UpdatePanel";
+import { SetupCode } from "../AgentsPanel";
 import { WebsiteBuildStatus } from "./WebsiteBuildStatus";
 import { deriveWebUpdateView } from "@/lib/web-update-status";
 import { setAgentPollIntervalAction } from "../actions";
@@ -116,7 +117,11 @@ export function AgentDetail({
   const webUpdate = deriveWebUpdateView(agent.web_update_status, nowMs);
   return (
     <div className="flex flex-col gap-4">
-      {canManage && (
+      {agent.status === "pending" && agent.enrollment_code && (
+        <SetupCode code={agent.enrollment_code} expiresAt={agent.enrollment_code_expires_at} />
+      )}
+      {/* A computer that never connected has nothing to update. */}
+      {canManage && agent.last_seen_at && (
         <div id="update" className="scroll-mt-20">
           <UpdatePanel
             agent={agent}

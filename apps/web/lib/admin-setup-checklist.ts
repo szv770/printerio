@@ -48,52 +48,66 @@ export interface SetupRoutes {
   printersSetup: string;
   users: string;
   policies: string;
+  printers?: string;
+  invites?: string;
+}
+
+/** What only the card itself looks up (lib/admin-setup-facts.ts), on top of the Overview page's counts. */
+export interface SetupFacts {
+  /** Jobs that reached a printer. */
+  completedJobs: number;
+  invitations: number;
 }
 
 export function setupChecklist(counts: SetupCounts, routes: SetupRoutes): SetupStep[] {
+  const printers = routes.printers ?? "/admin/printers";
   return [
     {
-      id: "register_agent",
-      title: "Register the Windows Print Agent",
-      description:
-        "Create an agent record here to get a 24-hour enrollment code, then run the Agent's register command with that code on the Windows machine next to the printer (docs/agent-install.md).",
-      href: routes.agents,
-      done: counts.agents > 0,
-    },
-    {
-      id: "agent_online",
-      title: "Wait for that Agent to check in",
-      description:
-        "Once it's running, the Agent heartbeats every few minutes and shows as online. Until it does, nothing can reach a printer - no job will ever leave 'approved'.",
+      id: "connect_server",
+      title: "Connect your print server",
+      description: "The Windows computer that sends jobs to your printer. Its setup code is shown there.",
       href: routes.agents,
       done: counts.onlineAgents > 0,
     },
     {
-      id: "printer_profiles",
-      title: "Add a printer and its finishing profiles",
-      description:
-        "The guided setup wizard reads the print queues the Agent actually found on that machine, so you pick from a list instead of typing a Windows queue name by hand.",
-      href: routes.printersSetup,
+      id: "add_printer",
+      title: "Add your printer",
+      description: "Tell Printio which printer to use and what it can do.",
+      href: printers,
       done: counts.printers > 0 && counts.printerProfiles > 0,
     },
     {
+      id: "test_print",
+      title: "Print a test page",
+      description: "Press Send test print on your printer, then check the paper.",
+      href: printers,
+      done: false,
+      optional: true,
+    },
+    {
       id: "invite_users",
-      title: "Invite the people who will be printing",
-      description:
-        "Generate an enrollment code and share it. Everyone after you joins with a code - there is no self-signup, by design.",
-      href: routes.users,
+      title: "Invite people",
+      description: "Send an invite link to everyone who will print.",
+      href: routes.invites ?? "/admin/invites",
       done: counts.members > 1,
     },
     {
       id: "rules",
-      title: "Decide what needs approval, and set print limits",
-      description:
-        "Without a policy every job falls through to your organization's default action, and without a quota nobody has a monthly limit. Both are safe to leave for later.",
+      title: "Set limits and approvals",
+      description: "Choose monthly limits and which prints need a yes first.",
       href: routes.policies,
       done: counts.policies > 0 || counts.quotas > 0,
       optional: true,
     },
   ];
+}
+
+export function applySetupFacts(steps: SetupStep[], facts: SetupFacts): SetupStep[] {
+  return steps.map((step) => {
+    if (step.id === "test_print") return { ...step, done: facts.completedJobs > 0 };
+    if (step.id === "invite_users") return { ...step, done: step.done || facts.invitations > 0 };
+    return step;
+  });
 }
 
 /** True once every required (non-optional) step is done - the point at which

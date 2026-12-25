@@ -190,19 +190,70 @@ export const ADMIN_TOUR: TourSlide[] = [
   },
 ];
 
-export interface GlossaryEntry {
-  term: string;
-  definition: string;
+export interface HelpQuestion {
+  q: string;
+  a: string;
 }
 
-export const GLOSSARY: GlossaryEntry[] = [
-  { term: "Quota", definition: "A monthly limit on how much you (or your role, department, or group) can print, measured in pages, sides, sheets, or color-weighted sheets depending on how your organization configured it. Shown on Home and Usage." },
-  { term: "Approval", definition: "Some jobs need a human OK before they print - based on rules your organization set (e.g. color jobs, large jobs, certain roles always require approval). You'll see \"Awaiting approval\" as the job's status until an approver decides." },
-  { term: "Policy / rule", definition: "The configured rules that decide whether a job is automatically allowed, denied, or held for approval - things like page count, color, or role can each have their own rule." },
-  { term: "Booklet", definition: "Pages arranged and folded like a small book (2 pages per sheet side, saddle-stitched). Printio scales each page independently to best fill its own space, rather than shrinking every page to match whichever one needs the most room." },
-  { term: "Duplex", definition: "Double-sided printing - both sides of the physical sheet are used." },
-  { term: "Printer profile", definition: "A specific set of finishing options (e.g. \"Booklet + Staple\") configured for a printer - a single physical printer can have several profiles for different jobs." },
-  { term: "Agent", definition: "The small program running on-site that receives approved jobs from Printio and actually sends them to the printer over the local network." },
-  { term: "Job status", definition: "The stage a job is at: Draft → Awaiting approval → Approved → Sent to printer → Preparing → Printing → Completed (or Denied/Failed/Expired/Cancelled if something stops it early)." },
-  { term: "Enrollment code", definition: "A one-time code an administrator generates to connect a new Agent (or a new user, via an invitation code) to your organization." },
+/** Short answers for the page the person is on. Every answer must match what the app really does. */
+export const HELP_TOPICS = {
+  print: [
+    { q: "How do I print?", a: "Press Print, choose your file, check the choices, then press the Print button at the bottom." },
+    { q: "How do I make a booklet?", a: "Choose your file, then under Booklet pick Left binding or Right binding (right is for Hebrew). To join several files, press Make a booklet from several files." },
+    { q: "Why can't I press Print?", a: "It stays grey until you choose a file. It also waits while your file is being got ready, or if no printer has been added yet. A wrong number of copies or pages stops it too." },
+  ],
+  jobs: [
+    { q: "Where are my pages?", a: "Open the job in My jobs. If it was sent to the printer, look in the printer's tray. If not, the job says where it stopped." },
+    { q: "What does Waiting mean?", a: "Waiting for the printer: your job is safe and is tried again by itself. Awaiting approval: someone has to OK it before it prints." },
+    { q: "How do I cancel?", a: "Press Cancel job. You can cancel until the job has been sent to the printer." },
+  ],
+  devices: [
+    { q: "How do I set up my phone?", a: "Press Add a device, choose your kind of phone or computer, and follow the steps." },
+    { q: "Nothing printed.", a: "Look in My jobs. If your file is there, open it to see why. If it is not there, it never arrived: try another Wi-Fi, or print from this website." },
+  ],
+  overview: [
+    { q: "What do I set up first?", a: "Follow Finish setting up at the top of the Overview page, from the top down." },
+    { q: "What does \"needs attention\" mean?", a: "Something you may want to act on, such as a print server that is offline, a printer with a problem, or a job waiting for approval." },
+  ],
+  servers: [
+    { q: "The computer shows offline.", a: "Check that the print server computer is switched on, awake and connected to the internet. It comes back by itself." },
+    { q: "The printer shows a problem.", a: "Look at the printer's own screen for paper, toner or a jam. Waiting jobs are tried again by themselves. If a job stopped trying, open it and press Try again." },
+    { q: "Where is the setup code?", a: "On the Print servers page, on the server's card, until the server first connects. New setup code makes a new one, and the server must then be set up again." },
+  ],
+  people: [
+    { q: "How does someone join?", a: "Open Invites, create an invite and send them the link. They open it and sign in." },
+    { q: "What can an approver do?", a: "Say yes or no to jobs waiting for approval. Their own jobs skip that step, but limits still apply to them." },
+  ],
+  rules: [
+    { q: "What happens when two rules fit?", a: "The strictest wins: not allowed comes before needs approval, and that comes before allowed. If two limits fit one person, the lower one counts." },
+    { q: "Do limits apply to admins?", a: "Not to their own prints, unless you turn off \"Admins skip approval and limits for their own prints\" in Settings." },
+  ],
+  general: [
+    { q: "How do I print?", a: "Press Print, choose your file, check the choices, then press the Print button at the bottom." },
+    { q: "Where are my jobs?", a: "Open My jobs. Each job says where it is." },
+    { q: "How do I set up my phone?", a: "Open My devices, press Add a device and follow the steps." },
+  ],
+} satisfies Record<string, HelpQuestion[]>;
+
+export type HelpTopic = keyof typeof HELP_TOPICS;
+
+const TOPIC_PATHS: [prefix: string, topic: HelpTopic][] = [
+  ["/home", "print"],
+  ["/print", "print"],
+  ["/jobs", "jobs"],
+  ["/devices", "devices"],
+  ["/admin/devices", "devices"],
+  ["/admin/jobs", "jobs"],
+  ["/admin/printers", "servers"],
+  ["/admin/agents", "servers"],
+  ["/admin/users", "people"],
+  ["/admin/groups", "people"],
+  ["/admin/invites", "people"],
+  ["/admin/policies", "rules"],
+  ["/admin/quotas", "rules"],
 ];
+
+export function helpTopicFor(pathname: string): HelpTopic {
+  if (pathname === "/admin") return "overview";
+  return TOPIC_PATHS.find(([p]) => pathname === p || pathname.startsWith(`${p}/`))?.[1] ?? "general";
+}

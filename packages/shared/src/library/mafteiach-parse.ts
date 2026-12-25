@@ -67,6 +67,33 @@ export interface EntrySection {
 const clean = (s: string) => s.replace(/[ ‎‏]/g, " ").replace(/\s+/g, " ").trim();
 const textOf = (el: HTMLElement | null | undefined) => (el ? clean(el.text) : "");
 
+/** The site draws icons as words in a special font ("expand_more", "share"); they are not part of the text. */
+function parseDocument(html: string): HTMLElement {
+  const root = parse(html);
+  for (const icon of root.querySelectorAll(".material-icons, .material-symbols-outlined")) icon.remove();
+  return root;
+}
+
+const TEXT_FIELDS = new Set(["name", "label", "title", "heading", "note", "series"]);
+
+/** "expand_more", and the "share" that ends a heading, out of one piece of text. */
+function withoutIconWords(text: string): string {
+  const hadArrow = /\bexpand_(more|less)\b/.test(text);
+  let out = text.replace(/\b(expand_more|expand_less|arrow_back)\b/g, " ");
+  // "share" alone can be a real English word, so only after an arrow name or after Hebrew text.
+  if (hadArrow || /[\u0590-\u05FF][^A-Za-z]*\sshare\s*$/.test(out)) out = out.replace(/\sshare\s*$/, "");
+  return out === text ? text : clean(out);
+}
+
+/** For pages that were parsed and cached before icons were removed: cleans the headings and labels, nothing else. */
+export function stripIconNames<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((v) => stripIconNames(v)) as T;
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([k, v]) => [k, typeof v === "string" ? (TEXT_FIELDS.has(k) ? withoutIconWords(v) : v) : stripIconNames(v)]),
+  ) as T;
+}
+
 /** A Google Drive or Docs file address over https, or null. Everything else on the page is ignored. */
 function googleFileUrl(href: string | undefined): string | null {
   if (!href) return null;
@@ -90,7 +117,7 @@ function googleLinks(root: HTMLElement): LibraryLink[] {
 }
 
 export function parseLikkutSichos(html: string): LikkutPage {
-  const root = parse(html);
+  const root = parseDocument(html);
   const volumes: LikkutPage["volumes"] = [];
   let current: number | null = null;
   for (const b of root.querySelectorAll("button.volume")) {
@@ -145,14 +172,14 @@ function listEntry(el: HTMLElement): ListEntry | null {
   if (farb) {
     const id = farb[1]!;
     const label = button!.querySelector("div");
-    return { kind: "farbrengen", id, path: `/all/${id}`, heading: "", title: clean(textOf(label).replace("expand_more", "")), note: "", series: "" };
+    return { kind: "farbrengen", id, path: `/all/${id}`, heading: "", title: textOf(label), note: "", series: "" };
   }
   return null;
 }
 
 /** A year's list of maamarim, or of sichos and farbrengens: the year tabs and the entries (not their files; those are on each entry's own page). */
 export function parseListPage(html: string): ListPage {
-  const root = parse(html);
+  const root = parseDocument(html);
   const years: ListPage["years"] = [];
   for (const a of root.querySelectorAll("a.year")) {
     const href = a.getAttribute("href") ?? "";
@@ -169,7 +196,7 @@ export function parseListPage(html: string): ListPage {
 
 /** What one entry's own page offers: its sections (editions, notes, translations) with the files in each. Sections with no files are left out. */
 export function parseEntryPage(html: string): EntrySection[] {
-  const root = parse(html);
+  const root = parseDocument(html);
   const sections: EntrySection[] = [];
   for (const block of root.querySelectorAll(".farbrengen-detail-content")) {
     const groups: EntryGroup[] = [{ label: "", links: [] }];

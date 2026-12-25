@@ -5,7 +5,7 @@ export const SETUP_KEYS = ["windows_manual_wizard", "android_bare_host", "mac_lp
 export type SetupKey = (typeof SETUP_KEYS)[number];
 
 const LABELS: Record<SetupKey, string> = {
-  windows_manual_wizard: "Windows 11 - manual wizard (Add manually > shared printer by name)",
+  windows_manual_wizard: "Windows 11 - Add manually, by IP address or hostname (IPP Device)",
   android_bare_host: "Android - Add by IP/hostname (bare hostname)",
   mac_lpadmin: "Mac - Terminal line (lpadmin)",
   mac_ip_tab: "Mac - System Settings > Add Printer > IP tab",

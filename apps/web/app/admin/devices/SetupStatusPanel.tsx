@@ -13,11 +13,8 @@ const STATUS_TONE = { confirmed: "success", reported: "accent", not_tested: "neu
 /** Per device type + setup method: what people reported, and the admin's "Confirmed working" mark. */
 export function SetupStatusPanel({ setups, canConfirm }: { setups: SetupSummary[]; canConfirm: boolean }) {
   return (
-    <section aria-labelledby="setup-status-title" className="mb-6">
-      <h2 id="setup-status-title" className="text-lg font-semibold tracking-[-0.01em]">
-        Does each way of adding a device work?
-      </h2>
-      <p className="mt-1 mb-3 text-sm text-[var(--color-muted)]">
+    <section>
+      <p className="mb-3 text-sm text-[var(--color-muted)]">
         After a person&apos;s first print, we ask if it came out OK. Their answers are counted here for each way of setting up. When you have
         tried one yourself, mark it Confirmed working.
       </p>

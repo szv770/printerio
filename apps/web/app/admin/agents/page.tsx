@@ -18,7 +18,8 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
     .order("created_at", { ascending: false });
 
   // One print server: go straight to its page (it has the Update button). "Manage" links back here for rename/delete/etc.
-  if (agents?.length === 1 && !manage) redirect(routes.adminAgentDetail(agents[0]!.id));
+  // One still waiting to connect stays on the list, where its setup code is.
+  if (agents?.length === 1 && agents[0]!.status !== "pending" && !manage) redirect(routes.adminAgentDetail(agents[0]!.id));
 
   const isOrgAdmin = session.membership.role === "org_admin";
 
