@@ -1,9 +1,6 @@
 /**
- * Pure geometry for the onboarding spotlight tour (components/help/SpotlightTour.tsx).
- * Kept dependency-free and DOM-free on purpose - everything here takes plain
- * rects/sizes in and returns plain numbers/strings out, so it can be unit
- * tested directly (see tour-position.test.ts) instead of only ever being
- * exercised by clicking through a real browser.
+ * Where the guided tour's card goes (components/help/TourHost.tsx). Pure numbers, no DOM, so it is unit tested.
+ * The one promise: the card is always fully on screen and never covers the thing it points at.
  */
 
 export interface Rect {
@@ -18,146 +15,47 @@ export interface Size {
   height: number;
 }
 
-export type CalloutSide = "top" | "bottom" | "left" | "right";
-
-export interface CalloutPlacement {
-  side: CalloutSide;
+export interface CardPlace {
+  side: "bottom" | "top" | "right" | "left";
   top: number;
   left: number;
+  /** Set only when the card must scroll inside itself to stay off the target. */
+  maxHeight?: number;
 }
 
-const SIDE_ORDER: CalloutSide[] = ["right", "left", "bottom", "top"];
+const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
 
-/** How much viewport space is available on each side of `target`, net of `gap`. */
-export function availableSpace(target: Rect, viewport: Size, gap: number): Record<CalloutSide, number> {
+/** `target` is the highlighted box (already padded); `view` is the visible screen (smaller while a phone keyboard is up). */
+export function placeCard(target: Rect, view: Size, card: Size, gap = 12, margin = 8): CardPlace {
+  const bottom = target.top + target.height;
+  const right = target.left + target.width;
+  const space = {
+    bottom: view.height - bottom - gap - margin,
+    top: target.top - gap - margin,
+    right: view.width - right - gap - margin,
+    left: target.left - gap - margin,
+  };
+  const centeredLeft = clamp(target.left + target.width / 2 - card.width / 2, margin, view.width - card.width - margin);
+  const centeredTop = clamp(target.top + target.height / 2 - card.height / 2, margin, view.height - card.height - margin);
+
+  if (space.bottom >= card.height) return { side: "bottom", top: Math.max(margin, bottom + gap), left: centeredLeft };
+  if (space.top >= card.height) return { side: "top", top: Math.min(target.top - gap, view.height - margin) - card.height, left: centeredLeft };
+  if (space.right >= card.width && card.height <= view.height - 2 * margin) return { side: "right", top: centeredTop, left: right + gap };
+  if (space.left >= card.width && card.height <= view.height - 2 * margin) return { side: "left", top: centeredTop, left: target.left - gap - card.width };
+
+  // Nothing fits whole: take the roomier of above and below and let the card scroll.
+  if (space.bottom >= space.top) return { side: "bottom", top: bottom + gap, left: centeredLeft, maxHeight: Math.max(0, space.bottom) };
+  return { side: "top", top: margin, left: centeredLeft, maxHeight: Math.max(0, space.top) };
+}
+
+/** Inflates a rect, keeping it on screen, to give the highlight some breathing room. */
+export function padRect(rect: Rect, padding: number, view: Size): Rect {
+  const top = Math.max(0, rect.top - padding);
+  const left = Math.max(0, rect.left - padding);
   return {
-    right: viewport.width - (target.left + target.width) - gap,
-    left: target.left - gap,
-    bottom: viewport.height - (target.top + target.height) - gap,
-    top: target.top - gap,
+    top,
+    left,
+    width: Math.min(view.width, rect.left + rect.width + padding) - left,
+    height: Math.min(view.height, rect.top + rect.height + padding) - top,
   };
-}
-
-/**
- * Picks which side of the target the callout should render on: the first
- * side (in right/left/bottom/top preference order - right reads most
- * naturally for left-to-right copy) that actually has room for the callout's
- * own size, net of `gap`. When nothing fits (a very large callout against a
- * tiny viewport, or a target that fills the screen), falls back to whichever
- * side has the most space rather than picking arbitrarily - it will be
- * clamped on-screen either way by clampToViewport.
- */
-export function pickSide(target: Rect, viewport: Size, callout: Size, gap: number): CalloutSide {
-  const space = availableSpace(target, viewport, gap);
-  const needed: Record<CalloutSide, number> = {
-    right: callout.width,
-    left: callout.width,
-    bottom: callout.height,
-    top: callout.height,
-  };
-
-  for (const side of SIDE_ORDER) {
-    if (space[side] >= needed[side]) return side;
-  }
-
-  let best: CalloutSide = "right";
-  for (const side of SIDE_ORDER) {
-    if (space[side] > space[best]) best = side;
-  }
-  return best;
-}
-
-/** Clamps a single-axis position so `size` stays fully within `[0, viewportSize]`, with `margin` breathing room from the edge. */
-export function clampAxis(position: number, size: number, viewportSize: number, margin = 8): number {
-  const max = Math.max(margin, viewportSize - size - margin);
-  return Math.min(Math.max(position, margin), max);
-}
-
-/** Clamps a fully-positioned callout box so it never renders off-screen. */
-export function clampToViewport(top: number, left: number, callout: Size, viewport: Size, margin = 8): { top: number; left: number } {
-  return {
-    top: clampAxis(top, callout.height, viewport.height, margin),
-    left: clampAxis(left, callout.width, viewport.width, margin),
-  };
-}
-
-/**
- * Computes where the callout should render for a given target/viewport/
- * callout size: which side of the target it sits on (auto-flipping to
- * whichever side has room), and its clamped top/left in viewport
- * coordinates. `gap` is the breathing room between the target's highlight
- * and the callout itself.
- */
-export function computeCalloutPlacement(target: Rect, viewport: Size, callout: Size, gap = 16): CalloutPlacement {
-  const side = pickSide(target, viewport, callout, gap);
-
-  let top: number;
-  let left: number;
-
-  if (side === "right" || side === "left") {
-    top = target.top + target.height / 2 - callout.height / 2;
-    left = side === "right" ? target.left + target.width + gap : target.left - gap - callout.width;
-  } else {
-    left = target.left + target.width / 2 - callout.width / 2;
-    top = side === "bottom" ? target.top + target.height + gap : target.top - gap - callout.height;
-  }
-
-  const clamped = clampToViewport(top, left, callout, viewport);
-  return { side, top: clamped.top, left: clamped.left };
-}
-
-/**
- * The offset (from the callout's own top-left corner) at which its pointer/
- * arrow should sit so it keeps pointing at the target's center, clamped so
- * the arrow never renders past the callout's own rounded corners.
- */
-export function computeArrowOffset(placement: CalloutPlacement, target: Rect, callout: Size, arrowSize = 10, cornerInset = 16): number {
-  if (placement.side === "top" || placement.side === "bottom") {
-    const targetCenterX = target.left + target.width / 2;
-    return Math.min(Math.max(targetCenterX - placement.left, cornerInset), callout.width - cornerInset);
-  }
-  const targetCenterY = target.top + target.height / 2;
-  return Math.min(Math.max(targetCenterY - placement.top, cornerInset), callout.height - cornerInset);
-}
-
-/** Inflates a rect by `padding` on every side - used to give the spotlight cutout some breathing room around the actual element. */
-export function padRect(rect: Rect, padding: number): Rect {
-  return {
-    top: rect.top - padding,
-    left: rect.left - padding,
-    width: rect.width + padding * 2,
-    height: rect.height + padding * 2,
-  };
-}
-
-/**
- * Builds the `d` attribute for a full-viewport SVG path with a rounded-rect
- * hole cut out over `hole` (evenodd fill rule - the hole is genuinely absent
- * from the path's geometry, not just painted transparently, so clicks over
- * it hit whatever real element is underneath rather than this overlay).
- */
-export function buildSpotlightPath(hole: Rect, viewport: Size, radius = 12): string {
-  const r = Math.max(0, Math.min(radius, hole.width / 2, hole.height / 2));
-  const x = hole.left;
-  const y = hole.top;
-  const w = hole.width;
-  const h = hole.height;
-
-  const outer = `M0,0 H${viewport.width} V${viewport.height} H0 Z`;
-  const inner =
-    r <= 0
-      ? `M${x},${y} H${x + w} V${y + h} H${x} Z`
-      : [
-          `M${x + r},${y}`,
-          `H${x + w - r}`,
-          `A${r},${r} 0 0 1 ${x + w},${y + r}`,
-          `V${y + h - r}`,
-          `A${r},${r} 0 0 1 ${x + w - r},${y + h}`,
-          `H${x + r}`,
-          `A${r},${r} 0 0 1 ${x},${y + h - r}`,
-          `V${y + r}`,
-          `A${r},${r} 0 0 1 ${x + r},${y} Z`,
-        ].join(" ");
-
-  return `${outer} ${inner}`;
 }

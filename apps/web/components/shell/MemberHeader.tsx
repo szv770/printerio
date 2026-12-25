@@ -7,6 +7,7 @@ import { Server } from "lucide-react";
 import { routes } from "@/lib/routes";
 import { isActiveHref, memberMenu } from "@/lib/nav";
 import { HelpMenu } from "@/components/help/HelpMenu";
+import { TourHost } from "@/components/help/TourHost";
 import { Logo } from "./Logo";
 import { MemberTabBar } from "./MemberTabBar";
 import { UserChip, type ShellUser } from "./UserChip";
@@ -60,7 +61,7 @@ export function MemberHeader({
                   <li key={item.href}>
                     <Link
                       href={item.href}
-                      data-tour={wide ? item.tourAnchor : undefined}
+                      data-tour={wide ? (item.href === routes.devices ? "nav-devices" : item.tourAnchor) : undefined}
                       aria-current={active ? "page" : undefined}
                       className={`flex min-h-11 items-center rounded-[var(--radius-control)] px-3 [@media(pointer:fine)]:min-h-9 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:shadow-[var(--ring)] ${
                         active
@@ -101,6 +102,7 @@ export function MemberHeader({
         </div>
       </header>
       <MemberTabBar pathname={pathname} user={user} tourAnchor={!wide} />
+      <TourHost variant="student" pathname={pathname} />
     </>
   );
 }

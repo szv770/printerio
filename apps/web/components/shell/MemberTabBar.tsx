@@ -153,6 +153,7 @@ export function MemberTabBar({
         <button
           type="button"
           aria-expanded={sheetOpen}
+          data-tour={tourAnchor ? "nav-devices" : undefined}
           onClick={() => setSheetPath(sheetOpen ? null : pathname)}
           className={tabClass(meActive || sheetOpen)}
         >

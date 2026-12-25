@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { routes } from "@/lib/routes";
 import { HelpMenu } from "@/components/help/HelpMenu";
+import { TourHost } from "@/components/help/TourHost";
 import {
   PRINT_ITEM,
   activeItemHref,
@@ -103,6 +104,7 @@ export function AdminNav({
           type="button"
           onClick={() => setOpenedOnPath(pathname)}
           aria-label="Open the menu"
+          data-tour="admin-menu"
           aria-expanded={open}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[var(--color-text-2)] transition-colors hover:bg-[var(--color-surface-2)]"
         >
@@ -122,6 +124,7 @@ export function AdminNav({
         <HelpMenu userId={userId} variant="admin" canAskPrintio={isOrgAdmin} compact pathnameOverride={pathname} />
         <Link
           href={PRINT_ITEM.href}
+          data-tour="admin-print"
           className="flex h-11 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] bg-[var(--color-primary)] px-3.5 text-sm font-medium text-[var(--color-primary-fg)] shadow-[var(--shadow-xs)] hover:bg-[var(--color-primary-hover)]"
         >
           <Plus className="h-4 w-4" />
@@ -190,6 +193,7 @@ export function AdminNav({
           <UserChip user={user} />
         </div>
       </aside>
+      <TourHost variant="admin" pathname={pathname} />
     </>
   );
 }
@@ -227,6 +231,7 @@ function PrintButton({ pathname }: { pathname: string }) {
     <Link
       href={PRINT_ITEM.href}
       aria-current={active ? "page" : undefined}
+      data-tour="admin-print"
       className="flex min-h-11 items-center justify-center gap-2 rounded-[var(--radius-control)] bg-[var(--color-primary)] px-3 text-sm font-medium text-[var(--color-primary-fg)] shadow-[inset_0_1px_0_rgb(255_255_255/0.18),var(--shadow-xs)] transition-colors hover:bg-[var(--color-primary-hover)] focus-visible:outline-none focus-visible:shadow-[var(--ring)] md:min-h-10"
     >
       <Plus className="h-4 w-4" strokeWidth={2.25} />
@@ -294,6 +299,7 @@ function FoldGroup({
         onClick={onToggle}
         aria-expanded={open}
         aria-controls={panelId}
+        data-tour={group.id === "printers" ? "admin-menu" : undefined}
         className={`${ROW} justify-between text-[var(--color-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)] focus-visible:outline-none focus-visible:shadow-[var(--ring)]`}
       >
         <span className="text-[13px]">{group.title}</span>
