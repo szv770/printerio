@@ -121,7 +121,7 @@ describe("buildAttentionItems", () => {
   it("held jobs and stuck devices", () => {
     const items = buildAttentionItems({ ...none, heldCount: 2, stuckDevices: 4 });
     expect(items.map((i) => i.id)).toEqual(["held", "devices"]);
-    expect(items[0]).toMatchObject({ severity: "warning", title: "2 jobs need a choice from their owner" });
+    expect(items[0]).toMatchObject({ severity: "warning", title: "2 jobs need their owners to choose" });
     expect(items[1]).toMatchObject({ title: "4 devices are connected but stuck", href: "/admin/devices" });
   });
 
