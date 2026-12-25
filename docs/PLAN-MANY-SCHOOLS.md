@@ -72,12 +72,25 @@ The school's admin turns it on, for 24 hours, and picks one ready-made level, ne
 | **Fix printing** (suggested) | Also change printers, print servers and print settings, and use the help buttons below | People; documents |
 | **Full help** | Also see people and the job list with document names, and open a document | Change people's roles, or anything else outside the list |
 
+- **Look only is on by default** (owner, 2026-12-25) until the school's admin switches it off; it shows no person and no document, and is named in the agreement and
+  on the school's own page. The other two levels are only ever given by the admin, for 24 hours. A request from the team shows as a pop-up to the school's admins;
+  they can also give more access by themselves on their own page.
 - It works **inside `/platform`** (the school's page grows more sections). The team never becomes a member of the school and never uses the school's own admin pages,
   so one server check decides everything. The dashboard can ask ("Request access"); only the school's admin can say yes.
 - Owner and Developer can use it, a Secretary cannot. Every view and change is recorded in a place the school's admin can read.
 - **Help buttons**, a fixed list, no free commands: refresh printer status, restart the print queue, restart the print server program, clear temporary files, get logs,
   check for updates, print a test page.
 - **Seeing their screen:** Windows' own Quick Assist, step by step on both sides. The person at the PC types the code and approves each time. Printio itself gets no remote control.
+
+**Know before they do (owner's idea, 2026-12-25; step D3)**
+1. A check every few minutes finds trouble: print server offline, the same failure repeating, jobs stuck, a failed update, disk nearly full.
+2. **Fixed rules decide the clear cases.** School's own matter (paper, toner, jam, door, printer switched off): only the school sees it. Ours (program crashing, failed
+   update, sign-in to the cloud refused, many different jobs failing): tell the Printio team.
+3. **Jev (TypeSafe) judges only the unclear ones**: "does a developer need to look?", with a short reason. It gets states, counts, times and failure kinds, never names, file names,
+   documents or raw logs. If Jev is off, slow or unsure, the team is told. Its answers are kept so that wrong ones can become fixed rules.
+4. The team gets one email per problem, not per job. The school's admins see on their home page "We noticed your print server keeps stopping. The Printio team has been told",
+   then "Solved". It says "told", never "working on it", until somebody on the team presses "I'm on it".
+5. Only for schools where Look only is on. A limit on Jev calls per day, and its cost shown on the dashboard.
 
 **Onboarding (owner, 2026-12-25): both.** First a "Get started" checklist that ticks itself (one for members, one for admins), then a rebuilt guided tour where a checklist
 item can show where to click. "Last one was a fail": the tour goes live only after it was watched working on every page it touches, at phone and desktop width.
