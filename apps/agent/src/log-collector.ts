@@ -5,20 +5,22 @@
  * Safety properties (same spirit as self-update.ts):
  *  - No input at all. The command has no payload and this module takes no
  *    value from the cloud: every path below is derived from the Agent's own
- *    configured local storage path or its own repo root.
+ *    configured local storage path, its own repo root, or the fixed folder
+ *    the website updater writes to.
  *  - Reads only the last ~128 KB of a file, never the whole thing.
  *  - Caps: 300 lines per file, 2000 chars per line, ~60 KB for everything.
  *  - Secrets are masked line by line before anything leaves the process.
  */
 import { closeSync, existsSync, fstatSync, openSync, readSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
+import { webUpdateStatusPath } from "./web-update-status.js";
 
 export const MAX_LINES_PER_FILE = 300;
 export const MAX_RESULT_BYTES = 60 * 1024;
 const MAX_LINE_CHARS = 2000;
 const TAIL_READ_BYTES = 128 * 1024;
 /** Byte budget per file, in output order: the agent's own log matters most. Sums to MAX_RESULT_BYTES. */
-const FILE_BUDGETS = [30 * 1024, 15 * 1024, 15 * 1024];
+const FILE_BUDGETS = [25 * 1024, 12 * 1024, 11 * 1024, 12 * 1024];
 
 const DEVICE_TOKEN = /u-[a-z2-7]{39}/gi;
 const BEARER = /\bBearer\s+\S+/gi;
@@ -64,7 +66,8 @@ function readTailLines(file: string, budgetBytes: number): string[] {
       if (n <= 0) break;
       read += n;
     }
-    let all = buf.subarray(0, read).toString("utf8").split(/\r?\n/);
+    // Windows PowerShell mixes UTF-16 and plain text in one log; dropping the NULs also has to come before the masking.
+    let all = buf.subarray(0, read).toString("utf8").replace(/\0/g, "").split(/\r?\n/);
     while (all.length > 0 && all[all.length - 1] === "") all.pop();
     if (start > 0 && all.length > 1) all = all.slice(1); // first line is probably cut in half
     const lines = all.slice(-MAX_LINES_PER_FILE).map((l) => {
@@ -118,7 +121,7 @@ function newestAgentLogByName(dir: string): string | null {
   }
 }
 
-export function collectLogs(opts: { localStoragePath: string; repoRoot: string; now?: Date }): CollectedLogs {
+export function collectLogs(opts: { localStoragePath: string; repoRoot: string; now?: Date; webUpdateLog?: string }): CollectedLogs {
   const now = opts.now ?? new Date();
   const notes: string[] = [];
   const picks: Array<{ label: string; file: string }> = [];
@@ -149,10 +152,14 @@ export function collectLogs(opts: { localStoragePath: string; repoRoot: string; 
     else notes.push(`No ${app} service log was found (${app === "gateway" ? "the gateway" : "the agent"} may not be installed as a Windows service here).`);
   }
 
+  // (iii) why the last website update failed (tools/self-host/update-web.ps1); absent when the website is not on this PC
+  const webUpdateLog = opts.webUpdateLog ?? path.win32.join(path.win32.dirname(webUpdateStatusPath()), "update.log");
+  if (existsSync(webUpdateLog)) picks.push({ label: "website-update/update.log", file: webUpdateLog });
+
   const files: CollectedLogFile[] = [];
   let remaining = MAX_RESULT_BYTES;
   picks.forEach((pick, i) => {
-    const budget = Math.min(FILE_BUDGETS[i] ?? 15 * 1024, remaining);
+    const budget = Math.min(FILE_BUDGETS[i] ?? 12 * 1024, remaining);
     if (budget <= 0) {
       notes.push(`${pick.label} was left out to stay under the size limit.`);
       return;

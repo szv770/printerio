@@ -1,8 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { routes } from "@/lib/routes";
 import { jobStatusDisplay } from "@/lib/job-status-labels";
 import { JOB_STAGE_LABELS, buildJobProgress } from "@/lib/job-progress";
@@ -17,8 +15,9 @@ import { jobsAheadText } from "@/lib/jobs/jobs-ahead";
 import { JobProgressStepper } from "./JobProgressStepper";
 import { HeldBookletCard } from "./HeldBookletCard";
 import { BOOKLET_BINDING_REASON } from "@/lib/gateway/ipp-choices";
-import { startVisibleInterval } from "@/lib/ui/visible-interval";
-import { ACTIVE_JOB_REFRESH_MS } from "@/lib/ui/refresh-intervals";
+import { useLiveRefresh } from "@/lib/ui/use-live-refresh";
+import { ACTIVE_JOB_LIVE_MS } from "@/lib/ui/refresh-intervals";
+import { completionTail, jobStillMoving } from "@/lib/jobs/refresh-plan";
 
 type PrintJob = Tables<"print_jobs">;
 
@@ -73,58 +72,9 @@ export function JobStatusLive({
   jobsAhead?: number | null;
   actions?: React.ReactNode;
 }) {
-  const router = useRouter();
   const [liveJob, setLiveJob] = useState<PrintJob | null>(null);
   /** Set only after mount, so no clock-dependent text differs between the server render and hydration. */
   const [nowMs, setNowMs] = useState<number | null>(null);
-
-  /**
-   * Live updates use Supabase Realtime `postgres_changes` on print_jobs -
-   * the exact mechanism the realtime approval queue already uses
-   * (app/admin/approvals/ApprovalQueue.tsx, docs/architecture.md sec 3.4/15,
-   * table added to the publication in 0011_realtime_publication.sql).
-   * Visibility is still governed by this table's own RLS policy, so a user
-   * only ever receives changes to rows they could already read.
-   *
-   * The payload row is applied immediately (instant status change), and
-   * router.refresh() re-runs the server component so everything *derived*
-   * from the job - its event history, the approver's reason - arrives too.
-   * print_job_events is not in the realtime publication, and adding it would
-   * mean an unapplied migration silently degrading this page (migrations are
-   * applied by hand here, see docs/deployment.md), so refreshing off the
-   * job-row change is both simpler and more robust: every event this page
-   * cares about is written in the same operation as a status change.
-   *
-   * `.subscribe()` itself is async - the websocket/join handshake takes a
-   * real, variable amount of time, and any change to the row that happens
-   * before it completes is missed entirely (no error, no replay). That
-   * window is exactly the one that bit a real user: landing on a
-   * freshly-created job right after "Print again" redirects here, while its
-   * Agent was mid-poll-cycle and claimed + failed the job within the same
-   * second or two the page was still connecting - so the failure never
-   * arrived live, only on a manual reload. Waiting for the "SUBSCRIBED"
-   * callback and firing one router.refresh() at that moment closes the gap.
-   */
-  useEffect(() => {
-    const supabase = createClient();
-    const channel = supabase
-      .channel(`job-${serverJob.id}`)
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "print_jobs", filter: `id=eq.${serverJob.id}` },
-        (payload) => {
-          setLiveJob(payload.new as PrintJob);
-          router.refresh();
-        },
-      )
-      .subscribe((status) => {
-        if (status === "SUBSCRIBED") router.refresh();
-      });
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [serverJob.id, router]);
 
   // A realtime payload is only preferred while it is genuinely newer than
   // what the server render carried - once router.refresh() lands, the server
@@ -156,21 +106,31 @@ export function JobStatusLive({
     [job, eventTypes, rejectionReason],
   );
 
-  // Guaranteed backstop, independent of Realtime: a real user's job sat on
-  // this page for the better part of a minute and completed without ever
-  // updating live, on a fresh page load, well past the handshake window the
-  // SUBSCRIBED-refresh above closes - meaning something can keep Realtime
-  // from delivering an update at all, not just miss the first one. Rather
-  // than keep chasing exactly why (WebSocket/proxy/browser-specific - none
-  // of it reproducible from here), poll on a plain interval as long as the
-  // job could still move, so the page is correct within a few seconds no
-  // matter what Realtime does. Cheap (one row, RLS-scoped) and only runs
-  // while there's still something to wait for.
-  const stillMoving = !progress.halted || progress.retryable;
+  /**
+   * Live updates: Supabase Realtime `postgres_changes` on print_jobs, the same mechanism as the approval queue
+   * (docs/architecture.md sec 3.4/15); RLS still governs what arrives. The payload row is applied at once and a refresh
+   * brings everything derived from it (event history, the approver's reason: print_job_events is not published, so it
+   * follows the job row). The timer behind it is the backstop for a real case: a user's job completed without ever
+   * updating live. It stops for every final state.
+   */
+  const live = useLiveRefresh({
+    channel: `job-${serverJob.id}`,
+    filter: `id=eq.${serverJob.id}`,
+    onChange: (payload) => {
+      if (payload.eventType === "UPDATE") setLiveJob(payload.new as unknown as PrintJob);
+    },
+    moving: jobStillMoving(job.status, progress),
+    version: serverJob.updated_at,
+    liveMs: ACTIVE_JOB_LIVE_MS,
+    idleMs: null,
+    followUpMs: 3_000,
+  });
+
+  const watchedRunning = useRef(serverJob.status !== "completed");
+  const completedAt = job.completed_at ?? job.updated_at;
   useEffect(() => {
-    if (!stillMoving) return;
-    return startVisibleInterval(() => router.refresh(), ACTIVE_JOB_REFRESH_MS, document);
-  }, [stillMoving, router]);
+    live.current?.after(completionTail(job.status, completedAt, Date.now(), watchedRunning.current));
+  }, [job.status, completedAt, live]);
 
   // Only ticks while the job is sitting in the claim queue - the one place
   // where "how long has this been like this" changes the message. Everything

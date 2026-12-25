@@ -7,6 +7,7 @@ import { currentPeriod, getApplicableQuotaLimit, getUsageSnapshot, usageForBasis
 import { routes } from "@/lib/routes";
 import { ButtonLink } from "@/components/ui";
 import { firstName, jobMetaLine, quotaCard, teacherEmptyText } from "@/lib/home/teacher-home";
+import { jobListBucket } from "@/lib/job-progress";
 import { jobActionPlan } from "@/lib/jobs/action-plan";
 import { AutoRefresh } from "@/components/home/AutoRefresh";
 import { PendingShareBanner } from "@/components/pwa/PendingShareBanner";
@@ -111,7 +112,11 @@ export default async function DashboardHomePage() {
 
   return (
     <main className="mx-auto max-w-2xl px-4 py-6 sm:py-10">
-      <AutoRefresh />
+      <AutoRefresh
+        filter={`created_by=eq.${session.userId}`}
+        moving={rows.some((r) => jobListBucket(r.status) === "active")}
+        version={rows.map((r) => `${r.id}:${r.status}`).join()}
+      />
       <div className="mb-4 flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
         <h1 className="text-2xl font-bold tracking-[-0.03em]">Hi {firstName(session.profile.display_name, session.email)}</h1>
         {homePrinter && printerStatus && <PrinterStatusPill status={printerStatus} printerName={homePrinter.name} />}

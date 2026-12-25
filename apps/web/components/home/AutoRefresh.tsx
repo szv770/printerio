@@ -1,39 +1,23 @@
 "use client";
 
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { HOME_REFRESH_MS } from "@/lib/ui/refresh-intervals";
+import { useLiveRefresh } from "@/lib/ui/use-live-refresh";
+import { HOME_LIVE_MS, HOME_REFRESH_MS } from "@/lib/ui/refresh-intervals";
 
 /**
- * Re-runs the server page every `everyMs` while the tab is visible, so a job
- * that comes through shows up without a reload. Paused while hidden, refreshes
- * once when the tab becomes visible again, and cleans up on unmount.
+ * Keeps a dashboard current, so a job that comes through shows up without a reload: Realtime pushes it, and a timer
+ * backs that up (lib/ui/live-refresh.ts). Paused while hidden, refreshes once when the tab is shown again.
  */
-export function AutoRefresh({ everyMs = HOME_REFRESH_MS }: { everyMs?: number }) {
-  const router = useRouter();
-  useEffect(() => {
-    let timer: ReturnType<typeof setInterval> | null = null;
-    const start = () => {
-      if (timer === null) timer = setInterval(() => router.refresh(), everyMs);
-    };
-    const stop = () => {
-      if (timer !== null) {
-        clearInterval(timer);
-        timer = null;
-      }
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") {
-        router.refresh();
-        start();
-      } else stop();
-    };
-    if (document.visibilityState === "visible") start();
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisibility);
-      stop();
-    };
-  }, [router, everyMs]);
+export function AutoRefresh({
+  filter,
+  moving,
+  version,
+}: {
+  /** The print_jobs rows this dashboard shows, e.g. `created_by=eq.<id>`. */
+  filter: string;
+  moving: boolean;
+  /** Fingerprint of the job rows on screen. */
+  version: string;
+}) {
+  useLiveRefresh({ channel: "dashboard", filter, moving, version, liveMs: HOME_LIVE_MS, idleMs: HOME_REFRESH_MS, debounceMs: 1_000, followUpMs: 3_000 });
   return null;
 }

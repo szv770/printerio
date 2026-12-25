@@ -4,8 +4,8 @@ Supabase's free plan keeps **no backups**. `tools/cloud-backup` makes one every 
 **restores it in a throwaway database to prove it works**, locks it with your key and keeps it. The older PC-based scripts
 (`tools/self-host/*backup*.ps1`, `restore-test.ps1`; never run) remain as an alternative.
 
-> **Status 2026-12-24: built and tested on a local copy, NOT deployed.** Phase 0(c) of `PLAN-CLOUD-MOVE.md` is met when a
-> copy of the live database has arrived marked "Restore tested: yes" and step 4 below has listed it.
+> **Status: running at Cloudflare since 2026-12-24.** The first copy of the live database (19:26 UTC, 1.5 MB) arrived with "Restore tested: yes".
+> The owner opened it with their key on 2026-12-25 (step 4). The database address uses `aws-0-us-east-1.pooler.supabase.com` (`aws-1` is wrong for this project).
 
 ## Your part (4 steps)
 

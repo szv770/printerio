@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useQuietRefresh } from "@/lib/ui/use-quiet-refresh";
 import { startVisibleInterval } from "@/lib/ui/visible-interval";
 import { COMMAND_REFRESH_MS, MAX_AUTO_REFRESHES } from "@/lib/ui/command-refresh";
 
@@ -12,7 +12,7 @@ import { COMMAND_REFRESH_MS, MAX_AUTO_REFRESHES } from "@/lib/ui/command-refresh
  * again, and cleans up on unmount.
  */
 export function CommandAutoRefresh({ active, everyMs = COMMAND_REFRESH_MS }: { active: boolean; everyMs?: number }) {
-  const router = useRouter();
+  const refresh = useQuietRefresh();
   useEffect(() => {
     if (!active) return;
     let count = 0;
@@ -23,12 +23,12 @@ export function CommandAutoRefresh({ active, everyMs = COMMAND_REFRESH_MS }: { a
           stop();
           return;
         }
-        router.refresh();
+        refresh();
       },
       everyMs,
       document,
     );
     return () => stop();
-  }, [active, everyMs, router]);
+  }, [active, everyMs, refresh]);
   return null;
 }

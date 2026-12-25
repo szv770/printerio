@@ -122,4 +122,22 @@ describe("collectLogs", () => {
     const r = collectLogs({ localStoragePath: storage, repoRoot: root, now: NOW });
     expect(r.files[0]!.lines.at(-1)).toBe("last line");
   });
+
+  it("adds the website update log, readable and masked even where PowerShell wrote it as UTF-16", () => {
+    const file = path.join(root, "update.log");
+    const wide = Buffer.from("Failed to compile. key sb_secret_AbCd1234\r\n", "utf16le");
+    writeFileSync(file, Buffer.concat([Buffer.from("building : started\r\n"), wide, Buffer.from("failed : did not build\r\n")]));
+    const got = collectLogs({ localStoragePath: storage, repoRoot: root, now: NOW, webUpdateLog: file });
+    expect(got.files.find((f) => f.name === "website-update/update.log")?.lines).toEqual([
+      "building : started",
+      "Failed to compile. key ***",
+      "failed : did not build",
+    ]);
+  });
+
+  it("says nothing about the website update log when there is none", () => {
+    const got = collectLogs({ localStoragePath: storage, repoRoot: root, now: NOW, webUpdateLog: path.join(root, "nope.log") });
+    expect(got.files.some((f) => f.name.startsWith("website-update"))).toBe(false);
+    expect(got.notes.join(" ")).not.toMatch(/website/i);
+  });
 });

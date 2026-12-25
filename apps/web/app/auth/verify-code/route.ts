@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { finishSignIn } from "@/lib/auth/finish-sign-in";
 import { isPlausibleInviteCode } from "@/lib/auth/invite-link";
-import { clientIpFrom } from "@/lib/auth/invite-rate-limit";
+import { clientIpFrom, ipLimit } from "@/lib/auth/invite-rate-limit";
 import { logger } from "@/lib/logger";
 import { isSameOrigin, publicOrigin } from "@/lib/http/public-origin";
 
@@ -23,7 +23,7 @@ async function underRateLimit(email: string, ip: string): Promise<boolean> {
   const client = createServiceRoleClient();
   for (const [key, max] of [
     [`login_code:email:${email}`, MAX_PER_EMAIL],
-    [`login_code:ip:${ip}`, MAX_PER_IP],
+    [`login_code:ip:${ip}`, ipLimit(ip, MAX_PER_IP)],
   ] as const) {
     const { data, error } = await client.rpc("check_rate_limit", {
       p_key: key,
