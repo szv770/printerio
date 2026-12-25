@@ -11,11 +11,12 @@ Files (all in `apps/web/lib/db-test/tenant-isolation/`):
 | `fixture.ts` | Replays every real migration into PGlite (in-memory Postgres), then seeds **School A** and **School B**: for each an admin, an approver and a member, plus a row in every table (printer, profiles, agent, jobs, events, quota, policy and rule, device, invitation, font, group, audit row, remote command...). Also one signed-in user with no school. Test-only; nothing touches a real database. |
 | `expected-access.ts` | **The expected-access table**: one entry per table saying who may read and write it, and why (a comment per table). Also the list of foreign-key attacks and the open gaps. |
 | `isolation.db.test.ts` | The matrix: every table x 7 callers x select/insert/update/delete, plus the "move a row into the other school" and foreign-key attacks. |
+| `support.db.test.ts` | Support access (0067): only the school's own active admin can allow, stop or turn the Look only switch, nobody (the server's role included) can extend or raise a grant, Look only is on by default, expired and stopped grants fall back to it, a declined request stays declined, and the school's record cannot be changed. |
 | `functions-columns.db.test.ts` | SQL functions (EXECUTE rights, SECURITY DEFINER, search_path), secret columns, defaults for future tables and functions, Realtime and Storage policy logic, which tables are streamed over Realtime. |
 
 ## What is proven
 
-- **31 tables** in `public`, all with row-level security on. `anon` holds no privilege on any table and no policy is open to `anon` or PUBLIC.
+- **35 tables** in `public`, all with row-level security on. `anon` holds no privilege on any table and no policy is open to `anon` or PUBLIC.
 - **7 callers** for each table: School A admin, School A approver, School A member, School B admin, School B member, a signed-in user with no school, and anon.
 - **4 operations** each (select, insert, update, delete), roughly 2,500 real statements, each in a transaction that is rolled back.
   - Select: the set of rows each caller sees must equal exactly the expected set. A single School B row visible to a School A caller fails the test.
@@ -46,6 +47,10 @@ Full reasons are in `expected-access.ts`. "own" = rows the person owns (their jo
 | profiles | all / all / own | server | member, own only | server |
 | org_fonts | all / all / all | server | server | server |
 | library_daily_texts, library_sie_entries, library_pages | every signed-in user | server only | server | server |
+| support_settings | admin only | admin (the server cannot) | admin (the server cannot) | never |
+| support_grants | admin only | admin (the server cannot) | admin, only to stop (the server cannot) | never |
+| support_requests | admin only | server | admin, only to answer | never |
+| support_events | admin only | server, and only under a live grant or the Look only switch | never | never |
 | server_jobs | all / all / all (the requesting school's own rows) | server only | server | server |
 | library_fetchers | nobody (no privilege at all, not even for admins) | server only | server | server |
 

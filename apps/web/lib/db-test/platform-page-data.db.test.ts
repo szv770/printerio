@@ -71,6 +71,10 @@ describe("dashboard page data", () => {
     const result = await loadOverview(reader, NOW);
     if (result.state !== "ok") throw new Error(result.state);
     clean(result);
+    // No print server or printer is named on this page, so there is nothing to hide when a school turns Look only off.
+    const named = await fx.admin<{ name: string }>(`select name from agents union all select name from printers`);
+    expect(named.length).toBeGreaterThan(0);
+    for (const { name } of named) expect(JSON.stringify(result)).not.toContain(`"${name}"`);
     expect(result.schools.map((s) => s.name).sort()).toEqual(["School A", "School B"]);
     const a = result.schools.find((s) => s.name === "School A")!;
     expect(a.health.level).not.toBe("green");

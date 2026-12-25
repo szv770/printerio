@@ -64,7 +64,10 @@ Both databases get the same numbered migrations; CI fails when one is behind. Ea
 - Being a platform owner never comes from a school's admin page; the first one is set directly in the database.
 
 **Support access (owner, 2026-12-25)**
-The school's admin turns it on, for 24 hours, and picks one ready-made level, never a list of ticks. They can stop it any time and see everything that was done.
+**Look only is on by default** (owner, 2026-12-25, later the same day), old schools and new, with no time limit, until the school's admin turns it off with one switch;
+turning it off or on is recorded, and it shows nothing that identifies a person. **Fix printing** and **Full help** are allowed by the school's admin only, for 24 hours,
+one ready-made level, never a list of ticks, and end back at whatever the switch says. A request from the team pops up on the admin's next page ("Not now" declines it).
+They can stop it any time and see everything that was done. The team can neither turn the switch nor allow itself anything.
 
 | Level | The Printio team can | Never |
 |---|---|---|

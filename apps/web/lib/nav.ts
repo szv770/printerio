@@ -34,6 +34,7 @@ export type NavIcon =
   | "storage"
   | "fonts"
   | "settings"
+  | "support"
   | "print"
   | "jobs"
   | "alljobs"
@@ -128,6 +129,7 @@ export function adminMenu(isOrgAdmin: boolean): NavGroup[] {
         { href: routes.adminSettings, label: "General", icon: "settings" },
         ...(isOrgAdmin ? [{ href: routes.adminStorage, label: "Files & storage", icon: "storage" as const }] : []),
         ...(isOrgAdmin ? [{ href: routes.adminFonts, label: "Fonts", icon: "fonts" as const }] : []),
+        ...(isOrgAdmin ? [{ href: routes.adminSupport, label: "Help from Printio", icon: "support" as const }] : []),
       ],
     },
     {

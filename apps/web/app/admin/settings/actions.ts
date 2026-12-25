@@ -6,18 +6,17 @@ import { requireOrgRole } from "@/lib/auth/session";
 import { isDomainJoinRole, validateJoinSettings } from "@/lib/auth/join-policy";
 import { describeDatabaseError } from "@/lib/action-errors";
 import { routes } from "@/lib/routes";
-import { normalizeStampSettings } from "@/lib/jobs/user-code";
-import { BIG_JOB_SHEETS_MAX, isValidTimeZone } from "@/lib/jobs/big-job";
-import { MAX_UPLOAD_LIMIT_MB } from "@/lib/pdf/client-precheck";
+import {
+  saveAutoRetry,
+  saveBigJobLimits,
+  saveBookletSide,
+  saveStamp,
+  saveTimezone,
+  saveUploadLimit,
+  type SettingsActionState,
+} from "@/lib/settings/print-settings";
 
-export interface SettingsActionState {
-  error?: string;
-  /** Every form on this page saves a value the page can't visibly reflect
-   *  back (a checkbox that was already checked, a textarea that already had
-   *  the text in it), so without an explicit confirmation an admin clicking
-   *  Save gets no signal at all and can't tell success from a dead button. */
-  success?: string;
-}
+export type { SettingsActionState };
 
 /** "Who can join" (security review F4, migration 0039): join_mode + allowed_domains +
  *  domain_join_role saved in ONE update, because the database refuses domain mode with
@@ -63,21 +62,9 @@ export async function updateDefaultBookletBindingSideAction(
   formData: FormData,
 ): Promise<SettingsActionState> {
   const session = await requireOrgRole(["org_admin"]);
-  const bindingSide = formData.get("defaultBookletBindingSide") === "right" ? "right" : "left";
-
-  const supabase = await createClient();
-  const { error } = await supabase
-    .from("organization_settings")
-    .update({ default_booklet_binding_side: bindingSide })
-    .eq("organization_id", session.membership.organization_id);
-  if (error) return { error: describeDatabaseError(error, "Couldn't save the default booklet binding side.") };
-
-  revalidatePath(routes.adminSettings);
-  return {
-    success: `Saved. New booklet-capable printer profiles will default to ${
-      bindingSide === "right" ? "right edge binding (RTL)" : "left edge binding (LTR)"
-    }.`,
-  };
+  const result = await saveBookletSide(await createClient(), session.membership.organization_id, formData);
+  if (result.success) revalidatePath(routes.adminSettings);
+  return result;
 }
 
 /** Updates organization_settings.admins_bypass_restrictions - whether an
@@ -119,25 +106,9 @@ export async function updateStampSettingsAction(
   formData: FormData,
 ): Promise<SettingsActionState> {
   const session = await requireOrgRole(["org_admin"]);
-  const parsed = normalizeStampSettings({
-    stamp_enabled: formData.get("stampEnabled") === "on",
-    stamp_show: String(formData.get("stampShow") ?? ""),
-    stamp_strength: String(formData.get("stampStrength") ?? ""),
-  });
-
-  const supabase = await createClient();
-  const { error } = await supabase
-    .from("organization_settings")
-    .update({ stamp_enabled: parsed.enabled, stamp_show: parsed.show, stamp_strength: parsed.strength })
-    .eq("organization_id", session.membership.organization_id);
-  if (error) return { error: describeDatabaseError(error, "Couldn't save the print stamp settings.") };
-
-  revalidatePath(routes.adminSettings);
-  return {
-    success: parsed.enabled
-      ? "Saved. New print jobs will carry the user code on page 1."
-      : "Saved. New print jobs will not be stamped.",
-  };
+  const result = await saveStamp(await createClient(), session.membership.organization_id, formData);
+  if (result.success) revalidatePath(routes.adminSettings);
+  return result;
 }
 
 /** Updates organization_settings.auto_retry_failed_prints (supabase/migrations/0035_retry_failed_prints.sql): when
@@ -150,78 +121,34 @@ export async function updateAutoRetryFailedPrintsAction(
   formData: FormData,
 ): Promise<SettingsActionState> {
   const session = await requireOrgRole(["org_admin"]);
-  const enabled = formData.get("autoRetryFailedPrints") === "on";
-
-  const supabase = await createClient();
-  const { error } = await supabase
-    .from("organization_settings")
-    .update({ auto_retry_failed_prints: enabled })
-    .eq("organization_id", session.membership.organization_id);
-  if (error) return { error: describeDatabaseError(error, "Couldn't save this setting.") };
-
-  revalidatePath(routes.adminSettings);
-  return {
-    success: enabled
-      ? "Saved. A print that fails will now be retried automatically until its tries run out."
-      : "Saved. A failed print now waits for its sender to press Try again.",
-  };
+  const result = await saveAutoRetry(await createClient(), session.membership.organization_id, formData);
+  if (result.success) revalidatePath(routes.adminSettings);
+  return result;
 }
 
 /** Updates the big-job question limits (migration 0061, lib/jobs/big-job.ts): a job over this many sheets asks
  *  "Print anyway?" on the website (print-dialog jobs are held). Whole numbers 1 to BIG_JOB_SHEETS_MAX. Org admins only. */
 export async function updateBigJobLimitsAction(_prev: SettingsActionState, formData: FormData): Promise<SettingsActionState> {
   const session = await requireOrgRole(["org_admin"]);
-  const read = (name: string): number | null => {
-    const raw = String(formData.get(name) ?? "").trim().replace(/,/g, "");
-    if (!/^[0-9]+$/.test(raw)) return null;
-    const n = Number(raw);
-    return n >= 1 && n <= BIG_JOB_SHEETS_MAX ? n : null;
-  };
-  const bw = read("bigJobBwSheets");
-  const color = read("bigJobColorSheets");
-  if (bw === null || color === null) return { error: `Enter whole numbers of sheets from 1 to ${BIG_JOB_SHEETS_MAX.toLocaleString("en-US")}.` };
-
-  const supabase = await createClient();
-  const { error } = await supabase
-    .from("organization_settings")
-    .update({ big_job_bw_sheets: bw, big_job_color_sheets: color })
-    .eq("organization_id", session.membership.organization_id);
-  if (error) return { error: describeDatabaseError(error, "Couldn't save the big-job limits.") };
-
-  revalidatePath(routes.adminSettings);
-  return { success: "Saved. Bigger jobs than these now ask \"Print anyway?\" first." };
+  const result = await saveBigJobLimits(await createClient(), session.membership.organization_id, formData);
+  if (result.success) revalidatePath(routes.adminSettings);
+  return result;
 }
 
 /** Updates organization_settings.max_upload_size_bytes: the largest file a member may upload (default 100 MB, migration
  *  0064). Whole MB from 1 to MAX_UPLOAD_LIMIT_MB, so one school cannot fill the print server's disk. Org admins only. */
 export async function updateUploadLimitAction(_prev: SettingsActionState, formData: FormData): Promise<SettingsActionState> {
   const session = await requireOrgRole(["org_admin"]);
-  const raw = String(formData.get("maxUploadMb") ?? "").trim();
-  const mb = /^[0-9]+$/.test(raw) ? Number(raw) : NaN;
-  if (!(mb >= 1 && mb <= MAX_UPLOAD_LIMIT_MB)) return { error: `Enter a whole number of MB from 1 to ${MAX_UPLOAD_LIMIT_MB}.` };
-
-  const supabase = await createClient();
-  const { error } = await supabase
-    .from("organization_settings")
-    .update({ max_upload_size_bytes: mb * 1024 * 1024 })
-    .eq("organization_id", session.membership.organization_id);
-  if (error) return { error: describeDatabaseError(error, "Couldn't save the file size limit.") };
-
-  revalidatePath(routes.adminSettings);
-  return { success: `Saved. Files up to ${mb} MB can now be uploaded.` };
+  const result = await saveUploadLimit(await createClient(), session.membership.organization_id, formData);
+  if (result.success) revalidatePath(routes.adminSettings);
+  return result;
 }
 
 /** Updates organization_settings.timezone (migration 0062): the organization's "end of the day" (held big print-dialog
  *  jobs expire at the next local midnight). Must be a time zone the server knows. Org admins only. */
 export async function updateTimezoneAction(_prev: SettingsActionState, formData: FormData): Promise<SettingsActionState> {
   const session = await requireOrgRole(["org_admin"]);
-  const tz = String(formData.get("timezone") ?? "").trim();
-  if (!isValidTimeZone(tz)) return { error: "Choose a time zone from the list." };
-
-  const supabase = await createClient();
-  const { error } = await supabase.from("organization_settings").update({ timezone: tz }).eq("organization_id", session.membership.organization_id);
-  if (error) return { error: describeDatabaseError(error, "Couldn't save the time zone.") };
-
-  revalidatePath(routes.adminSettings);
-  return { success: `Saved. Your organization's day now ends at midnight ${tz.replace(/_/g, " ")} time.` };
+  const result = await saveTimezone(await createClient(), session.membership.organization_id, formData);
+  if (result.success) revalidatePath(routes.adminSettings);
+  return result;
 }

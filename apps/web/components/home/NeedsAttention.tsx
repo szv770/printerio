@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AlertTriangle, CheckCircle2, ChevronRight, Clock, Hand, HardDrive, Printer, ServerCrash, Smartphone, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, Clock, Hand, HardDrive, LifeBuoy, Printer, ServerCrash, Smartphone, type LucideIcon } from "lucide-react";
 import { Card } from "@/components/ui";
 import { adminAllClearText, type AttentionItem } from "@/lib/home/admin-home";
 
@@ -12,6 +12,7 @@ const ICON: Record<AttentionItem["id"], LucideIcon> = {
   waiting: Printer,
   devices: Smartphone,
   disk: HardDrive,
+  support: LifeBuoy,
 };
 
 export function NeedsAttention({ items }: { items: AttentionItem[] }) {

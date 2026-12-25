@@ -374,6 +374,141 @@ export type Database = {
           },
         ]
       }
+      support_grants: {
+        Row: {
+          id: string
+          organization_id: string
+          level: string
+          granted_by: string | null
+          granted_at: string
+          expires_at: string
+          stopped_at: string | null
+          stopped_by: string | null
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          level: string
+          granted_by?: string | null
+          granted_at?: string
+          expires_at?: string
+          stopped_at?: string | null
+          stopped_by?: string | null
+        }
+        Update: {
+          id?: string
+          organization_id?: string
+          level?: string
+          granted_by?: string | null
+          granted_at?: string
+          expires_at?: string
+          stopped_at?: string | null
+          stopped_by?: string | null
+        }
+        Relationships: []
+      }
+      support_requests: {
+        Row: {
+          id: string
+          organization_id: string
+          requested_by: string
+          requester_name: string
+          requester_role: string
+          reason: string
+          level: string
+          created_at: string
+          answered_at: string | null
+          answer: string | null
+          answered_by: string | null
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          requested_by: string
+          requester_name: string
+          requester_role: string
+          reason: string
+          level?: string
+          created_at?: string
+          answered_at?: string | null
+          answer?: string | null
+          answered_by?: string | null
+        }
+        Update: {
+          id?: string
+          organization_id?: string
+          requested_by?: string
+          requester_name?: string
+          requester_role?: string
+          reason?: string
+          level?: string
+          created_at?: string
+          answered_at?: string | null
+          answer?: string | null
+          answered_by?: string | null
+        }
+        Relationships: []
+      }
+      support_events: {
+        Row: {
+          id: string
+          organization_id: string
+          grant_id: string | null
+          actor_id: string | null
+          actor_name: string
+          kind: string
+          needs: string | null
+          what: string
+          target_id: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          grant_id?: string | null
+          actor_id?: string | null
+          actor_name: string
+          kind: string
+          needs?: string | null
+          what: string
+          target_id?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          organization_id?: string
+          grant_id?: string | null
+          actor_id?: string | null
+          actor_name?: string
+          kind?: string
+          needs?: string | null
+          what?: string
+          target_id?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
+      support_settings: {
+        Row: {
+          organization_id: string
+          look_enabled: boolean
+          changed_by: string | null
+          changed_at: string
+        }
+        Insert: {
+          organization_id: string
+          look_enabled?: boolean
+          changed_by?: string | null
+          changed_at?: string
+        }
+        Update: {
+          organization_id?: string
+          look_enabled?: boolean
+          changed_by?: string | null
+          changed_at?: string
+        }
+        Relationships: []
+      }
       server_jobs: {
         Row: {
           id: string
@@ -1819,6 +1954,10 @@ export type Database = {
           p_user_id: string
         }
         Returns: boolean
+      }
+      support_live_grant: {
+        Args: { p_organization_id: string }
+        Returns: { id: string | null; level: string; expires_at: string | null }[]
       }
       platform_school_overview: {
         Args: { p_now?: string }

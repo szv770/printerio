@@ -10,7 +10,7 @@ import { isStale, jobSizeText, oldestWaitedText, timeAgo } from "./format";
 export type Severity = "danger" | "warning";
 
 export interface AttentionItem {
-  id: "agents" | "printers" | "failed" | "approvals" | "held" | "waiting" | "devices" | "disk";
+  id: "agents" | "printers" | "failed" | "approvals" | "held" | "waiting" | "devices" | "disk" | "support";
   severity: Severity;
   title: string;
   note: string;
@@ -45,6 +45,8 @@ export interface AttentionInput {
   stuckDevices: number | null;
   /** Print server disk, org admins only (null/absent: not shown). */
   disk?: { level: "ok" | "low" | "critical"; text: string } | null;
+  /** The Printio team's unanswered request to be let in (org admins only). */
+  supportRequest?: { reason: string } | null;
 }
 
 export function adminAllClearText(): string {
@@ -127,6 +129,18 @@ export function buildAttentionItems(input: AttentionInput): AttentionItem[] {
       note: "The printer is off, offline or not reachable. They print by themselves when it is back.",
       href: `${routes.adminJobs}?status=waiting`,
       action: "Look",
+    });
+  }
+
+  const support = input.supportRequest;
+  if (support) {
+    items.push({
+      id: "support",
+      severity: "warning",
+      title: "The Printio team is asking to help",
+      note: support.reason,
+      href: routes.adminSupport,
+      action: "Answer",
     });
   }
 

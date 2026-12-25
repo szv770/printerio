@@ -15,6 +15,7 @@ import { RightNow } from "@/components/home/RightNow";
 import { RecentJobs } from "@/components/home/RecentJobs";
 import { SetupCard } from "@/components/home/SetupCard";
 import { readDiskSpace } from "@/lib/files/disk-space";
+import { REQUEST_DAYS } from "@/lib/support/levels";
 
 const RECENT_LIMIT = 8;
 const ACTIVE_LIMIT = 8;
@@ -40,7 +41,7 @@ export default async function AdminOverviewPage() {
   const now = new Date();
   const weekAgo = new Date(now.getTime() - 7 * 24 * 3600_000).toISOString();
 
-  const [pending, failed, held, waiting, active, recent, agentsRes, printersRes, devicesRes, membersRes, policiesRes, quotasRes] =
+  const [pending, failed, held, waiting, active, recent, agentsRes, printersRes, devicesRes, membersRes, policiesRes, quotasRes, supportRes] =
     await Promise.all([
       supabase
         .from("print_jobs")
@@ -100,6 +101,17 @@ export default async function AdminOverviewPage() {
       isOrgAdmin
         ? supabase.from("quotas").select("id", { count: "exact", head: true }).eq("organization_id", orgId)
         : Promise.resolve(null),
+      // "Help from Printio" asking to be let in. Before migration 0067 this errors and is simply not shown.
+      isOrgAdmin
+        ? supabase
+            .from("support_requests")
+            .select("reason")
+            .eq("organization_id", orgId)
+            .is("answered_at", null)
+            .gte("created_at", new Date(now.getTime() - REQUEST_DAYS * 24 * 3600_000).toISOString())
+            .order("created_at", { ascending: false })
+            .limit(1)
+        : Promise.resolve(null),
     ]);
 
   const agents = (agentsRes.data ?? []).map((a) => ({ id: a.id, name: a.name, lastSeenAt: a.last_seen_at }));
@@ -153,6 +165,7 @@ export default async function AdminOverviewPage() {
     waitingForPrinter: { count: waiting.count ?? 0 },
     stuckDevices,
     disk,
+    supportRequest: supportRes?.data?.[0] ?? null,
   });
 
   const rightNow = buildRightNow({

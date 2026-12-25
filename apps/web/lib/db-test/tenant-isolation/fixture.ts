@@ -280,6 +280,13 @@ async function seed(db: Db) {
     await q(`insert into library_fetchers (agent_id) values ($1)`, [I.agent]);
     // An Office file waiting for this school's print agent to convert it (service role only).
     await q(`insert into file_conversions (organization_id, requested_by, ext, source_path, source_bytes) values ($1,$2,'docx',$3,10)`, [I.org, I.users.member, `gateway-intake/seed-${s}/a.docx`]);
+    // "Help from Printio" (0067): a request the admin said yes to, the grant itself (its triggers write the record),
+    // and a second request still waiting for an answer.
+    const ask = `insert into support_requests (organization_id, requested_by, requester_name, requester_role, reason) values ($1,$2,'Team Person','Developer',$3)`;
+    await q(ask, [I.org, I.users.admin, `Seed request ${s}`]);
+    await q(`insert into support_grants (organization_id, level) values ($1,'fix')`, [I.org]);
+    await q(`insert into support_settings (organization_id, look_enabled) values ($1, true)`, [I.org]);
+    await q(ask, [I.org, I.users.admin, `Waiting request ${s}`]);
   }
   // A signed-in user with no school, and a platform-level audit row (organization_id null: only a super_admin may read it).
   await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'nobody@nowhere.test', now())`, [NOMEMBER]);

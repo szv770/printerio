@@ -19,6 +19,8 @@ export interface IssueRemoteCommandParams {
   printerId?: string | null;
   command: string;
   payload?: Record<string, unknown>;
+  /** false for "Help from Printio", which keeps its own record (support_events). Default: the activity log. */
+  audit?: boolean;
 }
 
 export type IssueRemoteCommandResult = { ok: true; commandId: string } | { ok: false; error: string };
@@ -62,7 +64,7 @@ export async function issueRemoteCommand(
   }
   if (error || !inserted) return { ok: false, error: "Failed to issue command." };
 
-  await supabase.from("audit_logs").insert({
+  if (params.audit !== false) await supabase.from("audit_logs").insert({
     organization_id: params.organizationId,
     actor_id: params.issuedBy,
     action: "remote_command.issued",

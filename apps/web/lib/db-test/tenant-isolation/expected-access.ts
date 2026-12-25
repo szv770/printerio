@@ -32,6 +32,8 @@ export interface TableAccess {
   insert: Level;
   update: Level;
   delete: Level;
+  /** Even the service role cannot insert (support_grants): there is no server-side positive control to run. */
+  serverNeverInserts?: boolean;
   /** Member-level update/delete only touches rows the person owns (profiles, own devices). */
   ownOnly?: boolean;
   /** Extra SQLSTATEs that count as "denied" when moving a row to the other school (e.g. a trigger rejects it before the policy runs). */
@@ -450,6 +452,51 @@ export const EXPECTED: Record<string, TableAccess> = {
             values ('library_fetch', $1, '{"kind":"likkutei","volume":1}', 'iso-test:' || md5(random()::text))`,
       params: [T.org],
     }),
+  },
+  support_settings: {
+    why: "The Look only switch (0067); no row means on. Only this school's admins read and set it. The server's own role can read it but never write it, so the team can neither turn it on nor off.",
+    school: ORG,
+    select: ADMIN_ONLY,
+    insert: "admin",
+    update: "admin",
+    delete: "none",
+    serverNeverInserts: true,
+    makeInsert: ({ T }) => ({
+      pre: [{ sql: `delete from support_settings where organization_id = $1`, params: [T.org] }],
+      sql: `insert into support_settings (organization_id, look_enabled) values ($1, true)`,
+      params: [T.org],
+    }),
+  },
+  support_grants: {
+    why: "\"The Printio team may come in for 24 hours\" (0067). Only this school's admins read, allow and stop. The server's own role can read it but never write it, so the platform side cannot make, extend or raise one.",
+    school: ORG,
+    select: ADMIN_ONLY,
+    insert: "admin",
+    update: "admin",
+    delete: "none",
+    serverNeverInserts: true,
+    makeInsert: ({ T }) => ({ sql: `insert into support_grants (organization_id, level) values ($1, 'full')`, params: [T.org] }),
+  },
+  support_requests: {
+    why: "The team asking to be let in (0067). Written by the server; this school's admins read and answer it. An answer gives no access by itself.",
+    school: ORG,
+    select: ADMIN_ONLY,
+    insert: "none",
+    update: "admin",
+    delete: "none",
+    makeInsert: (c) => ({
+      sql: `insert into support_requests (organization_id, requested_by, requester_name, requester_role, reason) values ($1, $2, 'P', 'Owner', 'please')`,
+      params: [c.T.org, who(c)],
+    }),
+  },
+  support_events: {
+    why: "What the Printio team looked at or changed (0067). This school's admins read it; only the server adds; nobody changes or removes a line.",
+    school: ORG,
+    select: ADMIN_ONLY,
+    insert: "none",
+    update: "none",
+    delete: "none",
+    makeInsert: ({ T }) => ({ sql: `insert into support_events (organization_id, actor_name, kind, what) values ($1, 'P', 'request', 'x')`, params: [T.org] }),
   },
   setup_confirmations: {
     why: "Which device setups an admin has confirmed as working for the school (0042). Members read; admins add/remove.",

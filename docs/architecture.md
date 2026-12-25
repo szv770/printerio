@@ -70,8 +70,8 @@ user to belong to more than one organization later without a schema migration.
 `profiles` mirrors `auth.users` 1:1 (id = auth.users.id) rather than duplicating identity
 data. `profiles.platform_role` (`user` | `super_admin` | `developer` | `secretary`, the last two since
 migration 0066) is a **platform-level** flag, separate from any organization role. `super_admin` is the
-**Owner**. No platform role gives any access to an organization's jobs or files, and none makes the person a
-member of a school.
+**Owner**. No platform role by itself gives any access to an organization's jobs or files (only a support grant the
+school's admin turns on, below), and none makes the person a member of a school.
 
 The platform dashboard (`app/platform`) is gated on the server by `requirePlatformRole()`
 (`apps/web/lib/platform/access.ts`), called by every page and every Server Action under it: a platform role
@@ -82,8 +82,22 @@ service role can change `platform_role` (a trigger on insert and update). The pa
 service-role-only functions (`platform_school_overview`, `platform_school_detail`) and pass on only states,
 numbers, server and printer names, and fixed failure kinds, never file names, people or raw error text
 (`lib/platform/status.ts`). Each look at one school is an `audit_logs` row with `organization_id` null, which
-school admins can neither read nor write. Support access to a school (with the school admin's permission) is
-planned, not built (`docs/PLAN-MANY-SCHOOLS.md`); the earlier "join organization as admin" button was removed.
+school admins can neither read nor write. The earlier "join organization as admin" button was removed.
+
+**Support access** (migration 0067) is the only way the team gets further into a school. **Look only** (how printing
+is set up; no people, no documents) is on for every school until its `org_admin` turns it off
+(`support_settings`; no row means on). **Fix printing** and **Full help** are allowed by that admin for 24 hours
+(`support_grants`), from `/admin/support` or the pop-up shown on admin pages when the team asks, and can be stopped
+at any time; afterwards the switch decides again. The database sets the times, and the server's role has no write
+grant on either table, so the platform side cannot turn the switch, or make, extend or raise a grant. Below Fix
+printing, members' names are blanked out of every name shown; with Look only off and no grant, the school's page only numbers its print servers and printers (`lib/platform/school-names.ts`); below Full help, logs are cut down to time, level and
+the program's fixed message. One function,
+`checkSupport()` (`apps/web/lib/platform/support-access.ts`), decides (platform role Owner or Developer, second
+step, live grant of this school, level) and is called on every request by every support page, action and route.
+Changes run the same code as the school's admin pages (`lib/printers/admin-ops.ts`, `lib/agents/admin-ops.ts`,
+`lib/settings/print-settings.ts`); help buttons use the allow-listed `remote_commands` (section 12). Every view,
+change and opened document is first written to `support_events`, which the school's admin reads and nobody can
+change; if that write fails, nothing happens. Screen sharing is Windows Quick Assist, not part of Printio.
 
 ### 2.2 No auto-admin-by-domain
 
@@ -771,7 +785,8 @@ CHECK_FOR_UPDATE        (no payload at all)
 
 Every issuance is authenticated (admin session), authorized (admin must be an org_admin of
 the target Agent's organization), recorded in `remote_commands` with the issuing admin id,
-and mirrored into `audit_logs`. The Agent's command handler is a `switch` over this fixed
+and mirrored into `audit_logs`. The one other issuer is the Printio team under a school's support grant (section 2.1),
+recorded in that school's `support_events` instead. The Agent's command handler is a `switch` over this fixed
 set — there is no code path that accepts or `eval`s an arbitrary string from the cloud. The
 set is enforced in three independent places: `REMOTE_COMMANDS` in `packages/shared`, the
 `remote_commands.command` CHECK constraint in Postgres, and the Agent's own `switch`.

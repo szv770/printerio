@@ -50,6 +50,8 @@ export const routes = {
   adminAgents: "/admin/agents",
   adminAgentDetail: (agentId: string) => `/admin/agents/${agentId}`,
   adminAudit: "/admin/audit",
+  /** "Help from Printio": the school's admin lets the team in, or stops it. */
+  adminSupport: "/admin/support",
   adminDevices: "/admin/devices",
   adminReports: "/admin/reports",
 
@@ -57,6 +59,9 @@ export const routes = {
   // separate from /admin, which is scoped to a single organization.
   platform: "/platform",
   platformSchool: (schoolId: string) => `/platform/schools/${schoolId}`,
+  platformSupportPeople: (schoolId: string) => `/platform/schools/${schoolId}/support/people`,
+  /** Full help only: opens one job's stored PDF, and records it. */
+  platformSupportFile: (schoolId: string, jobId: string) => `/platform/schools/${schoolId}/support/file/${jobId}`,
   platformTwoStep: "/platform/two-step",
   platformNewOrganization: "/platform/organizations/new",
   platformSuperAdmins: "/platform/super-admins",
