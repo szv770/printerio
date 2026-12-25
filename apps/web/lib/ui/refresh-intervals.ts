@@ -1,9 +1,11 @@
 /**
- * How often a page re-runs its server render while someone is looking at it. The website now runs on the owner's own PC
- * (no Vercel CPU quota), so these are short; Realtime still pushes job changes between refreshes. If the website ever
- * goes back to a metered host, raise them again.
+ * How often a page re-runs its server render while someone is looking at it (lib/ui/live-refresh.ts). Realtime pushes
+ * job changes, so the *_LIVE_MS values are only safety nets while it works; the others apply when it does not.
  */
-/** Home and admin dashboards. */
+/** Home and admin dashboards with nothing moving and no Realtime. */
 export const HOME_REFRESH_MS = 30_000;
-/** A job list or job page while a job is still moving. Paused in background tabs (see startVisibleInterval). */
-export const ACTIVE_JOB_REFRESH_MS = 4_000;
+export const HOME_LIVE_MS = 60_000;
+/** Anything moving while Realtime is not delivering. */
+export const ACTIVE_JOB_REFRESH_MS = 5_000;
+/** A job list or job page with a moving job while Realtime is delivering. */
+export const ACTIVE_JOB_LIVE_MS = 30_000;

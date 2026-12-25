@@ -1,15 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
 import { FileText } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
 import { routes } from "@/lib/routes";
 import { ButtonLink, EmptyState } from "@/components/ui";
 import { jobListBucket } from "@/lib/job-progress";
-import { debounce } from "@/lib/ui/debounce";
-import { startVisibleInterval } from "@/lib/ui/visible-interval";
-import { ACTIVE_JOB_REFRESH_MS } from "@/lib/ui/refresh-intervals";
+import { useLiveRefresh } from "@/lib/ui/use-live-refresh";
+import { ACTIVE_JOB_LIVE_MS } from "@/lib/ui/refresh-intervals";
 import { JobListItem } from "./JobListItem";
 
 export interface JobRow {
@@ -48,7 +45,6 @@ export function JobsList({
   eventTypesByJob: Record<string, string[]>;
   userId: string;
 }) {
-  const router = useRouter();
   /** Rows straight off the realtime channel, merged over the server's list below. */
   const [liveRows, setLiveRows] = useState<Record<string, JobRow>>({});
   const [removedIds, setRemovedIds] = useState<string[]>([]);
@@ -74,67 +70,32 @@ export function JobsList({
   }, [initialJobs, liveRows, removedIds]);
 
   /**
-   * Same live-update mechanism as the job detail page and the realtime
-   * approval queue: Supabase Realtime `postgres_changes` on print_jobs,
-   * filtered to this user's own rows, with visibility still enforced by the
-   * table's RLS policy (docs/architecture.md sec 3.4/15). The row in the
-   * payload is applied straight away so a status change is instant, and
-   * router.refresh() re-runs the page so anything the server derives stays
-   * in step.
-   *
-   * `.subscribe()` itself is async - establishing the websocket/join
-   * handshake takes a real, variable amount of time, and any change to a row
-   * that happens before it completes is missed entirely (no error, no
-   * replay). That window is exactly the one that bit a real user: navigating
-   * straight to a freshly-created job whose Agent was mid-poll-cycle already,
-   * so it claimed and failed the job within the same second or two the page
-   * was still connecting. Waiting for the "SUBSCRIBED" callback and firing
-   * one router.refresh() at that moment closes the gap - it re-syncs with
-   * whatever the server already has the instant we know we'd otherwise start
-   * missing live updates, at the cost of one extra refresh per page load.
+   * Live updates: Supabase Realtime on this user's own rows (visibility still enforced by RLS). The row in the payload
+   * is applied straight away, and a refresh keeps what the server derives in step; bursts collapse into one. The timer
+   * behind it only runs while a row is still moving (lib/ui/use-live-refresh.ts has the reasons it exists at all).
    */
-  useEffect(() => {
-    const supabase = createClient();
-    // Realtime bursts (a job moving through several statuses) collapse into one server re-render.
-    const refreshSoon = debounce(() => router.refresh(), 2_000);
-    const channel = supabase
-      .channel(`jobs-own-${userId}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "print_jobs", filter: `created_by=eq.${userId}` },
-        (payload) => {
-          if (payload.eventType === "DELETE") {
-            // No RLS delete policy exists for print_jobs today (jobs are
-            // retired via status), but handle it rather than leaving a ghost
-            // row on screen if that ever changes.
-            const gone = (payload.old as Partial<JobRow>).id;
-            if (gone) setRemovedIds((prev) => (prev.includes(gone) ? prev : [...prev, gone]));
-          } else {
-            const row = payload.new as JobRow;
-            setLiveRows((prev) => ({ ...prev, [row.id]: row }));
-          }
-          refreshSoon();
-        },
-      )
-      .subscribe((status) => {
-        if (status === "SUBSCRIBED") router.refresh();
-      });
-
-    return () => {
-      refreshSoon.cancel();
-      supabase.removeChannel(channel);
-    };
-  }, [userId, router]);
-
-  // Guaranteed backstop, independent of Realtime - see the identical comment
-  // in JobStatusLive.tsx for why this exists (a job updated without ever
-  // arriving live, well past any handshake window). Polls only while at
-  // least one row is still actually moving.
   const anyActive = useMemo(() => jobs.some((j) => jobListBucket(j.status) === "active"), [jobs]);
-  useEffect(() => {
-    if (!anyActive) return;
-    return startVisibleInterval(() => router.refresh(), ACTIVE_JOB_REFRESH_MS, document);
-  }, [anyActive, router]);
+  useLiveRefresh({
+    channel: `jobs-own-${userId}`,
+    filter: `created_by=eq.${userId}`,
+    onChange: (payload) => {
+      if (payload.eventType === "DELETE") {
+        // No RLS delete policy exists for print_jobs today (jobs are retired via status), but handle it rather than
+        // leaving a ghost row on screen if that ever changes.
+        const gone = (payload.old as Partial<JobRow>).id;
+        if (gone) setRemovedIds((prev) => (prev.includes(gone) ? prev : [...prev, gone]));
+      } else {
+        const row = payload.new as unknown as JobRow;
+        setLiveRows((prev) => ({ ...prev, [row.id]: row }));
+      }
+    },
+    moving: anyActive,
+    version: initialJobs.map((j) => `${j.id}:${j.updated_at}`).join(),
+    liveMs: ACTIVE_JOB_LIVE_MS,
+    idleMs: null,
+    debounceMs: 2_000,
+    followUpMs: 3_000,
+  });
 
   const counts = useMemo(() => {
     const next = { all: jobs.length, active: 0, attention: 0, done: 0 };

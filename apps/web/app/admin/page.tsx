@@ -196,7 +196,11 @@ export default async function AdminOverviewPage() {
 
   return (
     <div>
-      <AutoRefresh />
+      <AutoRefresh
+        filter={`organization_id=eq.${orgId}`}
+        moving={(active.data ?? []).length > 0}
+        version={[...(active.data ?? []), ...(recent.data ?? [])].map((j) => `${j.id}:${j.status}`).join()}
+      />
       <PageHeader
         title={`Hi, ${firstName(session.profile.display_name, session.email)}`}
         description="Here is what needs you and what is printing right now."

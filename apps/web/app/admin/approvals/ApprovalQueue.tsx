@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import type { Tables } from "@/lib/database.types";
 import { debounce } from "@/lib/ui/debounce";
+import { useQuietRefresh } from "@/lib/ui/use-quiet-refresh";
 import { affectsApprovalQueue } from "@/lib/ui/realtime-refresh";
 import { ApprovalList } from "./ApprovalList";
 
@@ -28,7 +28,7 @@ export function ApprovalQueue({
   /** printer_profiles.id -> its admin-facing label. */
   printerLabels: Record<string, string>;
 }) {
-  const router = useRouter();
+  const refresh = useQuietRefresh();
   const shownIds = useRef<Set<string>>(new Set());
   useEffect(() => {
     shownIds.current = new Set(initialJobs.map((j) => j.id));
@@ -40,7 +40,7 @@ export function ApprovalQueue({
    * appears the moment it needs approval and disappears the moment any admin
    * acts on it (or it expires/is cancelled).
    *
-   * Deliberately a router.refresh() rather than patching a local copy of the
+   * Deliberately a server re-render rather than patching a local copy of the
    * list from the payload: the card shows facts that do NOT live on the
    * print_jobs row - who submitted it, which printer profile it targets - and
    * those are resolved server-side. Rendering the payload directly would show
@@ -58,7 +58,7 @@ export function ApprovalQueue({
   useEffect(() => {
     const supabase = createClient();
     // Only events that add/remove a queue entry matter, and bursts collapse into one refresh.
-    const refreshSoon = debounce(() => router.refresh(), 2_000);
+    const refreshSoon = debounce(refresh, 2_000);
     const channel = supabase
       .channel(`approvals-${organizationId}`)
       .on(
@@ -69,14 +69,14 @@ export function ApprovalQueue({
         },
       )
       .subscribe((status) => {
-        if (status === "SUBSCRIBED") router.refresh();
+        if (status === "SUBSCRIBED") refresh();
       });
 
     return () => {
       refreshSoon.cancel();
       supabase.removeChannel(channel);
     };
-  }, [organizationId, router]);
+  }, [organizationId, refresh]);
 
   return <ApprovalList jobs={initialJobs} submitterNames={submitterNames} printerLabels={printerLabels} />;
 }
