@@ -146,7 +146,7 @@ describe("auth callback: token_hash (cross-browser magic link) path", () => {
 
 describe("auth callback: invite link carried through sign-in", () => {
   it("redeems the invite from ?invite= after sign-in and lands home", async () => {
-    const res = await call("token_hash=th1&type=email&invite=a1b2c3d4e5f6", { "x-forwarded-for": "5.6.7.8" });
+    const res = await call("token_hash=th1&type=email&invite=a1b2c3d4e5f6", { "cf-connecting-ip": "5.6.7.8" });
     expect(redeemInvitation).toHaveBeenCalledWith("a1b2c3d4e5f6", "u1", "a@school.org", { ip: "5.6.7.8" });
     expect(location(res).pathname).toBe("/go");
   });
