@@ -2,6 +2,13 @@ import type { MetadataRoute } from "next";
 import { SHARE_TARGET_PATH } from "./share";
 import { PRINTABLE_ACCEPT } from "@/lib/convert/file-kind";
 
+/**
+ * Android shows Printio in the Share list only when the sending app's label for the file (its MIME type) is on this list,
+ * and many apps label a PDF "application/octet-stream" or something of their own. So every label is taken; the worker
+ * (lib/pwa/share.ts) then checks the file itself and says so when Printio cannot print it.
+ */
+export const SHARE_ACCEPT = [...PRINTABLE_ACCEPT, "*/*"];
+
 /** Colours are the design tokens in app/globals.css (--color-bg, --color-primary). */
 export const PWA_BACKGROUND = "#f5f3ef";
 export const PWA_THEME = "#0a64d8";
@@ -40,7 +47,7 @@ export function buildManifest() {
       action: SHARE_TARGET_PATH,
       method: "POST",
       enctype: "multipart/form-data",
-      params: { files: [{ name: "file", accept: PRINTABLE_ACCEPT }] },
+      params: { files: [{ name: "file", accept: SHARE_ACCEPT }] },
     } as unknown as MetadataRoute.Manifest["share_target"], // Next types `files` as DOM File[]; the manifest spec wants {name, accept}[]
   };
   return manifest;

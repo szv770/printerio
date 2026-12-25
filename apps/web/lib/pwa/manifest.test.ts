@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildManifest } from "./manifest";
-import { PRINTABLE_ACCEPT } from "@/lib/convert/file-kind";
+import { buildManifest, SHARE_ACCEPT } from "./manifest";
 
 const m = buildManifest();
 
@@ -34,7 +33,7 @@ describe("web app manifest", () => {
       action: "/share-target",
       method: "POST",
       enctype: "multipart/form-data",
-      params: { files: [{ name: "file", accept: PRINTABLE_ACCEPT }] },
+      params: { files: [{ name: "file", accept: [...SHARE_ACCEPT] }] },
     });
   });
   it("offers print and my jobs as shortcuts", () => {
