@@ -3,6 +3,7 @@ import { listPresets } from "@/lib/print-presets-server";
 import { PresetLinks } from "@/components/home/PresetLinks";
 import { requireSessionOrRedirect } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
+import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { currentPeriod, getApplicableQuotaLimit, getUsageSnapshot, usageForBasis } from "@/lib/quota";
 import { routes } from "@/lib/routes";
 import { ButtonLink } from "@/components/ui";
@@ -71,7 +72,7 @@ export default async function DashboardHomePage() {
     groupIds: (groupRows ?? []).map((g) => g.group_id),
   };
   const [limit, usage, feedbackDevices, presets] = await Promise.all([
-    getApplicableQuotaLimit(supabase, ctx),
+    getApplicableQuotaLimit(createServiceRoleClient(), ctx),
     getUsageSnapshot(supabase, orgId, session.userId, currentPeriod()),
     listFeedbackCardDevices(supabase, { userId: session.userId, organizationId: orgId }),
     listPresets(supabase, session.userId, orgId),

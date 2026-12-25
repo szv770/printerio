@@ -1,5 +1,6 @@
 import { requireSessionOrRedirect } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
+import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { currentPeriod, getApplicableQuotaLimit, getUsageSnapshot, usageForBasis } from "@/lib/quota";
 import { PageHeader } from "@/components/ui";
 import { UsageView } from "./UsageView";
@@ -35,7 +36,7 @@ export default async function UsagePage() {
   };
 
   const [limit, usage] = await Promise.all([
-    getApplicableQuotaLimit(supabase, ctx),
+    getApplicableQuotaLimit(createServiceRoleClient(), ctx),
     getUsageSnapshot(supabase, orgId, session.userId, currentPeriod()),
   ]);
   const used = usageForBasis(usage, basis);

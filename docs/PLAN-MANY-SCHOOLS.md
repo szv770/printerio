@@ -63,9 +63,42 @@ Both databases get the same numbered migrations; CI fails when one is behind. Ea
 - Email the platform owner when a school's server is offline for 30 minutes on a school day, a backup is missing or an update failed.
 - Being a platform owner never comes from a school's admin page; the first one is set directly in the database.
 
+**Support access (owner, 2026-12-25)**
+The school's admin turns it on, for 24 hours, and picks one ready-made level, never a list of ticks. They can stop it any time and see everything that was done.
+
+| Level | The Printio team can | Never |
+|---|---|---|
+| **Look only** | See print servers, printers, print settings, setup progress and logs | Change anything; people; documents |
+| **Fix printing** (suggested) | Also change printers, print servers and print settings, and use the help buttons below | People; documents |
+| **Full help** | Also see people and the job list with document names, and open a document | Change people's roles, or anything else outside the list |
+
+- **Look only is on by default** (owner, 2026-12-25) until the school's admin switches it off; it shows no person and no document, and is named in the agreement and
+  on the school's own page. The other two levels are only ever given by the admin, for 24 hours. A request from the team shows as a pop-up to the school's admins;
+  they can also give more access by themselves on their own page.
+- It works **inside `/platform`** (the school's page grows more sections). The team never becomes a member of the school and never uses the school's own admin pages,
+  so one server check decides everything. The dashboard can ask ("Request access"); only the school's admin can say yes.
+- Owner and Developer can use it, a Secretary cannot. Every view and change is recorded in a place the school's admin can read.
+- **Help buttons**, a fixed list, no free commands: refresh printer status, restart the print queue, restart the print server program, clear temporary files, get logs,
+  check for updates, print a test page.
+- **Seeing their screen:** Windows' own Quick Assist, step by step on both sides. The person at the PC types the code and approves each time. Printio itself gets no remote control.
+
+**Know before they do (owner's idea, 2026-12-25; step D3)**
+1. A check every few minutes finds trouble: print server offline, the same failure repeating, jobs stuck, a failed update, disk nearly full.
+2. **Fixed rules decide the clear cases.** School's own matter (paper, toner, jam, door, printer switched off): only the school sees it. Ours (program crashing, failed
+   update, sign-in to the cloud refused, many different jobs failing): tell the Printio team.
+3. **Jev (TypeSafe) judges only the unclear ones**: "does a developer need to look?", with a short reason. It gets states, counts, times and failure kinds, never names, file names,
+   documents or raw logs. If Jev is off, slow or unsure, the team is told. Its answers are kept so that wrong ones can become fixed rules.
+4. The team gets one email per problem, not per job. The school's admins see on their home page "We noticed your print server keeps stopping. The Printio team has been told",
+   then "Solved". It says "told", never "working on it", until somebody on the team presses "I'm on it".
+5. Only for schools where Look only is on. A limit on Jev calls per day, and its cost shown on the dashboard.
+
+**Onboarding (owner, 2026-12-25): both.** First a "Get started" checklist that ticks itself (one for members, one for admins), then a rebuilt guided tour where a checklist
+item can show where to click. "Last one was a fail": the tour goes live only after it was watched working on every page it touches, at phone and desktop width.
+
 **Build order** (each a small pull request)
 - D1. Page 1 and 2, looking only, with the tight sign-in; remove the "join" button. Useful now, on beta, with MLM as the one school. **Built, testing** (migration 0066; disk space left is not collected yet).
-- D2. The apply page, applications, add a school, pause, support access, adding a developer or secretary. Before the pretend school.
+- D2a. Support access with the three levels, help buttons, Quick Assist guide, setup progress of a school.
+- D2b. The apply page, applications, add a school with its first admin, pause. Before the pretend school.
 - D3. Health and alerts. Before the first outside school.
 - D4. Updates page, together with signed updates (phase 5).
 - D5. Messages; plan and payments when the owner decides about charging.
