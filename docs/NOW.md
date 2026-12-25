@@ -59,8 +59,8 @@ Last updated: 2026-12-24 (plan for the cloud move). Next: `docs/PLAN-CLOUD-MOVE.
   After "Update server", the 03:00 cleanup removes documents left behind by up to 79 jobs that Vercel had wrongly marked as purged.
 - **Phase 1 started 2026-12-24** (made-up data, nothing online): local trial of the website in the Workers runtime (branch `phase1-cloudflare-trial`) and a 100 MB
   upload test (`phase1-upload-trial`), both by agents in the same session. **MLM stays on beta; `printio.app` is for new schools, side by side (owner): `docs/PLAN-MANY-SCHOOLS.md`, with the all-schools dashboard.**
-  Dashboard step D1 (looking only) is in the code. To switch it on: migration 0066 on the live database (not applied yet), Update server, then the owner's
-  account becomes the first Owner (`docs/deployment.md` 3.1). A school added there has no way to get its first admin until D2.
+  Dashboard step D1 (looking only) is in the code. Migration 0066 is on the live database and the owner's account is the first Owner
+  (2026-12-25, with their yes). Left: Update server, then the owner opens `/platform` at once and sets up the authenticator app. A school added there has no way to get its first admin until D2.
   Upload trial is in `tools/upload-spike` (README has the owner's steps); PC result 2026-12-24: everything OK, 105 MB in 4.1 s.
   The owner's laptop could not open the page (reason not known yet); phone and school Chromebook not tried yet.
   Cloudflare website trial done (`docs/phase1-cloudflare-trial.md`): it runs, but far too many requests; calmer page refreshing is being built.
