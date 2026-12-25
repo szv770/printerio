@@ -53,7 +53,7 @@ Last updated: 2026-12-24 (plan for the cloud move). Next: `docs/PLAN-CLOUD-MOVE.
   **(2) done 2026-12-24:** the site runs on the new database key since 10:11 UTC (Supabase's log; the old one is unused, the owner deletes it).
   (3) The two printer
   tests in the next item. (4) Days later: turn off the legacy keys (same doc). (5) Backup at Cloudflare (built in
-  `tools/cloud-backup`, deployed 2026-12-24, first run not confirmed; needs no Update server): the 4 owner steps at the top of `docs/backup-restore.md`, then a session runs `setup.sh`
+  `tools/cloud-backup`, running since 2026-12-24, first copy restored fine; needs no Update server): the 4 owner steps at the top of `docs/backup-restore.md`, then a session runs `setup.sh`
   (asked the owner 2026-12-24 for the public key, the alert address and a yes to use the Cloudflare token already in the cloud environment, valid to 2026-12-30).
   Checked 2026-12-24 on the live database (read-only): Postgres 17.11, no extension the nightly restore test lacks, `postgres` may create the login.
   After "Update server", the 03:00 cleanup removes documents left behind by up to 79 jobs that Vercel had wrongly marked as purged.
@@ -61,8 +61,10 @@ Last updated: 2026-12-24 (plan for the cloud move). Next: `docs/PLAN-CLOUD-MOVE.
   upload test (`phase1-upload-trial`), both by agents in the same session. **MLM stays on beta; `printio.app` is for new schools, side by side (owner): `docs/PLAN-MANY-SCHOOLS.md`, with the all-schools dashboard.**
   Dashboard step D1 (looking only) is in the code. To switch it on: migration 0066 on the live database (not applied yet), Update server, then the owner's
   account becomes the first Owner (`docs/deployment.md` 3.1). A school added there has no way to get its first admin until D2.
-  Upload trial is in `tools/upload-spike` (README has the owner's steps); waiting for the owner's results on the PC, a phone and a school Chromebook.
-  Backup: deployed to Cloudflare 2026-12-24 (Worker `printio-backup`, bucket `printio-backups`, login `printio_backup`); first run not yet confirmed.
+  Upload trial is in `tools/upload-spike` (README has the owner's steps); PC result 2026-12-24: everything OK, 105 MB in 4.1 s.
+  The owner's laptop could not open the page (reason not known yet); phone and school Chromebook not tried yet.
+  Cloudflare website trial done (`docs/phase1-cloudflare-trial.md`): it runs, but far too many requests; calmer page refreshing is being built.
+  Backup: deployed to Cloudflare 2026-12-24 (Worker `printio-backup`, bucket `printio-backups`, login `printio_backup`); first copy arrived 19:26 UTC, "Restore tested: yes"; the owner still has to open one with their key (step 4 of `docs/backup-restore.md`).
 - **BUG (owner, 2026-12-19), WORKING NOW (owner, 2026-12-20, after updating: Hebrew-only preview shows; font was the uploaded SBL Hebrew, 314 KB, no Latin). Cause never found; if it comes back, ask for the "(Reason: ...)" text:** Library > Daily study, choosing only the original text (no English translation):
   the next page (choose layout) shows "network error loading booklet" plus another error. Seen on 2 devices; on the Pixel 8 the
   same study WITH English worked. Also: it adds a cover page with no option to leave it out.

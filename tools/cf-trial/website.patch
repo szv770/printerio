@@ -1,0 +1,679 @@
+diff --git a/.gitignore b/.gitignore
+index c58fa60..0af8a09 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -65,3 +65,9 @@ tools/raw-print/hebrew-out/
+ # Generated staple-proving test PDFs (tools/raw-print/make-staple-tests.mjs)
+ tools/raw-print/staple-out/
+ .printio-files/
++
++# Cloudflare (vinext) build output and local secrets
++apps/web/dist/
++apps/web/.vinext/
++apps/web/.wrangler/
++apps/web/.dev.vars*
+diff --git a/apps/web/app/(dashboard)/jobs/[id]/actions.ts b/apps/web/app/(dashboard)/jobs/[id]/actions.ts
+index c608026..667cc52 100644
+--- a/apps/web/app/(dashboard)/jobs/[id]/actions.ts
++++ b/apps/web/app/(dashboard)/jobs/[id]/actions.ts
+@@ -8,6 +8,7 @@ import { canOwnerPurgeFiles, purgeJobFiles } from "@/lib/retention";
+ import { routes } from "@/lib/routes";
+ import { logger } from "@/lib/logger";
+ import { cancelOwnJob, retryOwnJob, type JobActionResult } from "@/lib/jobs/lifecycle";
++import { DOCUMENTS_UNAVAILABLE, documentsAvailable } from "@/lib/runtime/documents";
+ 
+ export interface DeleteJobFileState {
+   error?: string;
+@@ -47,6 +48,7 @@ export async function deleteJobFileAction(
+   _prev: DeleteJobFileState,
+   formData: FormData,
+ ): Promise<DeleteJobFileState> {
++  if (!documentsAvailable()) return { error: DOCUMENTS_UNAVAILABLE };
+   const session = await requireSessionOrRedirect();
+   if (!session.membership) return { error: "You are not a member of any organization yet." };
+ 
+diff --git a/apps/web/app/(dashboard)/jobs/[id]/file/route.ts b/apps/web/app/(dashboard)/jobs/[id]/file/route.ts
+index e0e4673..ce1ce78 100644
+--- a/apps/web/app/(dashboard)/jobs/[id]/file/route.ts
++++ b/apps/web/app/(dashboard)/jobs/[id]/file/route.ts
+@@ -4,6 +4,7 @@ import { PRINT_JOBS_BUCKET } from "@/lib/storage";
+ import { fileBucket } from "@/lib/files/store";
+ import { canViewJobFile, jobFilePath, parseFileWhich } from "@/lib/jobs/file-access";
+ import { logger } from "@/lib/logger";
++import { DOCUMENTS_UNAVAILABLE, documentsAvailable } from "@/lib/runtime/documents";
+ 
+ /** A short-lived link, minted fresh on every click; the browser follows it at once. */
+ const FILE_URL_TTL_SECONDS = 120;
+@@ -20,6 +21,7 @@ function plain(status: number, message: string): Response {
+  * The path comes from the verified row, never from the request. Answers "not found" for anything the viewer may not see.
+  */
+ export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
++  if (!documentsAvailable()) return new Response(DOCUMENTS_UNAVAILABLE, { status: 503 });
+   const session = await getCurrentSession();
+   if (!session) return plain(401, "Sign in first.");
+   const { id } = await params;
+diff --git a/apps/web/app/(dashboard)/print/actions.ts b/apps/web/app/(dashboard)/print/actions.ts
+index 144b08f..d066155 100644
+--- a/apps/web/app/(dashboard)/print/actions.ts
++++ b/apps/web/app/(dashboard)/print/actions.ts
+@@ -14,6 +14,7 @@ import { BOOKLET_BINDING_REASON } from "@/lib/gateway/ipp-choices";
+ import { createPrintJob, type ConfirmQuestion, type JobOptions } from "@/lib/jobs/create-print-job";
+ import { bookletSheetChoice } from "@/lib/pdf/booklet-build";
+ import { lastChoicesFromSubmit, writeLastChoices } from "@/lib/print-preferences";
++import { DOCUMENTS_UNAVAILABLE, documentsAvailable } from "@/lib/runtime/documents";
+ 
+ export interface SubmitJobState {
+   error?: string;
+@@ -64,6 +65,7 @@ async function runPipeline(
+ }
+ 
+ export async function submitPrintJobAction(_prev: SubmitJobState, formData: FormData): Promise<SubmitJobState> {
++  if (!documentsAvailable()) return { error: DOCUMENTS_UNAVAILABLE };
+   const session = await requireSessionOrRedirect();
+   if (!session.membership) return { error: "You are not a member of any organization yet." };
+ 
+@@ -125,6 +127,7 @@ export async function submitPrintJobAction(_prev: SubmitJobState, formData: Form
+  * being reprinted was first submitted.
+  */
+ export async function reprintJobAction(_prev: SubmitJobState, formData: FormData): Promise<SubmitJobState> {
++  if (!documentsAvailable()) return { error: DOCUMENTS_UNAVAILABLE };
+   const session = await requireSessionOrRedirect();
+   if (!session.membership) return { error: "You are not a member of any organization yet." };
+   const organizationId = session.membership.organization_id;
+@@ -190,6 +193,7 @@ export async function reprintJobAction(_prev: SubmitJobState, formData: FormData
+  * held job and the question where they were. Everything is read server-side from a row scoped to the caller.
+  */
+ export async function finishHeldBookletAction(_prev: SubmitJobState, formData: FormData): Promise<SubmitJobState> {
++  if (!documentsAvailable()) return { error: DOCUMENTS_UNAVAILABLE };
+   const session = await requireSessionOrRedirect();
+   if (!session.membership) return { error: "You are not a member of any organization yet." };
+   const organizationId = session.membership.organization_id;
+diff --git a/apps/web/app/(dashboard)/print/booklet/actions.ts b/apps/web/app/(dashboard)/print/booklet/actions.ts
+index cdb1da0..e5c58f8 100644
+--- a/apps/web/app/(dashboard)/print/booklet/actions.ts
++++ b/apps/web/app/(dashboard)/print/booklet/actions.ts
+@@ -11,6 +11,7 @@ import { canUseLinks } from "@/lib/sources/access";
+ import { checkFontChoiceIds, loadFontChoices } from "@/lib/booklet/custom-font";
+ import { assembleBooklet, BuilderError, MAX_SOURCES, type BuilderSource } from "@/lib/booklet/assemble";
+ import type { Direction } from "@/lib/booklet/bidi";
++import { DOCUMENTS_UNAVAILABLE, documentsAvailable } from "@/lib/runtime/documents";
+ 
+ export interface BuildBookletResult {
+   error?: string;
+@@ -45,6 +46,7 @@ function safeFileName(title: string): string {
+  * (uploaded Hebrew title font), latinFontId (a bundled English font id, or an uploaded font with English letters).
+  */
+ export async function buildBookletAction(formData: FormData): Promise<BuildBookletResult> {
++  if (!documentsAvailable()) return { error: DOCUMENTS_UNAVAILABLE };
+   const session = await requireSessionOrRedirect();
+   if (!session.membership) return { error: "Your account is not part of an organization yet." };
+   if (!canUseLinks(session.membership.role, session.membership.early_tools)) return { error: "Building booklets is being tested with admins first. Ask an admin to switch early tools on for you." };
+diff --git a/apps/web/app/(dashboard)/print/convert-actions.ts b/apps/web/app/(dashboard)/print/convert-actions.ts
+index 74913cd..57baa68 100644
+--- a/apps/web/app/(dashboard)/print/convert-actions.ts
++++ b/apps/web/app/(dashboard)/print/convert-actions.ts
+@@ -17,6 +17,7 @@ import {
+   viewConversion,
+   type ConversionView,
+ } from "@/lib/convert/conversions";
++import { DOCUMENTS_UNAVAILABLE, documentsAvailable } from "@/lib/runtime/documents";
+ 
+ /**
+  * Word / Excel / PowerPoint on the print page (lib/convert/conversions.ts): 1) an upload slot on the print server for the file, 2) start the
+@@ -46,6 +47,7 @@ async function guard() {
+ const tooLarge = (maxBytes: number) => `This file is larger than the ${Math.max(1, Math.round(maxBytes / (1024 * 1024)))} MB limit.`;
+ 
+ export async function createConvertUploadSlotAction(ext: string, claimedBytes: number): Promise<ConvertSlotState> {
++  if (!documentsAvailable()) return { ok: false, error: DOCUMENTS_UNAVAILABLE };
+   const g = await guard();
+   if ("error" in g) return { ok: false, error: g.error! };
+   if (!isOfficeExt(ext)) return { ok: false, error: "This kind of file cannot be converted." };
+@@ -78,6 +80,7 @@ export async function createConvertUploadSlotAction(ext: string, claimedBytes: n
+ }
+ 
+ export async function startConversionAction(path: string, ext: string): Promise<StartConversionState> {
++  if (!documentsAvailable()) return { ok: false, error: DOCUMENTS_UNAVAILABLE };
+   const g = await guard();
+   if ("error" in g) return { ok: false, error: g.error! };
+   if (!isOfficeExt(ext) || !isOwnConversionSource(g.session.userId, ext, path)) return { ok: false, error: "That upload is not yours." };
+diff --git a/apps/web/app/(dashboard)/print/import-link-action.ts b/apps/web/app/(dashboard)/print/import-link-action.ts
+index 458562b..b99e410 100644
+--- a/apps/web/app/(dashboard)/print/import-link-action.ts
++++ b/apps/web/app/(dashboard)/print/import-link-action.ts
+@@ -10,6 +10,7 @@ import { logger } from "@/lib/logger";
+ import { canUseLinks } from "@/lib/sources/access";
+ import { normalizeSourceLink } from "@/lib/sources/link";
+ import { fetchPdf } from "@/lib/sources/fetch-pdf";
++import { DOCUMENTS_UNAVAILABLE, documentsAvailable } from "@/lib/runtime/documents";
+ 
+ export interface ImportLinkResult {
+   error?: string;
+@@ -28,6 +29,7 @@ const SIGNED_URL_SECONDS = 300;
+  * choice, preview, booklet and the printing rules all work exactly as for an upload.
+  */
+ export async function importLinkAction(formData: FormData): Promise<ImportLinkResult> {
++  if (!documentsAvailable()) return { error: DOCUMENTS_UNAVAILABLE };
+   const session = await requireSessionOrRedirect();
+   if (!session.membership) return { error: "Your account is not part of an organization yet." };
+   if (!canUseLinks(session.membership.role, session.membership.early_tools)) return { error: "Printing from a link is being tested with admins first. Ask an admin to switch early tools on for you." };
+diff --git a/apps/web/app/(dashboard)/print/library/daily-actions.ts b/apps/web/app/(dashboard)/print/library/daily-actions.ts
+index 03d15bb..c1986c3 100644
+--- a/apps/web/app/(dashboard)/print/library/daily-actions.ts
++++ b/apps/web/app/(dashboard)/print/library/daily-actions.ts
+@@ -18,6 +18,7 @@ import type { FontFacts } from "@/lib/booklet/font-families";
+ import { ENGLISH_FONT_CHOICES } from "@/lib/booklet/fonts/english";
+ import { coverDates, mergeDays, type Arrange, type DayText } from "@/lib/library/daily/merge";
+ import { datesBetween, DAILY_CREDIT, isOfferedStudy, longDate, MAX_BOOKLET_DAYS, OFFERED_STUDIES, STUDY_LABELS, type OfferedStudy } from "@/lib/library/daily/studies";
++import { DOCUMENTS_UNAVAILABLE, documentsAvailable } from "@/lib/runtime/documents";
+ 
+ /**
+  * "Import from my browser" in the library's Daily study tab. Org admins only. Chabad.org shows automated visitors a Cloudflare check
+@@ -44,6 +45,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
+ const fail = (message: string, results: ImportFileResult[] = []): ImportDailyResult => ({ ok: false, message, results });
+ 
+ export async function importDailyAction(formData: FormData): Promise<ImportDailyResult> {
++  if (!documentsAvailable()) return { ok: false, message: DOCUMENTS_UNAVAILABLE, results: [] };
+   const session = await requireSessionOrRedirect();
+   if (!session.membership) return fail("Your account is not part of an organization yet.");
+   if (session.membership.role !== "org_admin") return fail("Only an admin can import the daily study.");
+@@ -258,6 +260,7 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+ 
+ /** Builds the filled-page booklet PDF from the saved text; the print page then folds it into a booklet. */
+ export async function buildDailyBookletAction(input: BuildDailyInput): Promise<BuildDailyResult> {
++  if (!documentsAvailable()) return { ok: false, message: DOCUMENTS_UNAVAILABLE };
+   const who = await libraryGate();
+   if ("ok" in who) return who;
+   const { date, toDate, studies, language, sheet, fontId, titleFontId, rashiFontId, latinFontId, latinTitleFontId, latinRashiFontId } = input ?? ({} as BuildDailyInput);
+diff --git a/apps/web/app/(dashboard)/print/preview-action.ts b/apps/web/app/(dashboard)/print/preview-action.ts
+index e968be7..0f55d0f 100644
+--- a/apps/web/app/(dashboard)/print/preview-action.ts
++++ b/apps/web/app/(dashboard)/print/preview-action.ts
+@@ -13,6 +13,7 @@ import { logger } from "@/lib/logger";
+ import { PRINT_JOBS_BUCKET } from "@/lib/storage";
+ import { DISK_FULL_MESSAGE, fileBucket } from "@/lib/files/store";
+ import { readFormPdf } from "./form-pdf";
++import { DOCUMENTS_UNAVAILABLE, documentsAvailable } from "@/lib/runtime/documents";
+ 
+ const SIGNED_URL_SECONDS = 300;
+ 
+@@ -40,6 +41,7 @@ export type BookletPreviewState =
+  * submitting; the file is size-limited by the organization's upload limit (and a smaller preview ceiling). Large files arrive as a staged path (see form-pdf.ts)..
+  */
+ export async function previewBookletAction(formData: FormData): Promise<BookletPreviewState> {
++  if (!documentsAvailable()) return { ok: false, error: DOCUMENTS_UNAVAILABLE };
+   const session = await requireSessionOrRedirect();
+   if (!session.membership) return { ok: false, error: "You are not a member of any organization yet." };
+   const organizationId = session.membership.organization_id;
+diff --git a/apps/web/app/(dashboard)/print/stage-upload-action.ts b/apps/web/app/(dashboard)/print/stage-upload-action.ts
+index f9af023..39dc20d 100644
+--- a/apps/web/app/(dashboard)/print/stage-upload-action.ts
++++ b/apps/web/app/(dashboard)/print/stage-upload-action.ts
+@@ -5,6 +5,7 @@ import { createServiceRoleClient } from "@/lib/supabase/service-role";
+ import { DEFAULT_MAX_UPLOAD_BYTES } from "@/lib/pdf/client-precheck";
+ import { createUploadSlot } from "@/lib/jobs/staged-upload";
+ import { logger } from "@/lib/logger";
++import { DOCUMENTS_UNAVAILABLE, documentsAvailable } from "@/lib/runtime/documents";
+ 
+ export type UploadSlotState = { ok: true; path: string; token: string } | { ok: false; error: string };
+ 
+@@ -17,6 +18,7 @@ const MAX_PER_WINDOW = 60;
+  * resumable chunks; the print/preview actions later read it back by path and re-check its real size.
+  */
+ export async function createUploadSlotAction(claimedBytes: number): Promise<UploadSlotState> {
++  if (!documentsAvailable()) return { ok: false, error: DOCUMENTS_UNAVAILABLE };
+   const session = await requireSessionOrRedirect();
+   if (!session.membership) return { ok: false, error: "You are not a member of any organization yet." };
+ 
+diff --git a/apps/web/app/admin/fonts/actions.ts b/apps/web/app/admin/fonts/actions.ts
+index 285d503..48d2c56 100644
+--- a/apps/web/app/admin/fonts/actions.ts
++++ b/apps/web/app/admin/fonts/actions.ts
+@@ -8,6 +8,7 @@ import { FONT_BUCKET, MAX_FONTS_PER_ORG, MAX_FONT_BYTES, inspectFont } from "@/l
+ import { routes } from "@/lib/routes";
+ import { DISK_FULL_MESSAGE, fileBucket } from "@/lib/files/store";
+ import { logger } from "@/lib/logger";
++import { DOCUMENTS_UNAVAILABLE, documentsAvailable } from "@/lib/runtime/documents";
+ 
+ export interface FontActionResult {
+   ok: boolean;
+@@ -18,6 +19,7 @@ const fail = (message: string): FontActionResult => ({ ok: false, message });
+ 
+ /** Upload a Hebrew or English font (.ttf/.otf). Org admins only; the bytes go to the print server's org-fonts files (lib/files/store.ts). */
+ export async function uploadFontAction(formData: FormData): Promise<FontActionResult> {
++  if (!documentsAvailable()) return { ok: false, message: DOCUMENTS_UNAVAILABLE };
+   const session = await requireOrgRole(["org_admin"]);
+   const organizationId = session.membership.organization_id;
+ 
+diff --git a/apps/web/app/admin/printers/actions.ts b/apps/web/app/admin/printers/actions.ts
+index 3cc913b..8352b24 100644
+--- a/apps/web/app/admin/printers/actions.ts
++++ b/apps/web/app/admin/printers/actions.ts
+@@ -18,6 +18,7 @@ import { parseOutputTarget, type OutputTarget } from "@/lib/printers/raw-target"
+ import { isTrayKey, mergeTrayLabels } from "@/lib/printers/tray-labels";
+ import { computeCostCents, computePrintMath, narrowSuppliesSnapshot, type PricingConfig } from "@printio/shared";
+ import type { TablesInsert } from "@/lib/database.types";
++import { DOCUMENTS_UNAVAILABLE, documentsAvailable } from "@/lib/runtime/documents";
+ 
+ export interface PrinterActionState {
+   error?: string;
+@@ -509,6 +510,7 @@ export async function restartPrintQueueAction(_prev: PrinterActionState, formDat
+  * still the backstop, this is just the clear error (sec 3.2).
+  */
+ export async function sendTestPrintAction(_prev: PrinterActionState, formData: FormData): Promise<PrinterActionState> {
++  if (!documentsAvailable()) return { error: DOCUMENTS_UNAVAILABLE };
+   const session = await requireOrgRole(["org_admin"]);
+   const organizationId = session.membership.organization_id;
+   const printerProfileId = String(formData.get("printerProfileId") ?? "");
+diff --git a/apps/web/app/admin/storage/actions.ts b/apps/web/app/admin/storage/actions.ts
+index 4962af6..40950bc 100644
+--- a/apps/web/app/admin/storage/actions.ts
++++ b/apps/web/app/admin/storage/actions.ts
+@@ -7,6 +7,7 @@ import { requireOrgRole } from "@/lib/auth/session";
+ import { sweepRetention } from "@/lib/retention";
+ import { routes } from "@/lib/routes";
+ import { logger } from "@/lib/logger";
++import { DOCUMENTS_UNAVAILABLE, documentsAvailable } from "@/lib/runtime/documents";
+ 
+ export interface StorageCleanupState {
+   error?: string;
+@@ -40,6 +41,7 @@ export async function runStorageCleanupAction(
+   _prev: StorageCleanupState,
+   _formData: FormData,
+ ): Promise<StorageCleanupState> {
++  if (!documentsAvailable()) return { error: DOCUMENTS_UNAVAILABLE };
+   const session = await requireOrgRole(["org_admin"]);
+   const organizationId = session.membership.organization_id;
+   const supabase = await createClient();
+diff --git a/apps/web/app/api/cron/cleanup/route.ts b/apps/web/app/api/cron/cleanup/route.ts
+index 7a35584..1bef8fa 100644
+--- a/apps/web/app/api/cron/cleanup/route.ts
++++ b/apps/web/app/api/cron/cleanup/route.ts
+@@ -6,6 +6,7 @@ import { logger } from "@/lib/logger";
+ import { moveLegacyBucket } from "@/lib/files/move-legacy";
+ import { fileStore } from "@/lib/files/store";
+ import { FILE_BUCKETS } from "@/lib/files/paths";
++import { documentsAvailable } from "@/lib/runtime/documents";
+ 
+ /** Old Supabase Storage files moved onto the print server per bucket per run (until Supabase is empty). */
+ const MOVE_LIMIT = 300;
+@@ -52,6 +53,8 @@ export async function GET(request: Request) {
+   };
+   const errors: string[] = [];
+   let orphanPaths: string[] = [];
++  // On a Worker the file steps cannot run; say so, so this never reads as a clean run.
++  if (!documentsAvailable()) errors.push("files: not cleaned here, only the print server can");
+ 
+   try {
+     const r = await sweepRetention(supabase, { now, limit: LIMIT });
+@@ -71,7 +74,7 @@ export async function GET(request: Request) {
+     errors.push(`orphans: ${err instanceof Error ? err.message : String(err)}`);
+   }
+   const moveStopAt = Date.now() + MOVE_BUDGET_MS;
+-  for (const bucket of FILE_BUCKETS) {
++  for (const bucket of documentsAvailable() ? FILE_BUCKETS : []) {
+     try {
+       const r = await moveLegacyBucket(supabase.storage.from(bucket), fileStore(), bucket, MOVE_LIMIT, moveStopAt);
+       results.legacyMoved += r.moved;
+diff --git a/apps/web/app/api/cron/sweep/route.ts b/apps/web/app/api/cron/sweep/route.ts
+index 99116c2..c600b79 100644
+--- a/apps/web/app/api/cron/sweep/route.ts
++++ b/apps/web/app/api/cron/sweep/route.ts
+@@ -4,6 +4,7 @@ import { adjustMonthlyUsage } from "@/lib/quota";
+ import { sweepRetention } from "@/lib/retention";
+ import { logger } from "@/lib/logger";
+ import { recoverExpiredLeases } from "@/lib/lease-recovery";
++import { documentsAvailable } from "@/lib/runtime/documents";
+ import { collectRetryableFailed, filterAffectedRows, groupJobsByAttemptCount, groupQuotaReleases, jobsHoldingQuota } from "@/lib/cron-sweep";
+ 
+ /**
+@@ -57,6 +58,7 @@ export async function GET(request: Request) {
+     autoRetried: 0,
+     abandonedFailed: 0,
+     filesDeleted: 0,
++    filesNotCleanedHere: false,
+   };
+ 
+   // 1. Expire pending_approval AND held jobs past their deadline (held -> expired is legal; a held job waits
+@@ -232,7 +234,9 @@ export async function GET(request: Request) {
+   //    logic for one organization, on demand) and a user deleting their own
+   //    finished job's file early. One deletion path, one set of rules about
+   //    what is eligible.
+-  if (outOfTime()) {
++  if (!documentsAvailable()) {
++    results.filesNotCleanedHere = true; // a Worker has no print-server disk: the server's own cleanup must do this
++  } else if (outOfTime()) {
+     results.skippedForTime.push("retention"); // the daily cleanup cron runs the same pass as a backstop
+   } else {
+     const retention = await sweepRetention(supabase, { now: new Date(nowIso), limit: SELECTION_LIMIT });
+diff --git a/apps/web/app/api/files/[token]/route.ts b/apps/web/app/api/files/[token]/route.ts
+index 5527bd8..3c5f4b2 100644
+--- a/apps/web/app/api/files/[token]/route.ts
++++ b/apps/web/app/api/files/[token]/route.ts
+@@ -4,6 +4,7 @@ import { Readable } from "node:stream";
+ import { fileBucket } from "@/lib/files/store";
+ import { contentTypeFor } from "@/lib/files/paths";
+ import { verifyFileToken } from "@/lib/files/tokens";
++import { DOCUMENTS_UNAVAILABLE, documentsAvailable } from "@/lib/runtime/documents";
+ 
+ /**
+  * GET /api/files/<token> - serves one file from the print server's disk for a short-lived signed link (what Supabase's
+@@ -27,6 +28,7 @@ function disposition(name: string | undefined): string {
+ }
+ 
+ export async function GET(_request: Request, { params }: { params: Promise<{ token: string }> }) {
++  if (!documentsAvailable()) return new Response(DOCUMENTS_UNAVAILABLE, { status: 503 });
+   const { token } = await params;
+   const claims = verifyFileToken(token);
+   if (!claims || claims.t !== "d") return plain(404, "This link has expired. Go back and open the file again.");
+diff --git a/apps/web/app/api/gateway/intake/route.ts b/apps/web/app/api/gateway/intake/route.ts
+index 3bbd5aa..7130fc2 100644
+--- a/apps/web/app/api/gateway/intake/route.ts
++++ b/apps/web/app/api/gateway/intake/route.ts
+@@ -4,6 +4,7 @@ import { logger } from "@/lib/logger";
+ import { PRINT_JOBS_BUCKET } from "@/lib/storage";
+ import { DISK_FULL_MESSAGE, fileBucket } from "@/lib/files/store";
+ import { authenticateGateway, gatewayError, loadUsableDevice } from "@/lib/gateway/http";
++import { DOCUMENTS_UNAVAILABLE, documentsAvailable } from "@/lib/runtime/documents";
+ 
+ /**
+  * PUT /api/gateway/intake?deviceId=<uuid> - the IPP gateway hands over a document a print dialog sent (the raw PDF
+@@ -59,6 +60,7 @@ function looksLikePdf(bytes: Uint8Array): boolean {
+ }
+ 
+ export async function PUT(request: Request) {
++  if (!documentsAvailable()) return Response.json({ error: DOCUMENTS_UNAVAILABLE }, { status: 503 });
+   const caller = await authenticateGateway(request);
+   if (caller instanceof Response) return caller;
+ 
+diff --git a/apps/web/app/api/gateway/jobs/finalize/route.ts b/apps/web/app/api/gateway/jobs/finalize/route.ts
+index dcae0c9..821ef29 100644
+--- a/apps/web/app/api/gateway/jobs/finalize/route.ts
++++ b/apps/web/app/api/gateway/jobs/finalize/route.ts
+@@ -6,6 +6,7 @@ import { fileBucket } from "@/lib/files/store";
+ import { createPrintJob, type CreatePrintJobResult } from "@/lib/jobs/create-print-job";
+ import { ippFileName, mapIppChoices } from "@/lib/gateway/ipp-choices";
+ import { authenticateGateway, gatewayError, jobMessage, loadUsableDevice, parseBody } from "@/lib/gateway/http";
++import { DOCUMENTS_UNAVAILABLE, documentsAvailable } from "@/lib/runtime/documents";
+ 
+ /** Preflight and imposition of a large PDF can take a while; the default function limit is too tight. */
+ export const maxDuration = 60;
+@@ -45,6 +46,7 @@ async function deleteIntake(path: string) {
+  * Intake objects are kept only when we answer 5xx, so the gateway can retry without re-uploading.
+  */
+ export async function POST(request: Request) {
++  if (!documentsAvailable()) return Response.json({ error: DOCUMENTS_UNAVAILABLE }, { status: 503 });
+   const caller = await authenticateGateway(request);
+   if (caller instanceof Response) return caller;
+ 
+diff --git a/apps/web/app/api/uploads/[token]/route.ts b/apps/web/app/api/uploads/[token]/route.ts
+index 5633863..16093e7 100644
+--- a/apps/web/app/api/uploads/[token]/route.ts
++++ b/apps/web/app/api/uploads/[token]/route.ts
+@@ -1,6 +1,7 @@
+ import { fileBucket } from "@/lib/files/store";
+ import { verifyFileToken } from "@/lib/files/tokens";
+ import { UPLOAD_CHUNK_MAX_BYTES } from "@/lib/files/upload-protocol";
++import { DOCUMENTS_UNAVAILABLE, documentsAvailable } from "@/lib/runtime/documents";
+ 
+ /**
+  * Resumable chunked upload to the print server's disk (replaces Supabase's signed upload URL).
+@@ -20,6 +21,7 @@ function uploadClaims(token: string) {
+ }
+ 
+ export async function GET(_request: Request, { params }: { params: Promise<{ token: string }> }) {
++  if (!documentsAvailable()) return Response.json({ error: DOCUMENTS_UNAVAILABLE }, { status: 503 });
+   const claims = uploadClaims((await params).token);
+   if (!claims) return json(404, { error: "expired" });
+   const offset = await fileBucket(claims.b).uploadOffset(claims.k, claims.size);
+@@ -27,6 +29,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
+ }
+ 
+ export async function PUT(request: Request, { params }: { params: Promise<{ token: string }> }) {
++  if (!documentsAvailable()) return Response.json({ error: DOCUMENTS_UNAVAILABLE }, { status: 503 });
+   const claims = uploadClaims((await params).token);
+   if (!claims) return json(404, { error: "expired" });
+   const offset = Number(request.headers.get("upload-offset"));
+diff --git a/apps/web/eslint.config.js b/apps/web/eslint.config.js
+index 886d2a9..62632d8 100644
+--- a/apps/web/eslint.config.js
++++ b/apps/web/eslint.config.js
+@@ -1,5 +1,5 @@
+ import nextConfig from "eslint-config-next";
+ 
+-const config = [{ ignores: [".next*/**", "node_modules/**", "public/pdfjs/**"] }, ...nextConfig];
++const config = [{ ignores: [".next*/**", "node_modules/**", "public/pdfjs/**", "dist/**", ".vinext/**", ".wrangler/**"] }, ...nextConfig];
+ 
+ export default config;
+diff --git a/apps/web/lib/files/disk-space.ts b/apps/web/lib/files/disk-space.ts
+index 8dfd65c..6f5cb8f 100644
+--- a/apps/web/lib/files/disk-space.ts
++++ b/apps/web/lib/files/disk-space.ts
+@@ -7,6 +7,7 @@ import path from "node:path";
+ import { statfs } from "node:fs/promises";
+ import { fileRoots } from "./paths";
+ import { reserveFromEnv } from "./store";
++import { documentsAvailable } from "@/lib/runtime/documents";
+ 
+ export interface DriveSpace {
+   /** The drive or mount the files live on, e.g. "C:\\" (shown to org admins only). */
+@@ -49,6 +50,7 @@ export function summarizeDiskSpace(drives: DriveSpace[], reserveBytes: number):
+ 
+ /** Reads each file root's drive once (two roots on one drive count once). Never throws; null when nothing could be read. */
+ export async function readDiskSpace(roots: string[] = fileRoots()): Promise<DiskSpaceSummary | null> {
++  if (!documentsAvailable()) return null; // no disk on a Worker; a made-up figure would be worse than none
+   const byDrive = new Map<string, string>();
+   for (const r of roots) {
+     const drive = path.parse(r).root || r;
+diff --git a/apps/web/lib/files/store.ts b/apps/web/lib/files/store.ts
+index bf9222a..79c69fe 100644
+--- a/apps/web/lib/files/store.ts
++++ b/apps/web/lib/files/store.ts
+@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
+ import { contentTypeFor, diskPath, fileRoots, isSafeFolder, isSafeKey, type FileBucketName } from "@/lib/files/paths";
+ import { nowSeconds, signFileToken } from "@/lib/files/tokens";
+ import { createServiceRoleClient } from "@/lib/supabase/service-role";
++import { DOCUMENTS_UNAVAILABLE, documentsAvailable } from "@/lib/runtime/documents";
+ 
+ /**
+  * The print server's own file store (owner, 2026-12-17): every upload, print-ready PDF, conversion and font lives on the
+@@ -335,9 +336,27 @@ export function fileStore(): FileStore {
+ }
+ 
+ export function fileBucket(name: FileBucketName): FileBucket {
++  if (!documentsAvailable()) return unavailableBucket();
+   return fileStore().bucket(name);
+ }
+ 
++/** On a Worker there is no disk: every call answers with an error, so nothing is ever recorded as saved or deleted. */
++function unavailableBucket(): FileBucket {
++  const no = async <T>(): Promise<Result<T>> => ({ data: null, error: { message: DOCUMENTS_UNAVAILABLE, code: "io" } });
++  return {
++    upload: no,
++    download: no,
++    size: async () => null,
++    remove: no,
++    list: no,
++    createSignedUrl: no,
++    createSignedUploadToken: () => ({ data: null, error: { message: DOCUMENTS_UNAVAILABLE, code: "io" } }),
++    uploadOffset: async () => 0,
++    appendChunk: async () => ({ ok: false, reason: "io", offset: 0 }),
++    locate: async () => null,
++  };
++}
++
+ /** Tests only. */
+ export function resetFileStoreForTests(): void {
+   shared = null;
+diff --git a/apps/web/lib/jobs/create-print-job.ts b/apps/web/lib/jobs/create-print-job.ts
+index 95bad34..792ba5c 100644
+--- a/apps/web/lib/jobs/create-print-job.ts
++++ b/apps/web/lib/jobs/create-print-job.ts
+@@ -23,6 +23,7 @@ import { jobFilePath, PRINT_JOBS_BUCKET } from "@/lib/storage";
+ import { DISK_FULL_MESSAGE, fileBucket } from "@/lib/files/store";
+ import { logger } from "@/lib/logger";
+ import { printerAccess, PRINTER_NOT_ALLOWED_MESSAGE } from "@/lib/printers/access";
++import { DOCUMENTS_UNAVAILABLE, documentsAvailable } from "@/lib/runtime/documents";
+ 
+ /** A held job waits for its sender (or an admin) for this long before it is cancelled with a note. */
+ const HELD_EXPIRY_HOURS = 7 * 24;
+@@ -146,6 +147,7 @@ export async function createPrintJob(
+   originalFileName: string,
+   opts: JobOptions,
+ ): Promise<CreatePrintJobResult> {
++  if (!documentsAvailable()) return fail(DOCUMENTS_UNAVAILABLE, "invalid_request");
+   const organizationId = session.membership.organization_id;
+   const { printerProfileId, choices, confirmBookletPadding } = opts;
+   const source = opts.source ?? "web";
+diff --git a/apps/web/lib/runtime/documents.test.ts b/apps/web/lib/runtime/documents.test.ts
+new file mode 100644
+index 0000000..f7e34d9
+--- /dev/null
++++ b/apps/web/lib/runtime/documents.test.ts
+@@ -0,0 +1,26 @@
++import { afterEach, describe, expect, it, vi } from "vitest";
++import { documentsAvailable } from "./documents";
++import { fileBucket, resetFileStoreForTests } from "@/lib/files/store";
++
++vi.mock("server-only", () => ({}));
++
++afterEach(() => {
++  vi.unstubAllGlobals();
++  resetFileStoreForTests();
++});
++
++describe("documents on a Worker", () => {
++  it("are available on the print server (Node)", () => {
++    expect(documentsAvailable()).toBe(true);
++  });
++
++  it("are not available on a Worker, and nothing is reported as saved or deleted", async () => {
++    vi.stubGlobal("navigator", { userAgent: "Cloudflare-Workers" });
++    expect(documentsAvailable()).toBe(false);
++    const bucket = fileBucket("print-jobs");
++    for (const result of [await bucket.upload("a.pdf", new Uint8Array([1])), await bucket.remove(["a.pdf"]), await bucket.download("a.pdf")]) {
++      expect(result.data).toBeNull();
++      expect(result.error).not.toBeNull();
++    }
++  });
++});
+diff --git a/apps/web/lib/runtime/documents.ts b/apps/web/lib/runtime/documents.ts
+new file mode 100644
+index 0000000..2ba9e8b
+--- /dev/null
++++ b/apps/web/lib/runtime/documents.ts
+@@ -0,0 +1,11 @@
++/**
++ * The website can also be built for Cloudflare Workers (trial: docs/phase1-cloudflare-trial.md). A Worker has no print-server
++ * disk, only a throw-away virtual one, and must not do PDF work. There, everything that needs documents says so plainly and
++ * does nothing: a half-done job, a skipped safety check or a file "deleted" that was never touched would all be worse.
++ * On the print server's PC (Node) this is always true and nothing changes.
++ */
++export const DOCUMENTS_UNAVAILABLE = "Not available here: this needs your school's print server.";
++
++export function documentsAvailable(): boolean {
++  return globalThis.navigator?.userAgent !== "Cloudflare-Workers";
++}
+diff --git a/apps/web/package.json b/apps/web/package.json
+index ae4f626..916e255 100644
+--- a/apps/web/package.json
++++ b/apps/web/package.json
+@@ -8,7 +8,10 @@
+     "start": "next start",
+     "lint": "eslint .",
+     "typecheck": "tsc --noEmit",
+-    "test": "vitest run"
++    "test": "vitest run",
++    "dev:cf": "node scripts/copy-pdfjs-assets.mjs && vite dev --config vite.config.cf.mts --port 3001",
++    "build:cf": "node scripts/copy-pdfjs-assets.mjs && vite build --config vite.config.cf.mts",
++    "start:cf": "wrangler dev --config dist/server/wrangler.json"
+   },
+   "dependencies": {
+     "@pdf-lib/fontkit": "^1.1.1",
+@@ -21,24 +24,32 @@
+     "node-html-parser": "^9.0.5",
+     "pdf-lib": "^1.17.1",
+     "pdfjs-dist": "^6.3.289",
+-    "react": "^19.0.0",
+-    "react-dom": "^19.0.0",
++    "react": "^19.3.1",
++    "react-dom": "^19.3.1",
+     "server-only": "^0.0.1",
+     "zod": "^4.6.6"
+   },
+   "devDependencies": {
++    "@cloudflare/vite-plugin": "^1.72.4",
+     "@electric-sql/pglite": "^0.5.11",
+     "@tailwindcss/postcss": "^4.0.0",
+     "@testing-library/react": "16.3.3",
+     "@types/node": "^22.10.5",
+-    "@types/react": "^19.0.2",
+-    "@types/react-dom": "^19.0.2",
++    "@types/react": "^19.3.0",
++    "@types/react-dom": "^19.3.0",
++    "@vitejs/plugin-react": "^6.4.0",
++    "@vitejs/plugin-rsc": "^0.5.41",
+     "eslint": "^9.18.0",
+     "eslint-config-next": "~16.4.5",
+     "happy-dom": "20.14.6",
+     "postcss": "^8.4.49",
++    "react-server-dom-webpack": "^19.3.1",
+     "tailwindcss": "^4.0.0",
+     "typescript": "^5.9.2",
+-    "vitest": "^3.0.5"
++    "vinext": "1.4.9",
++    "vite": "^8.4.6",
++    "vite-css-modules": "^1.16.1",
++    "vitest": "^3.0.5",
++    "wrangler": "^4.177.0"
+   }
+ }
+diff --git a/apps/web/vite.config.cf.mts b/apps/web/vite.config.cf.mts
+new file mode 100644
+index 0000000..03c7a00
+--- /dev/null
++++ b/apps/web/vite.config.cf.mts
+@@ -0,0 +1,27 @@
++import { defineConfig } from "vite";
++import vinext from "vinext";
++import { cloudflare } from "@cloudflare/vite-plugin";
++import { createHash } from "node:crypto";
++import { patchCssModules } from "vite-css-modules";
++import path from "node:path";
++
++export default defineConfig({
++  plugins: [
++    patchCssModules({ exportMode: "default" }),
++    vinext(),
++    cloudflare({
++      viteEnvironment: {
++        name: "rsc",
++        childEnvironments: ["ssr"],
++      },
++    }),
++  ],
++  css: {
++    modules: {
++      generateScopedName(name: string, filename: string) {
++        const relativePath = path.relative(import.meta.dirname, filename.replace(/\?.*$/, "")).replaceAll("\\", "/");
++        return `_${name}_${createHash("sha256").update(relativePath).digest("hex").slice(0, 7)}`;
++      },
++    },
++  },
++});
+diff --git a/apps/web/wrangler.jsonc b/apps/web/wrangler.jsonc
+new file mode 100644
+index 0000000..68edcee
+--- /dev/null
++++ b/apps/web/wrangler.jsonc
+@@ -0,0 +1,11 @@
++{
++  // Cloudflare trial only (docs/phase1-cloudflare-trial.md). The PC's `next build` / `next start` does not read this.
++  "$schema": "node_modules/wrangler/config-schema.json",
++  "name": "printio-web-trial",
++  "compatibility_date": "2026-12-17",
++  "compatibility_flags": ["nodejs_compat"],
++  "main": "vinext/server/fetch-handler",
++  // Files in public/ and the built JS are served as static assets: they do not invoke the Worker and are not billed.
++  "assets": { "directory": "dist/client", "html_handling": "none", "not_found_handling": "none", "binding": "ASSETS" },
++  "observability": { "enabled": true, "traces": { "enabled": true } }
++}
