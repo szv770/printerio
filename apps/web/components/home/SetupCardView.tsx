@@ -1,3 +1,4 @@
+import { Sentences } from "@/components/ui/Sentences";
 import Link from "next/link";
 import { CheckCircle2, Circle, Rocket } from "lucide-react";
 import { Collapsible } from "@/components/ui";
@@ -30,11 +31,13 @@ export function SetupCardView({ steps }: { steps: SetupStep[] }) {
                 <Circle className="mt-0.5 h-5 w-5 shrink-0 text-[var(--color-faint)]" aria-label="Not done" />
               )}
               <div className="min-w-0 flex-1">
-                <p className={`text-[15px] font-medium ${s.done ? "text-[var(--color-muted)] line-through" : ""}`}>
+                <p className={`printio-text text-[15px] font-medium ${s.done ? "text-[var(--color-muted)] line-through" : ""}`}>
                   {s.title}
                   {s.optional && <span className="ml-2 text-xs font-normal text-[var(--color-faint)]">Optional</span>}
                 </p>
-                {!s.done && <p className="mt-0.5 text-[13px] text-[var(--color-muted)]">{s.description}</p>}
+                {!s.done && <p className="printio-text mt-0.5 text-[13px] text-[var(--color-muted)]">
+                    <Sentences>{s.description}</Sentences>
+                  </p>}
               </div>
               {!s.done && (
                 <Link href={s.href} className="shrink-0 text-sm font-medium text-[var(--color-primary)]">

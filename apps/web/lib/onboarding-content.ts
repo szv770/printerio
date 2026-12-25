@@ -208,7 +208,7 @@ export const HELP_TOPICS = {
     { q: "How do I cancel?", a: "Press Cancel job. You can cancel until the job has been sent to the printer." },
   ],
   devices: [
-    { q: "How do I set up my phone?", a: "Press Add a device, choose your kind of phone or computer, and follow the steps." },
+    { q: "How do I set up my phone?", a: "Press Set up this phone, or Set up this computer, and follow the pictures. For another one, press I'm setting up something else." },
     { q: "Nothing printed.", a: "Look in My jobs. If your file is there, open it to see why. If it is not there, it never arrived: try another Wi-Fi, or print from this website." },
   ],
   overview: [
@@ -231,7 +231,7 @@ export const HELP_TOPICS = {
   general: [
     { q: "How do I print?", a: "Press Print, choose your file, check the choices, then press the Print button at the bottom." },
     { q: "Where are my jobs?", a: "Open My jobs. Each job says where it is." },
-    { q: "How do I set up my phone?", a: "Open My devices, press Add a device and follow the steps." },
+    { q: "How do I set up my phone?", a: "Open Phone & computer, press Set up this phone or computer, and follow the pictures." },
   ],
 } satisfies Record<string, HelpQuestion[]>;
 

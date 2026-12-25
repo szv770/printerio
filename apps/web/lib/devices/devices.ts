@@ -5,7 +5,7 @@ import type { Database, Tables } from "@/lib/database.types";
 import { validateIssueInput, validateResolveNote } from "./admin";
 
 /**
- * Server-side helpers for member devices (the IPP gateway's "My devices"; pages come later).
+ * Server-side helpers for member devices (the "Phone & computer" page).
  *
  * `token_hash` is never selected here: every read goes through DEVICE_COLUMNS, which matches the column-level
  * SELECT grant the browser roles have (supabase/migrations/0032_member_devices.sql). Callers pass either the

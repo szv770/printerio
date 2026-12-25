@@ -140,7 +140,10 @@ describe("Print from your phone or computer", () => {
     click("I did it");
     expect(screen.getByText("Waiting for your first print...")).toBeTruthy();
     view.rerender(<DevicesView devices={[device({ first_job_at: "x", first_printed_at: "x" })]} userId="u1" userAgent={UA.windows} api={api} />);
-    expect(screen.getByText("It printed.")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("It printed.");
+    expect(document.body.textContent).toContain("You're all set.");
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Done"]);
+    expect(document.body.textContent).not.toContain("Open anything you want to print.");
   });
 
   it("offers the website first on a Mac, and sends another kind to that device", () => {

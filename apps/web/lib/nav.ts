@@ -137,7 +137,7 @@ export function adminMenu(isOrgAdmin: boolean): NavGroup[] {
       title: "My account",
       items: [
         { href: routes.usage, label: "My usage", icon: "usage" },
-        { href: routes.devices, label: "My devices", icon: "devices" },
+        { href: routes.devices, label: "Phone & computer", icon: "devices" },
         { href: routes.profile, label: "Profile", icon: "profile" },
       ],
     },
@@ -158,7 +158,7 @@ export function memberMenu(): NavItem[] {
     { href: routes.print, label: "Print", icon: "print" },
     MY_JOBS,
     { href: routes.usage, label: "Usage", icon: "usage" },
-    { href: routes.devices, label: "My devices", icon: "devices" },
+    { href: routes.devices, label: "Phone & computer", icon: "devices" },
     { href: routes.profile, label: "Profile", icon: "profile" },
   ];
 }

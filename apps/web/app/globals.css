@@ -189,17 +189,20 @@ body {
  * Type scale (line-height in brackets): 12/16 caption, 13/20 small, 15/24 body,
  * 17/26 lead, 20/28 h3, 24/30 h2, 30/36 h1 (tracking tightens as size grows).
  */
-h1, h2, h3 {
-  letter-spacing: -0.015em;
-  text-wrap: balance;
+/* In @layer base so a Tailwind utility such as [text-wrap:balance] on one element can override these. */
+@layer base {
+  h1, h2, h3 {
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+  p { text-wrap: pretty; }
+  /* Short texts (titles, hints, notices, dialogs) wrap into lines of about equal length, never one leftover word.
+   * components/ui/Sentences.tsx starts each sentence on its own line; real paragraphs keep "pretty". */
+  h4, figcaption, label, dt, .printio-text,
+  [role="alert"], [role="status"], [role="note"],
+  [role="alert"] p, [role="status"] p, [role="note"] p,
+  dialog p, [role="dialog"] p, [role="alertdialog"] p { text-wrap: balance; }
 }
-p { text-wrap: pretty; }
-/* Short texts (titles, hints, notices, dialogs) wrap into lines of about equal length, never one leftover word.
- * components/ui/Sentences.tsx starts each sentence on its own line; real paragraphs keep "pretty". */
-h4, figcaption, label, dt, .printio-text,
-[role="alert"], [role="status"], [role="note"],
-[role="alert"] p, [role="status"] p, [role="note"] p,
-dialog p, [role="dialog"] p, [role="alertdialog"] p { text-wrap: balance; }
 
 /* Form controls stay at 16px on phones so iOS Safari does not zoom on focus.
  * In @layer base so Tailwind utilities (text-sm on a button) can still override it. */

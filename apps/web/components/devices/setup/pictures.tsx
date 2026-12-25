@@ -6,8 +6,8 @@ import { codeFor, shortCode, type PictureId } from "@/lib/devices/setup-guide";
 
 function Spot({ tag, children, className = "", round = "rounded-lg" }: { tag: string; children: ReactNode; className?: string; round?: string }) {
   return (
-    <div className={`relative ${tag ? "mt-4" : ""} ${round} outline-[3px] outline-offset-2 outline-[var(--color-primary)] outline-solid ${className}`}>
-      <span className="absolute right-0 bottom-full z-10 mb-0.5 rounded-md bg-[var(--color-primary)] px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-[var(--color-primary-fg)]">
+    <div className={`relative ${tag ? "mt-6" : ""} ${round} outline-[3px] outline-offset-2 outline-[var(--color-primary)] outline-solid ${className}`}>
+      <span data-tag className="absolute right-0 bottom-full z-10 mb-0.5 rounded-md bg-[var(--color-primary)] px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-[var(--color-primary-fg)]">
         {tag}
       </span>
       {children}
@@ -17,16 +17,16 @@ function Spot({ tag, children, className = "", round = "rounded-lg" }: { tag: st
 
 const box = "rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]";
 const Row = ({ children, faded = false, end }: { children: ReactNode; faded?: boolean; end?: ReactNode }) => (
-  <div className={`${box} flex min-h-11 items-center justify-between gap-2 px-3 py-2 ${faded ? "text-[var(--color-faint)]" : ""}`}>
+  <div data-control className={`${box} flex min-h-11 items-center justify-between gap-2 px-3 py-2 ${faded ? "text-[var(--color-faint)]" : ""}`}>
     <span className="min-w-0 flex-1">{children}</span>
     {end}
   </div>
 );
 const Btn = ({ children }: { children: ReactNode }) => (
-  <span className="block rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 py-1 font-semibold whitespace-nowrap">{children}</span>
+  <span data-control className="block rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 py-1 font-semibold whitespace-nowrap">{children}</span>
 );
 const Box = ({ children, strong = false }: { children: ReactNode; strong?: boolean }) => (
-  <div className={`flex min-h-9 items-center justify-between gap-2 overflow-hidden rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 whitespace-nowrap ${strong ? "font-semibold" : ""}`}>
+  <div data-control className={`flex min-h-9 items-center justify-between gap-2 overflow-hidden rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 whitespace-nowrap ${strong ? "font-semibold" : ""}`}>
     {children}
   </div>
 );
@@ -129,7 +129,9 @@ function drawing(id: PictureId, hostname: string): ReactNode {
       return (
         <Window title="Settings">
           <Title>Bluetooth &amp; devices &gt; Printers &amp; scanners</Title>
-          <Row end={<Spot tag="Click here" className="!mt-0"><Btn>Add device</Btn></Spot>}>Add a printer or scanner</Row>
+          <div className="pt-3">
+            <Row end={<Spot tag="Click here" className="!mt-0"><Btn>Add device</Btn></Spot>}>Add a printer or scanner</Row>
+          </div>
           <Row faded>Microsoft Print to PDF</Row>
         </Window>
       );
@@ -142,7 +144,7 @@ function drawing(id: PictureId, hostname: string): ReactNode {
           {["Hallway printer", "Room 4 printer"].map((n) => (
             <Row key={n} faded end={<span className="opacity-50"><Btn>Add device</Btn></span>}>{n}</Row>
           ))}
-          <div className="pt-2">
+          <div className="pt-4">
             <Row end={<Spot tag="Click here" className="!mt-0"><Btn>Add manually</Btn></Spot>}>The printer that I want isn&apos;t listed</Row>
           </div>
         </Window>
@@ -153,8 +155,8 @@ function drawing(id: PictureId, hostname: string): ReactNode {
           <Radio>My printer is a little older. Help me find it.</Radio>
           <Radio>Select a shared printer by name</Radio>
           <div className="flex gap-2 pl-7 text-[#9a9a9a]">
-            <span className="min-h-6 flex-1 rounded-sm border border-[#cccccc] bg-[#f0f0f0]" />
-            <span className="rounded-sm border border-[#cccccc] px-2">Browse...</span>
+            <span data-control className="min-h-6 flex-1 rounded-sm border border-[#cccccc] bg-[#f0f0f0]" />
+            <span data-control className="rounded-sm border border-[#cccccc] px-2">Browse...</span>
           </div>
           <Spot tag="1. Choose this">
             <Radio on>Add a printer using an IP address or hostname</Radio>
@@ -187,7 +189,7 @@ function drawing(id: PictureId, hostname: string): ReactNode {
       return (
         <Window title="Settings">
           <Spot tag="Type this" round="rounded-full">
-            <div className="flex min-h-10 items-center gap-2 rounded-full border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-4 font-semibold">
+            <div data-control className="flex min-h-10 items-center gap-2 rounded-full border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-4 font-semibold">
               <Search className="h-3.5 w-3.5 text-[var(--color-muted)]" /> printers
             </div>
           </Spot>
@@ -236,7 +238,7 @@ function drawing(id: PictureId, hostname: string): ReactNode {
       return (
         <Phone>
           <Spot tag="Type this" round="rounded-full">
-            <div className="flex min-h-10 items-center gap-2 rounded-full border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-4 font-semibold">
+            <div data-control className="flex min-h-10 items-center gap-2 rounded-full border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-4 font-semibold">
               <Search className="h-3.5 w-3.5 text-[var(--color-muted)]" /> Printing
             </div>
           </Spot>
@@ -280,7 +282,7 @@ function drawing(id: PictureId, hostname: string): ReactNode {
             <Spot tag="Paste here">
               <Box>{shortCode(hostname, 20)}</Box>
             </Spot>
-            <div className="ml-auto pt-3">
+            <div className="ml-auto pt-5">
               <Spot tag="Then tap" className="!mt-0">
                 <Btn>Add</Btn>
               </Spot>

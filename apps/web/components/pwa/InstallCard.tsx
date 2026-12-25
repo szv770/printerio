@@ -96,8 +96,13 @@ export function InstallCard({
         ) : (
           <>
             <p className="printio-text mt-1 text-sm leading-5 text-[var(--color-text-2)]">
-              To install: tap Share
-              <Share className="ml-1 inline h-4 w-4 align-[-3px] text-[var(--color-primary)]" aria-hidden="true" />, then Add to Home Screen.
+              To install: tap{" "}
+              {/* "Share", its icon and the comma stay together, so no line starts with punctuation. */}
+              <span className="whitespace-nowrap">
+                Share
+                <Share className="ml-1 inline h-4 w-4 align-[-3px] text-[var(--color-primary)]" aria-hidden="true" />,
+              </span>{" "}
+              then Add to Home Screen.
             </p>
             <p className="printio-text mt-1.5 text-sm leading-5 text-[var(--color-muted)]">
               <Sentences>{IOS_NO_SHARE}</Sentences>

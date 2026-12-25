@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, ChevronRight, Clock, Hand, HardDrive, LifeBuoy, Printer, ServerCrash, Smartphone, type LucideIcon } from "lucide-react";
-import { Card } from "@/components/ui";
+import { Card, Sentences } from "@/components/ui";
 import { adminAllClearText, type AttentionItem } from "@/lib/home/admin-home";
 
 const ICON: Record<AttentionItem["id"], LucideIcon> = {
@@ -26,7 +26,9 @@ export function NeedsAttention({ items }: { items: AttentionItem[] }) {
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#dff5e8] text-[#17663a]">
             <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
           </span>
-          <p className="text-[15px] font-medium">{adminAllClearText()}</p>
+          <p className="printio-text text-[15px] font-medium">
+            <Sentences>{adminAllClearText()}</Sentences>
+          </p>
         </Card>
       ) : (
         <Card className="p-0 sm:p-0">
@@ -48,8 +50,14 @@ export function NeedsAttention({ items }: { items: AttentionItem[] }) {
                       <Icon className="h-5 w-5" aria-hidden="true" />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block text-[15px] font-medium">{a.title}</span>
-                      {a.note && <span className="line-clamp-2 text-[13px] text-[var(--color-muted)]">{a.note}</span>}
+                      <span className="printio-text block text-[15px] font-medium">
+                        <Sentences>{a.title}</Sentences>
+                      </span>
+                      {a.note && (
+                        <span className="printio-text line-clamp-2 text-[13px] text-[var(--color-muted)]">
+                          <Sentences>{a.note}</Sentences>
+                        </span>
+                      )}
                     </span>
                     <span className="flex shrink-0 items-center gap-0.5 text-sm font-medium text-[var(--color-primary)]">
                       <span className="hidden sm:inline">{a.action}</span>

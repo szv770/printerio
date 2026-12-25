@@ -25,7 +25,7 @@ const TABS: Tab[] = [
 const ME_LINKS: Tab[] = [
   { href: routes.profile, label: "Profile", Icon: UserRound },
   { href: routes.usage, label: "My usage", Icon: PieChart },
-  { href: routes.devices, label: "My devices", Icon: Smartphone },
+  { href: routes.devices, label: "Phone & computer", Icon: Smartphone },
   { href: routes.home, label: "About Printio", Icon: Info },
 ];
 

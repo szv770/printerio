@@ -140,7 +140,7 @@ export async function checkDeviceUsable(supabase: Client, device: DeviceRow, cal
     return { ok: false, response: gatewayError(404, "unknown_device", "This device is not registered.") };
   }
   if (device.revoked_at) {
-    return { ok: false, response: gatewayError(403, "revoked", "This device was turned off. Add it again from My devices.") };
+    return { ok: false, response: gatewayError(403, "revoked", "This device was turned off. Set it up again in Printio under Phone & computer.") };
   }
   const { data: membership, error } = await supabase
     .from("organization_members")

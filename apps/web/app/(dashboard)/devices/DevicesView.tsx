@@ -238,7 +238,8 @@ export function DevicesView({
             I&apos;m setting up something else
           </button>
         )}
-        <WebsiteLink />
+        {/* On a Mac the big button above already is this. */}
+        {mine !== "mac" && <WebsiteLink label="Or print from this website" />}
         {failure}
       </div>
 

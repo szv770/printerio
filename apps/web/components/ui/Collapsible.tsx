@@ -130,9 +130,9 @@ export function Collapsible({
             </span>
           )}
           <span className="min-w-0 flex-1">
-            <span className="block text-base font-semibold leading-6 text-[var(--color-text)] [overflow-wrap:anywhere]">{title}</span>
+            <span className="block text-base font-semibold leading-6 text-[var(--color-text)] [overflow-wrap:anywhere] [text-wrap:balance]">{title}</span>
             {!open && summary && (
-              <span className="mt-0.5 block text-[13px] leading-5 text-[var(--color-muted)]">{summary}</span>
+              <span className="printio-text mt-0.5 block text-[13px] leading-5 text-[var(--color-muted)]">{summary}</span>
             )}
             {badge && <span className="mt-1 block sm:hidden">{badge}</span>}
           </span>

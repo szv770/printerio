@@ -1,4 +1,4 @@
-/** Pure presentation helpers for the "My devices" page (no server-only imports, safe in client components). */
+/** Pure presentation helpers for the "Phone & computer" page (no server-only imports, safe in client components). */
 
 export type DeviceTypeKey = "windows" | "android" | "chromebook" | "iphone" | "mac" | "other";
 

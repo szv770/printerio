@@ -29,7 +29,7 @@ function StepText({ text }: { text: string }) {
 }
 
 /** One screen of the set-up: Back, a title that takes the focus, and the content. */
-export function Screen({ title, sub, onBack, wide = false, children }: { title: string; sub?: string; onBack: () => void; wide?: boolean; children: ReactNode }) {
+export function Screen({ title, sub, onBack, wide = false, children }: { title: string; sub?: string; onBack?: () => void; wide?: boolean; children: ReactNode }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
@@ -37,10 +37,12 @@ export function Screen({ title, sub, onBack, wide = false, children }: { title: 
   }, [title]);
   return (
     <div className={`mx-auto flex w-full min-w-0 flex-col gap-4 ${wide ? "" : "max-w-xl"}`}>
-      <button type="button" onClick={onBack} className={`${textLink} !self-start !px-0`}>
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        Back
-      </button>
+      {onBack && (
+        <button type="button" onClick={onBack} className={`${textLink} !self-start !px-0`}>
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Back
+        </button>
+      )}
       <div>
         <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold leading-8 outline-none">
           <Sentences>{title}</Sentences>
@@ -117,11 +119,13 @@ function NumberedSteps({ steps, created }: { steps: SetupStep[]; created: Create
       {steps.map((s, i) => (
         <li key={i}>
           <Card className={s.picture ? "grid gap-4 md:grid-cols-2 md:gap-8" : ""}>
-            <div className="flex min-w-0 flex-col gap-3 md:justify-center">
+            <div className="flex min-w-0 flex-col gap-3">
               <div>
-                <p className="text-[13px] font-semibold text-[var(--color-primary)]">
-                  Step {i + 1} of {steps.length}
-                </p>
+                {steps.length > 1 && (
+                  <p className="text-[13px] font-semibold text-[var(--color-primary)]">
+                    Step {i + 1} of {steps.length}
+                  </p>
+                )}
                 <h2 className="printio-text mt-0.5 text-lg leading-6 font-medium">
                   <StepText text={s.title} />
                 </h2>
@@ -149,24 +153,25 @@ export function StepsScreen({ created, index, onBack, onNext, onFail }: { create
     <Screen title={screen.title} sub={index === 0 ? "You only do this once." : undefined} onBack={onBack} wide>
       <NumberedSteps steps={screen.steps} created={created} />
       <div className="flex flex-col gap-1">
-        <Button type="button" size="lg" variant={screen.next === "Next" ? "secondary" : "primary"} className="w-full md:w-auto md:self-start md:px-8" onClick={onNext}>
-          {screen.next}
-        </Button>
-        {screen.aside && (
-          <>
+        {/* Side by side at the left on a computer, stacked on a phone. */}
+        <div className="flex flex-col gap-1 md:flex-row md:flex-wrap md:items-center md:gap-4">
+          <Button type="button" size="lg" variant={screen.next === "Next" ? "secondary" : "primary"} className="w-full md:w-auto md:px-8" onClick={onNext}>
+            {screen.next}
+          </Button>
+          {screen.aside && (
             <button type="button" aria-expanded={aside} className={textLink} onClick={() => setAside((a) => !a)}>
               {screen.aside.label}
             </button>
-            {aside && (
-              <p className="printio-text rounded-xl bg-[var(--color-surface-2)] p-3 text-sm">
-                <Sentences>{screen.aside.text}</Sentences>
-              </p>
-            )}
-          </>
+          )}
+          <button type="button" className={textLink} onClick={onFail}>
+            It didn&apos;t work
+          </button>
+        </div>
+        {screen.aside && aside && (
+          <p className="printio-text rounded-xl bg-[var(--color-surface-2)] p-3 text-sm">
+            <Sentences>{screen.aside.text}</Sentences>
+          </p>
         )}
-        <button type="button" className={textLink} onClick={onFail}>
-          It didn&apos;t work
-        </button>
       </div>
     </Screen>
   );
@@ -193,11 +198,20 @@ export function PrintScreen({
   onDone: () => void;
   onFail: () => void;
 }) {
-  const printed = !!progress?.first_printed_at;
   const received = !!progress?.first_job_at;
+  if (progress?.first_printed_at) {
+    return (
+      <Screen title="It printed." sub="You're all set.">
+        <CircleCheck className="printio-pop h-12 w-12 text-[var(--color-success)]" aria-hidden="true" />
+        <Button type="button" size="lg" onClick={onDone}>
+          Done
+        </Button>
+      </Screen>
+    );
+  }
   return (
     <Screen title="Almost done. Print something!" onBack={onBack}>
-      {!printed && <AutoRefresh filter={`created_by=eq.${userId}`} moving version={`${created.deviceId}:${received}`} />}
+      <AutoRefresh filter={`created_by=eq.${userId}`} moving version={`${created.deviceId}:${received}`} />
       <Card>
         <ol className="flex flex-col gap-3">
           {printSteps(created.kind).map((s, i) => (
@@ -213,29 +227,18 @@ export function PrintScreen({
         </ol>
       </Card>
       <div role="status">
-        {printed ? (
-          <div className="printio-pop flex items-center gap-3 rounded-xl bg-[var(--color-success-soft)] p-4 text-[var(--color-success-ink)]">
-            <CircleCheck className="h-6 w-6 shrink-0" aria-hidden="true" />
-            <p>
-              <strong className="block">It printed.</strong>You&apos;re all set.
-            </p>
-          </div>
-        ) : (
-          <p className="printio-text flex items-center gap-2 text-sm text-[var(--color-muted)]">
-            <Printer className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <Sentences>{received ? "We got it. Waiting for the printer..." : "Waiting for your first print..."}</Sentences>
-          </p>
-        )}
+        <p className="printio-text flex items-center gap-2 text-sm text-[var(--color-muted)]">
+          <Printer className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <Sentences>{received ? "We got it. Waiting for the printer..." : "Waiting for your first print..."}</Sentences>
+        </p>
       </div>
       <div className="flex flex-col gap-1">
         <Button type="button" size="lg" onClick={onDone}>
           Done
         </Button>
-        {!printed && (
-          <button type="button" className={textLink} onClick={onFail}>
-            It didn&apos;t work
-          </button>
-        )}
+        <button type="button" className={textLink} onClick={onFail}>
+          It didn&apos;t work
+        </button>
       </div>
     </Screen>
   );
