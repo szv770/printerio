@@ -5,7 +5,7 @@ class RedirectSignal extends Error {
     super(`redirect:${to}`);
   }
 }
-const session = { userId: "u1", membership: { organization_id: "org1", role: "staff", department: null } as unknown };
+const session = { userId: "u1", profile: { display_name: "Dana Kaplan" }, membership: { organization_id: "org1", role: "staff", department: null } as unknown };
 let authed = true;
 vi.mock("@/lib/auth/session", () => ({
   requireSessionOrRedirect: async () => {
@@ -24,17 +24,19 @@ const serviceClient = { marker: "service-client" };
 vi.mock("@/lib/supabase/service-role", () => ({ createServiceRoleClient: () => serviceClient }));
 
 const createDevice = vi.fn();
+const listDevicesForMember = vi.fn();
 const deleteDevice = vi.fn();
 const revokeDevice = vi.fn();
 const reportIssue = vi.fn();
 vi.mock("@/lib/devices/devices", () => ({
   createDevice: (...a: unknown[]) => createDevice(...a),
+  listDevicesForMember: (...a: unknown[]) => listDevicesForMember(...a),
   revokeDevice: (...a: unknown[]) => revokeDevice(...a),
   deleteDevice: (...a: unknown[]) => deleteDevice(...a),
   reportIssue: (...a: unknown[]) => reportIssue(...a),
 }));
 
-import { addDeviceAction, deleteDeviceAction, reportIssueAction, revokeDeviceAction } from "./actions";
+import { addDeviceAction, deleteDeviceAction, reportIssueAction, revokeDeviceAction, startOverAction } from "./actions";
 
 const fd = (o: Record<string, string>) => {
   const f = new FormData();
@@ -44,6 +46,8 @@ const fd = (o: Record<string, string>) => {
 
 beforeEach(() => {
   createDevice.mockReset();
+  listDevicesForMember.mockReset();
+  listDevicesForMember.mockResolvedValue([]);
   revokeDevice.mockReset();
   deleteDevice.mockReset();
   reportIssue.mockReset();
@@ -59,41 +63,57 @@ describe("addDeviceAction", () => {
     expect(createDevice).not.toHaveBeenCalled();
   });
 
-  it("returns the createDevice error inline", async () => {
-    createDevice.mockResolvedValue({ ok: false, error: "Give this device a name." });
-    expect(await addDeviceAction({}, fd({ name: "", deviceType: "android" }))).toEqual({ error: "Give this device a name.", fieldErrors: { name: "Give this device a name." } });
+  const made = (name: string) => ({ ok: true, device: { id: "d1", name, device_type: "iphone" }, token: "rawtoken", hostname: "u-rawtoken.szvtech.org" });
+
+  it("needs no name: it is made from the person and the kind, numbered when taken", async () => {
+    createDevice.mockImplementation(async (_c: unknown, input: { name: string }) => made(input.name));
+    await addDeviceAction({}, fd({ deviceType: "iphone" }));
+    expect(createDevice.mock.calls[0]![0]).toBe(supabase);
+    expect(createDevice.mock.calls[0]![1]).toMatchObject({ name: "Dana's iPhone", deviceType: "iphone", userId: "u1", organizationId: "org1" });
+    listDevicesForMember.mockResolvedValue([
+      { name: "Dana's iPhone", revoked_at: null },
+      { name: "Dana's iPhone 2", revoked_at: "2026-01-01" },
+    ]);
+    const res = await addDeviceAction({}, fd({ deviceType: "iphone" }));
+    expect(res.created).toEqual({ deviceId: "d1", name: "Dana's iPhone 2", deviceType: "iphone", hostname: "u-rawtoken.szvtech.org" });
+    await addDeviceAction({}, fd({ deviceType: "iphone", ipad: "1" }));
+    expect(createDevice.mock.calls[2]![1].name).toBe("Dana's iPad");
   });
 
-  it("flags a missing type on the type field", async () => {
-    createDevice.mockResolvedValue({ ok: false, error: "Choose what kind of device this is." });
-    const res = await addDeviceAction({}, fd({ name: "x", deviceType: "" }));
-    expect(res.fieldErrors?.deviceType).toBeDefined();
-  });
-
-  it("calls createDevice with the member's own client and returns the address", async () => {
-    createDevice.mockResolvedValue({
-      ok: true,
-      device: { id: "d1", name: "Pixel", device_type: "android" },
-      token: "rawtoken",
-      hostname: "u-rawtoken.szvtech.org",
-    });
-    const res = await addDeviceAction({}, fd({ name: "Pixel", deviceType: "android" }));
-    expect(createDevice).toHaveBeenCalledWith(supabase, { organizationId: "org1", userId: "u1", name: "Pixel", deviceType: "android", baseDomain: "szvtech.org" });
-    expect(res.created).toEqual({
-      deviceId: "d1",
-      name: "Pixel",
-      deviceType: "android",
-      hostname: "u-rawtoken.szvtech.org",
-      url: "https://u-rawtoken.szvtech.org/ipp/print",
-    });
-    expect(res.error).toBeUndefined();
-    expect(JSON.stringify(res)).not.toContain('"token"');
+  it("refuses an unknown kind and passes on the createDevice error", async () => {
+    expect((await addDeviceAction({}, fd({ deviceType: "toaster" }))).error).toMatch(/kind of device/);
+    expect(createDevice).not.toHaveBeenCalled();
+    createDevice.mockResolvedValue({ ok: false, error: "Ask your administrator." });
+    expect(await addDeviceAction({}, fd({ deviceType: "android" }))).toEqual({ error: "Ask your administrator." });
   });
 
   it("errors when the member has no organization", async () => {
     session.membership = null;
-    const res = await addDeviceAction({}, fd({ name: "P", deviceType: "android" }));
-    expect(res.error).toBeTruthy();
+    expect((await addDeviceAction({}, fd({ deviceType: "android" }))).error).toMatch(/organization/);
+    expect(createDevice).not.toHaveBeenCalled();
+  });
+});
+
+describe("startOverAction", () => {
+  const old = { id: "d0", name: "Dana's computer", device_type: "windows", revoked_at: null };
+
+  it("turns the old code off, then makes a new one for the same kind", async () => {
+    listDevicesForMember.mockResolvedValueOnce([old]).mockResolvedValue([]);
+    const order: string[] = [];
+    revokeDevice.mockImplementation(async () => (order.push("off"), { ok: true }));
+    createDevice.mockImplementation(async () => (order.push("new"), { ok: true, device: { id: "d1", name: "Dana's computer", device_type: "windows" }, token: "t", hostname: "u-t.szvtech.org" }));
+    const res = await startOverAction({}, fd({ deviceId: "d0" }));
+    expect(order).toEqual(["off", "new"]);
+    expect(revokeDevice).toHaveBeenCalledWith(supabase, { deviceId: "d0", organizationId: "org1", userId: "u1" });
+    expect(createDevice.mock.calls[0]![1]).toMatchObject({ name: "Dana's computer", deviceType: "windows" });
+    expect(res.created?.deviceId).toBe("d1");
+  });
+
+  it("makes nothing for a device that is not theirs, or when turning off fails", async () => {
+    listDevicesForMember.mockResolvedValue([old]);
+    expect((await startOverAction({}, fd({ deviceId: "other" }))).error).toBe("Device not found.");
+    revokeDevice.mockResolvedValue({ ok: false, error: "Could not turn this device off. Try again." });
+    expect((await startOverAction({}, fd({ deviceId: "d0" }))).error).toMatch(/turn this device off/);
     expect(createDevice).not.toHaveBeenCalled();
   });
 });

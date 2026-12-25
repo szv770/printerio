@@ -79,8 +79,12 @@ export function setupScreens(kind: SetupKind): SetupScreen[] {
         title: "Add Printio to Windows",
         next: "I did it",
         steps: [
-          { title: "Open printer settings, then click **Add device**", picture: "win-add-device", extra: "windows-settings" },
-          { title: "Wait a moment, then click **Add manually**", note: "It appears after a few seconds. Some computers say “Add a new device manually”.", picture: "win-add-manually" },
+          { title: "Open printer settings, then click **Add device** at the top", picture: "win-add-device", extra: "windows-settings" },
+          {
+            title: "Scroll to the end of the list, then click **Add manually**",
+            note: "It may take a few seconds to show. Do not pick a printer from the list above it.",
+            picture: "win-add-manually",
+          },
           { title: "Choose **Add a printer using an IP address or hostname**, then **Next**", picture: "win-ip-option" },
           { title: "Pick **IPP Device**, paste the link, then **Next**", note: "Windows needs about 30 seconds.", picture: "win-device-type", extra: "windows-code" },
         ],
@@ -95,7 +99,7 @@ export function setupScreens(kind: SetupKind): SetupScreen[] {
         steps: [
           { title: "Open **Settings** and search for **Printers**", note: "Click the clock, then the gear.", picture: "cros-search" },
           { title: "Click **Add printer**", note: "If a list opens, choose Add manually.", picture: "cros-add" },
-          { title: "Fill in these four boxes, then click **Add**", picture: "cros-form", extra: "chromebook-fields" },
+          { title: "Type a name, paste the address, change **Protocol** to **IPPS**, then click **Add**", picture: "cros-form", extra: "chromebook-fields" },
         ],
       },
     ];
@@ -162,7 +166,7 @@ export function likelyCauses(kind: SetupKind): { title: string; fix: string }[] 
   if (kind === "chromebook")
     return [
       { title: "Protocol still says IPP", fix: "It must say IPPS, with the S. Remove the printer and add it again." },
-      { title: "A box has a typo", fix: "Address ends in :443. Queue is ipp/print." },
+      { title: "A box has a typo", fix: "Address ends in :443. Leave Queue as ipp/print." },
       { title: "A school Chromebook may not allow new printers", fix: "Ask your school." },
     ];
   if (kind === "windows")

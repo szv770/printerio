@@ -67,10 +67,13 @@ function StepExtra({ extra, created }: { extra: NonNullable<SetupStep["extra"]>;
   const code = codeFor(created.kind, created.hostname);
   if (extra === "windows-settings")
     return (
-      <a href="ms-settings:printers" className={buttonClass("primary", "lg", "self-start")}>
-        <ExternalLink className="h-4 w-4" aria-hidden="true" />
-        Open printer settings
-      </a>
+      <div className="flex flex-col gap-1.5">
+        <a href="ms-settings:printers" className={buttonClass("primary", "lg", "self-start")}>
+          <ExternalLink className="h-4 w-4" aria-hidden="true" />
+          Open printer settings
+        </a>
+        <p className="printio-text text-[13px] text-[var(--color-muted)]">Nothing happens? Press the Windows key, type “printers &amp; scanners”, press Enter.</p>
+      </div>
     );
   if (extra === "windows-code") return <CodeLine value={code} name="printer link" />;
   if (extra === "android-code") return <CodeLine value={code} name="printer code" />;
@@ -97,11 +100,13 @@ function StepExtra({ extra, created }: { extra: NonNullable<SetupStep["extra"]>;
       <div role="note" className="rounded-xl bg-[var(--color-warning-soft)] p-3 text-sm text-[var(--color-warning-ink)]">
         <p className="font-semibold">Protocol must say IPPS.</p>
         <p>
-          <Sentences>It starts on IPP, without the S. Printing won&apos;t work until you change it.</Sentences>
+          <Sentences>It starts on IPP. Change it to IPPS, or it will not print.</Sentences>
+        </p>
+        <p className="mt-1">
+          <Sentences>Not HTTPS. The right one says IPPS in the brackets.</Sentences>
         </p>
       </div>
-      <p className={field}>Queue</p>
-      <CodeLine value="ipp/print" name="queue" />
+      <p className={field}>Queue: leave it as ipp/print</p>
     </div>
   );
 }

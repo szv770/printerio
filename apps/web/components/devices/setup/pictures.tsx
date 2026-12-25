@@ -1,6 +1,6 @@
 /** Small drawings of the real setup screens, with the spot to tap ringed. HTML only (no image files), in the theme's
  *  colours. Hidden from screen readers: the step text next to each says the same thing. */
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { ChevronRight, EllipsisVertical, Minus, Search, Square, X } from "lucide-react";
 import { codeFor, shortCode, type PictureId } from "@/lib/devices/setup-guide";
 
@@ -49,6 +49,41 @@ function Window({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/** The "Add Printer" window stays light even when Windows is dark, so it uses fixed light colours. */
+const LIGHT = {
+  "--color-surface": "#ffffff",
+  "--color-border-strong": "#b5b5b5",
+  "--color-primary": "#0a64d8",
+  "--color-primary-fg": "#ffffff",
+} as CSSProperties;
+
+function Dialog({ heading, footer, children }: { heading: string; footer: ReactNode; children: ReactNode }) {
+  return (
+    <div style={LIGHT} className="overflow-hidden rounded-xl border border-[#b5b5b5] bg-white text-[#1a1a1a] shadow-[var(--shadow-card)]">
+      <div className="flex items-center justify-between px-3 pt-2 text-xs text-[#5c5c5c]">
+        <span>Add Printer</span>
+        <X className="h-3 w-3" />
+      </div>
+      <div className="flex flex-col gap-1.5 p-3">
+        <p className="text-[15px] text-[#003399]">{heading}</p>
+        {children}
+      </div>
+      <div className="flex justify-end gap-2 bg-[#f0f0f0] px-3 py-2">{footer}</div>
+    </div>
+  );
+}
+
+const Buttons = ({ spot }: { spot: string }) => (
+  <>
+    <Spot tag={spot} className="!mt-3">
+      <Btn>Next</Btn>
+    </Spot>
+    <span className="mt-3">
+      <Btn>Cancel</Btn>
+    </span>
+  </>
+);
+
 /** The top of a phone screen. */
 function Phone({ children }: { children: ReactNode }) {
   return (
@@ -81,8 +116,8 @@ function Alert({ text, choices, spot, tag }: { text: string; choices: string[]; 
 
 function Radio({ on = false, children }: { on?: boolean; children: ReactNode }) {
   return (
-    <div className={`flex items-center gap-2 px-2 py-1.5 ${on ? "font-semibold" : "text-[var(--color-faint)]"}`}>
-      <span className={`h-3.5 w-3.5 shrink-0 rounded-full ${on ? "border-4 border-[var(--color-primary)]" : "border border-[var(--color-border-strong)]"}`} />
+    <div className={`flex items-center gap-2 px-2 py-1.5 ${on ? "font-semibold" : "text-[#8a8a8a]"}`}>
+      <span className={`h-3.5 w-3.5 shrink-0 rounded-full ${on ? "border-4 border-[var(--color-primary)]" : "border border-[#b5b5b5]"}`} />
       <span>{children}</span>
     </div>
   );
@@ -93,7 +128,7 @@ function drawing(id: PictureId, hostname: string): ReactNode {
     case "win-add-device":
       return (
         <Window title="Settings">
-          <Title>Printers &amp; scanners</Title>
+          <Title>Bluetooth &amp; devices &gt; Printers &amp; scanners</Title>
           <Row end={<Spot tag="Click here" className="!mt-0"><Btn>Add device</Btn></Spot>}>Add a printer or scanner</Row>
           <Row faded>Microsoft Print to PDF</Row>
         </Window>
@@ -101,39 +136,52 @@ function drawing(id: PictureId, hostname: string): ReactNode {
     case "win-add-manually":
       return (
         <Window title="Settings">
-          <Title>Printers &amp; scanners</Title>
-          <Row faded>Searching for printers…</Row>
-          <div className="pt-3">
+          <Title>Bluetooth &amp; devices &gt; Printers &amp; scanners</Title>
+          <Row end={<Btn>Refresh</Btn>}>Add a printer or scanner</Row>
+          {/* The list Windows finds nearby: none of these is the one. */}
+          {["Hallway printer", "Room 4 printer"].map((n) => (
+            <Row key={n} faded end={<span className="opacity-50"><Btn>Add device</Btn></span>}>{n}</Row>
+          ))}
+          <div className="pt-2">
             <Row end={<Spot tag="Click here" className="!mt-0"><Btn>Add manually</Btn></Spot>}>The printer that I want isn&apos;t listed</Row>
           </div>
         </Window>
       );
     case "win-ip-option":
       return (
-        <Window title="Add Printer">
-          <p className="text-[var(--color-primary)]">Find a printer by other options</p>
+        <Dialog heading="Find a printer by other options" footer={<Buttons spot="2. Then Next" />}>
+          <Radio>My printer is a little older. Help me find it.</Radio>
           <Radio>Select a shared printer by name</Radio>
-          <Spot tag="Choose this">
+          <div className="flex gap-2 pl-7 text-[#9a9a9a]">
+            <span className="min-h-6 flex-1 rounded-sm border border-[#cccccc] bg-[#f0f0f0]" />
+            <span className="rounded-sm border border-[#cccccc] px-2">Browse...</span>
+          </div>
+          <Spot tag="1. Choose this">
             <Radio on>Add a printer using an IP address or hostname</Radio>
           </Spot>
+          <Radio>Add a Bluetooth, wireless or network discoverable printer</Radio>
           <Radio>Add a local printer or network printer with manual settings</Radio>
-        </Window>
+        </Dialog>
       );
     case "win-device-type":
       return (
-        <Window title="Add Printer">
-          <p className="text-[var(--color-primary)]">Type a printer hostname or IP address</p>
-          <p>Device type:</p>
-          <Spot tag="1. Change to IPP Device" className="!mt-1">
-            <Box strong>
-              IPP Device <span>▾</span>
-            </Box>
-          </Spot>
-          <p className="pt-2">Hostname or IP address:</p>
-          <Spot tag="2. Paste the link here" className="!mt-1">
-            <Box>{shortCode(codeFor("windows", hostname), 30)}</Box>
-          </Spot>
-        </Window>
+        <Dialog heading="Type a printer hostname or IP address" footer={<Buttons spot="3. Next" />}>
+          <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-2 gap-y-6 pt-4">
+            <span>Device type:</span>
+            <Spot tag="1. Choose IPP Device" className="!mt-0">
+              <Box strong>
+                IPP Device <span>▾</span>
+              </Box>
+            </Spot>
+            <span>Hostname or IP address:</span>
+            <Spot tag="2. Paste the link" className="!mt-0">
+              <Box>{shortCode(codeFor("windows", hostname), 24)}</Box>
+            </Spot>
+          </div>
+          <p className="pt-4 text-[11px] leading-4 text-[#5c5c5c]">
+            Autodetect detects WSD and TCP/IP printers. To search for an IPP printer, IPP must be selected from the drop down menu.
+          </p>
+        </Dialog>
       );
     case "cros-search":
       return (
@@ -164,13 +212,24 @@ function drawing(id: PictureId, hostname: string): ReactNode {
           <p>Address</p>
           <Box>{`${shortCode(hostname)}:443`}</Box>
           <p>Protocol</p>
-          <Spot tag="Change to IPPS" className="!mt-1">
-            <Box strong>
-              Internet Printing Protocol (IPPS) <span>▾</span>
-            </Box>
-          </Spot>
+          {/* The list drawn open: it starts on IPP, and IPPS is the one to pick. */}
+          <div className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] p-1">
+            <div className="flex items-center justify-between gap-2 rounded px-2 py-1.5 text-[var(--color-muted)]">
+              <span>Internet Printing Protocol (IPP)</span>
+              <span className="text-[11px] whitespace-nowrap">starts here</span>
+            </div>
+            <Spot tag="Pick this: IPPS" className="!mt-5">
+              <div className="rounded bg-[var(--color-primary-soft)] px-2 py-2 text-sm font-bold text-[var(--color-primary)]">Internet Printing Protocol (IPPS)</div>
+            </Spot>
+            <div className="mt-1 px-2 py-1.5 text-[var(--color-faint)]">Internet Printing Protocol (HTTP)</div>
+            <div className="px-2 py-1.5 text-[var(--color-faint)]">Internet Printing Protocol (HTTPS)</div>
+          </div>
           <p className="pt-1">Queue</p>
           <Box>ipp/print</Box>
+          <div className="flex justify-end gap-2 pt-2">
+            <Btn>Cancel</Btn>
+            <span className="rounded-md bg-[var(--color-primary)] px-4 py-1 font-semibold text-[var(--color-primary-fg)]">Add</span>
+          </div>
         </Window>
       );
     case "android-search":
