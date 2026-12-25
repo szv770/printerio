@@ -28,6 +28,17 @@ function Set-Status($state, $message) {
   Log "$state : $message"
   (@{ state = $state; message = $message; at = (Get-Date -Format s) } | ConvertTo-Json) | Set-Content -Path $statusFile -Encoding UTF8
 }
+# The build prints pages of harmless warnings AFTER its error: repeat the error lines last, where they are looked for.
+function Log-BuildErrors([long]$from) {
+  try {
+    $bytes = [IO.File]::ReadAllBytes($log)
+    if ($from -ge $bytes.Length) { return }
+    $text = [Text.Encoding]::UTF8.GetString($bytes, $from, $bytes.Length - $from).Replace("$([char]0)", "")
+    $found = @($text -split "\r?\n" | Where-Object { $_ -cmatch 'error TS\d|^\W*Error:|^\W*[A-Z]\w*Error:|Failed to |Module not found|Build error|out of memory|ENOSPC|EPERM|EBUSY' } | Select-Object -First 8)
+    if ($found.Count -eq 0) { $found = @("no error line found; exit code $buildExit") }
+    foreach ($l in $found) { Log ("why: " + $l.Trim()) }
+  } catch { Log "Could not read the build errors: $($_.Exception.Message)" }
+}
 function Stop-Site {
   Stop-ScheduledTask "Printio Web" -ErrorAction SilentlyContinue
   Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like "*next*start*$Port*" } |
@@ -90,8 +101,12 @@ try {
   $next = Join-Path $web "node_modules\next\dist\bin\next"
   Set-Location $web
   Remove-Item (Join-Path $web $target) -Recurse -Force -ErrorAction SilentlyContinue   # the build before the live one; never the live one
+  # tsconfig.json also checks .next\types. After the first swap that folder is a leftover listing pages of an old version, so
+  # one moved page fails every later build. Only type notes for the build: a running site never reads them.
+  Remove-Item (Join-Path $web ".next\types") -Recurse -Force -ErrorAction SilentlyContinue
   & $node "scripts\copy-pdfjs-assets.mjs" *>> $log
   Use-PublishableKey
+  $logStart = if (Test-Path $log) { (Get-Item $log).Length } else { 0 }
   $env:NEXT_DIST_DIR = $target
   & $node $next build *>> $log
   $buildExit = $LASTEXITCODE
@@ -99,6 +114,7 @@ try {
   if ($buildExit -ne 0 -or -not (Test-Path (Join-Path $web "$target\BUILD_ID"))) {
     Remove-Item (Join-Path $web $target) -Recurse -Force -ErrorAction SilentlyContinue
     Restore-Key
+    Log-BuildErrors $logStart
     Set-Status "failed" "The new website did not build (see update.log). Nothing was changed: the site is still running $live."
     exit 1
   }

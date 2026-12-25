@@ -60,8 +60,8 @@ Last updated: 2026-12-24 (plan for the cloud move). Next: `docs/PLAN-CLOUD-MOVE.
 - **Phase 1 started 2026-12-24** (made-up data, nothing online): local trial of the website in the Workers runtime (branch `phase1-cloudflare-trial`) and a 100 MB
   upload test (`phase1-upload-trial`), both by agents in the same session. **MLM stays on beta; `printio.app` is for new schools, side by side (owner): `docs/PLAN-MANY-SCHOOLS.md`, with the all-schools dashboard.**
   Dashboard step D1 (looking only) is in the code. Migration 0066 is on the live database and the owner's account is the first Owner
-  (2026-12-25, with their yes). The owner's Update server on 2026-12-25 00:31 UTC FAILED at the website build ("did not build"; the old site keeps running). The same
-  upgrade builds fine here on Linux (old build in `.next-blue`, new in `.next-green`), so the PC's `C:\ProgramData\Printio\WebUpdate\update.log` is needed; asked for.
+  (2026-12-25, with their yes). The owner's Update server on 2026-12-25 00:31 UTC failed at the website build (the old site kept running). Cause, recreated here:
+  leftover `apps/web/.next/types` of the very first build named pages that 0066's version moved. `update-web.ps1` now clears it and repeats the error at the end of its log.
   Left: a working Update server, then the owner opens `/platform` at once and sets up the authenticator app. A school added there has no way to get its first admin until D2.
   Upload trial is in `tools/upload-spike` (README has the owner's steps); PC result 2026-12-24: everything OK, 105 MB in 4.1 s.
   The owner's laptop could not open the page (reason not known yet); phone and school Chromebook not tried yet.
