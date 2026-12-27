@@ -4,13 +4,17 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowDown, ArrowUp, BookOpen, FileText, Link2, Plus, Trash2 } from "lucide-react";
-import { Button, Checkbox, Field, FormError, Input, Segmented, Textarea } from "@/components/ui";
+import { Button, Checkbox, Collapsible, Field, FormError, Input, Segmented, Textarea } from "@/components/ui";
 import { PagePicker } from "@/components/print/PagePicker";
 import { precheckSelectedFile } from "@/lib/pdf/client-precheck";
 import { putBuiltBooklet } from "@/lib/booklet/handoff";
 import { builderPrintUrl, type SheetChoice } from "@/lib/booklet/builder-params";
 import { clearDraft, readDraft, saveDraft, type DraftSource } from "@/lib/booklet/draft";
 import { clearCart, readCart, type CartItem } from "@/lib/library/cart";
+import { sendSources, type SentPaths } from "@/lib/booklet/send-sources";
+import { percent, type UploadProgress } from "@/lib/files/upload-protocol";
+import { withReason } from "@/lib/ui/error-reason";
+import { createUploadSlotAction } from "@/app/(dashboard)/print/stage-upload-action";
 import { importLinkAction } from "@/app/(dashboard)/print/import-link-action";
 import { buildBookletAction } from "@/app/(dashboard)/print/booklet/actions";
 
@@ -25,6 +29,9 @@ const nameFromFile = (n: string) => n.replace(/\.pdf$/i, "").replace(/_+/g, " ")
 const FONT_KEY = "printio.daily.hebrewFont";
 const TITLE_FONT_KEY = "printio.daily.titleFont";
 const LATIN_FONT_KEY = "printio.daily.latinFont";
+// Off until switched on, then remembered in this browser.
+const COVER_KEY = "printio.booklet.cover";
+const CONTENTS_KEY = "printio.booklet.contents";
 
 const readChoice = (key: string, allowed: string[], fallback: string): string => {
   try {
@@ -85,8 +92,8 @@ export function BookletBuilder({
   const [title, setTitle] = useState(() => readDraft()?.title ?? "");
   const [description, setDescription] = useState(() => readDraft()?.description ?? "");
   const [direction, setDirection] = useState<"ltr" | "rtl">(() => readDraft()?.direction ?? "ltr");
-  const [cover, setCover] = useState(() => readDraft()?.cover ?? true);
-  const [contents, setContents] = useState(() => readDraft()?.contents ?? true);
+  const [cover, setCover] = useState(() => readDraft()?.cover ?? readChoice(COVER_KEY, ["on"], "") === "on");
+  const [contents, setContents] = useState(() => readDraft()?.contents ?? readChoice(CONTENTS_KEY, ["on"], "") === "on");
   const [sponsorLine, setSponsorLine] = useState(() => readDraft()?.sponsorLine ?? "");
   const [backPage, setBackPage] = useState(() => readDraft()?.backPage ?? true);
   const [sheet, setSheet] = useState<SheetChoice>(() => readDraft()?.sheet ?? "letter");
@@ -100,6 +107,8 @@ export function BookletBuilder({
   const [error, setError] = useState<string | undefined>();
   const [adding, startAdd] = useTransition();
   const [building, startBuild] = useTransition();
+  const [upload, setUpload] = useState<UploadProgress | null>(null);
+  const sent = useRef<SentPaths>(new WeakMap());
   const [picking, setPicking] = useState<number | null>(null);
   const [libraryProgress, setLibraryProgress] = useState<{ done: number; total: number } | null>(null);
 
@@ -118,12 +127,16 @@ export function BookletBuilder({
     } catch {
       throw new Error(`"${file.name}" could not be read as a PDF.`);
     }
-    setSources((cur) => [...cur, { id: nextId.current++, title: title || nameFromFile(file.name), file, bytes, totalPages, pages, credit }]);
+    // A copy in memory: the picked file on disk may change or be moved before Build is pressed.
+    const copy = new File([bytes], file.name, { type: "application/pdf", lastModified: file.lastModified });
+    setSources((cur) => [...cur, { id: nextId.current++, title: title || nameFromFile(file.name), file: copy, bytes, totalPages, pages, credit }]);
   }
 
   /** Files picked in the library: fetched one after another through the same safe link import as a pasted link. */
   async function importFromLibrary(items: CartItem[]) {
     const failed: string[] = [];
+    // The library's "Courtesy of ..." line is printed on the contents page.
+    if (items.some((item) => item.credit)) setContents(true);
     for (const [i, item] of items.entries()) {
       setLibraryProgress({ done: i, total: items.length });
       try {
@@ -207,7 +220,6 @@ export function BookletBuilder({
   function build(event: React.FormEvent) {
     event.preventDefault();
     setError(undefined);
-    if (!title.trim()) return setError("Give the booklet a name.");
     if (sources.length === 0) return setError("Add at least one file.");
     startBuild(async () => {
       const data = new FormData();
@@ -223,12 +235,14 @@ export function BookletBuilder({
       if (latinFontId) data.set("latinFontId", latinFontId);
       data.set("count", String(sources.length));
       sources.forEach((s, i) => {
-        data.set(`file-${i}`, s.file);
         data.set(`title-${i}`, s.title);
         data.set(`pages-${i}`, s.pages);
         data.set(`credit-${i}`, s.credit);
       });
       try {
+        const sending = await sendSources(data, sources.map((s) => s.file), sent.current, { getSlot: createUploadSlotAction, onProgress: setUpload });
+        setUpload(null);
+        if (!sending.ok) return setError(sending.error);
         const result = await buildBookletAction(data);
         if (result.error || !result.built) return setError(result.error ?? "Something went wrong. Try again.");
         const got = await fetchBuiltBooklet(result.built.signedUrl);
@@ -236,13 +250,15 @@ export function BookletBuilder({
         putBuiltBooklet(new File([got.blob], result.built.fileName, { type: "application/pdf", lastModified: Date.now() }));
         clearDraft();
         router.push(builderPrintUrl(direction, sheet));
-      } catch {
-        setError("The connection dropped while building the booklet. Nothing was printed. Try again.");
+      } catch (e) {
+        setUpload(null);
+        setError(withReason("Printio could not build the booklet. Nothing was printed. Try again.", e));
       }
     });
   }
 
   const busy = adding || building;
+  const extras = [cover && "cover", contents && "contents", backPage && sponsorLine.trim() && "sponsor line"].filter(Boolean);
   return (
     <form onSubmit={build} className="space-y-6">
       <section className="space-y-3">
@@ -331,12 +347,9 @@ export function BookletBuilder({
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-base font-semibold">2. Name it</h2>
-        <Field label="Booklet name" htmlFor="b-title">
-          <Input id="b-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} disabled={building} autoComplete="off" />
-        </Field>
-        <Field label="Description (optional)" htmlFor="b-desc" help="Shown under the name on the cover.">
-          <Textarea id="b-desc" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={600} rows={3} disabled={building} />
+        <h2 className="text-base font-semibold">2. Build it</h2>
+        <Field label="Booklet name (optional)" htmlFor="b-title">
+          <Input id="b-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} disabled={building} autoComplete="off" placeholder={sources[0]?.title} />
         </Field>
         <Segmented
           label="Reads from"
@@ -364,11 +377,16 @@ export function BookletBuilder({
               : "Each page is shrunk to half a letter sheet, folded and stitched. The usual choice."
           }
         />
+        <Collapsible id="booklet-extras" title="Cover, contents and fonts" summary={extras.length > 0 ? `On: ${extras.join(", ")}` : "Optional. Nothing is added unless you switch it on."}>
+        <div className="space-y-4">
         <div>
-          <Checkbox label="Cover page" description="The name and description on the first page." checked={cover} onChange={(e) => setCover(e.target.checked)} disabled={building} />
-          <Checkbox label="Contents page" description="Each file with the page it starts on." checked={contents} onChange={(e) => setContents(e.target.checked)} disabled={building} />
+          <Checkbox label="Cover page" description="The name and description on the first page." checked={cover} onChange={(e) => { setCover(e.target.checked); saveChoice(COVER_KEY, e.target.checked ? "on" : ""); }} disabled={building} />
+          <Checkbox label="Contents page" description="Each file with the page it starts on." checked={contents} onChange={(e) => { setContents(e.target.checked); saveChoice(CONTENTS_KEY, e.target.checked ? "on" : ""); }} disabled={building} />
           <Checkbox label="Credit on the back page" description="A small 'Courtesy of ...' line on the last page. It only uses a page the booklet needs anyway, so it never adds paper." checked={backPage} onChange={(e) => setBackPage(e.target.checked)} disabled={building} />
         </div>
+        <Field label="Description (optional)" htmlFor="b-desc" help="Shown under the name on the cover.">
+          <Textarea id="b-desc" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={600} rows={3} disabled={building || !cover} />
+        </Field>
         {hebrewFonts.length > 0 && (
           <Field label="Hebrew font" htmlFor="b-font" help="Used for Hebrew on the cover, contents and back pages. The pages of your own files keep their own fonts. Admins add fonts under Admin, Fonts.">
             <select
@@ -439,15 +457,11 @@ export function BookletBuilder({
         <Field label="Sponsor line (optional)" htmlFor="b-sponsor" help="One short line printed small on the back page, above the credit. For example: In honor of the Smith family.">
           <Input id="b-sponsor" value={sponsorLine} onChange={(e) => setSponsorLine(e.target.value)} maxLength={200} disabled={building || !backPage} autoComplete="off" />
         </Field>
-        <div>
         </div>
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold">3. Build</h2>
+        </Collapsible>
         <p className="text-sm text-[var(--color-muted)]">Printio combines the files and takes you to the Print screen with the booklet switched on. Nothing prints until you press Print there.</p>
         <FormError message={error} />
-        <Button type="submit" pending={building} pendingLabel="Building your booklet..." disabled={adding}>
+        <Button type="submit" pending={building} pendingLabel={upload ? (upload.resuming ? "Connection dropped - resuming..." : `Uploading... ${percent(upload)}%`) : "Building your booklet..."} disabled={adding}>
           Build booklet
         </Button>
       </section>

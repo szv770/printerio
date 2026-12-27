@@ -15,6 +15,7 @@ vi.mock("@/lib/auth/session", () => ({ requireSessionOrRedirect: () => requireSe
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
 const uploads: Array<{ path: string; size: number }> = [];
+const stored = new Map<string, Blob>();
 let rateOk = true;
 let uploadError: { message: string } | null = null;
 const db = {
@@ -26,6 +27,8 @@ const db = {
         uploads.push({ path, size: bytes.byteLength });
         return { error: uploadError };
       },
+      size: async (path: string) => stored.get(path)?.size ?? null,
+      download: async (path: string) => ({ data: stored.get(path) ?? null, error: null }),
       createSignedUrl: async (path: string) => ({ data: { signedUrl: `https://files.test/${path}?t=1` }, error: null }),
     }),
   },
@@ -103,12 +106,28 @@ describe("buildBookletAction", () => {
   });
 
   it("passes the assembler's plain messages through, and stores nothing", async () => {
-    expect((await buildBookletAction(await form({ title: "  " }))).error).toMatch(/name/i);
     expect((await buildBookletAction(await form({ "pages-0": "1-9" }))).error).toMatch(/"Sicha 1"/);
     const notPdf = await form();
     notPdf.set("file-0", new File([new TextEncoder().encode("hello")], "x.pdf", { type: "application/pdf" }));
     expect((await buildBookletAction(notPdf)).error).toMatch(/could not be read as a PDF/);
     expect(uploads).toHaveLength(0);
+  });
+
+  it("needs no name: the first file's name is used", async () => {
+    const res = await buildBookletAction(await form({ title: "  " }));
+    expect(res.error).toBeUndefined();
+    expect(res.built!.fileName).toBe("Sicha 1.pdf");
+  });
+
+  it("takes files that were uploaded first, and only this person's own", async () => {
+    const id = "11111111-2222-4333-8444-555555555555";
+    stored.set(`gateway-intake/u1/${id}.pdf`, await pdfFile("s.pdf", 3));
+    stored.set(`gateway-intake/u2/${id}.pdf`, await pdfFile("s.pdf", 3));
+    const own = await form({ "staged-1": `gateway-intake/u1/${id}.pdf` });
+    own.delete("file-1");
+    expect((await buildBookletAction(own)).built).toMatchObject({ pageCount: 6 });
+    const other = await form({ "staged-1": `gateway-intake/u2/${id}.pdf` });
+    expect((await buildBookletAction(other)).error).toMatch(/"Sicha 2": Your file didn't finish uploading/);
   });
 
   it("builds a Hebrew booklet with a Hebrew title and a safe file name", async () => {

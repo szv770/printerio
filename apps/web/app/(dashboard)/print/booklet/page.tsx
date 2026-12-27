@@ -28,7 +28,7 @@ export default async function BookletBuilderPage() {
 
   return (
     <main className="mx-auto max-w-2xl px-4 py-6 sm:py-10">
-      <PageHeader title="Make a booklet" description="Combine several PDFs into one booklet with a cover and contents page. You check it and print on the next screen." />
+      <PageHeader title="Make a booklet" description="Add your PDFs and press Build. You check it and print on the next screen." />
       <BookletBuilder maxUploadBytes={settings?.max_upload_size_bytes ?? DEFAULT_MAX_UPLOAD_BYTES} fonts={fonts} englishFonts={ENGLISH_FONT_CHOICES} />
     </main>
   );

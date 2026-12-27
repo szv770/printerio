@@ -9,7 +9,9 @@ import { DISK_FULL_MESSAGE, fileBucket } from "@/lib/files/store";
 import { logger } from "@/lib/logger";
 import { canUseLinks } from "@/lib/sources/access";
 import { checkFontChoiceIds, loadFontChoices } from "@/lib/booklet/custom-font";
-import { assembleBooklet, BuilderError, MAX_SOURCES, type BuilderSource } from "@/lib/booklet/assemble";
+import { assembleBooklet, BuilderError, MAX_SOURCES, MAX_TITLE_LENGTH, type BuilderSource } from "@/lib/booklet/assemble";
+import { MAX_TOTAL_BYTES, TOO_LARGE_TOGETHER } from "@/lib/booklet/send-sources";
+import { loadStagedPdf } from "@/lib/jobs/staged-upload";
 import type { Direction } from "@/lib/booklet/bidi";
 
 export interface BuildBookletResult {
@@ -21,8 +23,6 @@ export interface BuildBookletResult {
 const WINDOW_SECONDS = 10 * 60;
 const MAX_PER_WINDOW = 10;
 const SIGNED_URL_SECONDS = 300;
-/** All the files of one booklet together (the Server Action body limit is 100 MB). */
-const MAX_TOTAL_BYTES = 90 * 1024 * 1024;
 
 const text = (formData: FormData, name: string) => {
   const v = formData.get(name);
@@ -40,8 +40,8 @@ function safeFileName(title: string): string {
  * weekly cleanup) and the browser downloads it and hands it to the normal Print form, where the preview, the blank pages
  * note, the printer, finishing and the printing rules all work as for any upload. Admins, and people an admin switched early tools on for.
  *
- * Form fields: title, description, direction ("ltr" | "rtl"), cover/contents ("on"), count, then for each file i:
- * file-i (the PDF), title-i, pages-i (typed range, blank = all), credit-i. Optional fonts: fontId (uploaded Hebrew font), titleFontId
+ * Form fields: title (blank = the first file's name), description, direction ("ltr" | "rtl"), cover/contents ("on"), count, then for each file i:
+ * file-i (the PDF) or staged-i (its path when it was uploaded first, lib/booklet/send-sources.ts), title-i, pages-i (typed range, blank = all), credit-i. Optional fonts: fontId (uploaded Hebrew font), titleFontId
  * (uploaded Hebrew title font), latinFontId (a bundled English font id, or an uploaded font with English letters).
  */
 export async function buildBookletAction(formData: FormData): Promise<BuildBookletResult> {
@@ -71,15 +71,24 @@ export async function buildBookletAction(formData: FormData): Promise<BuildBookl
   const sources: BuilderSource[] = [];
   let total = 0;
   for (let i = 0; i < count; i++) {
-    const file = formData.get(`file-${i}`);
     const label = text(formData, `title-${i}`).trim() || `File ${i + 1}`;
-    if (!(file instanceof File) || file.size === 0) return { error: `"${label}" is missing its file. Add it again.` };
-    if (file.size > maxFileBytes) return { error: `"${label}" is larger than the ${Math.round(maxFileBytes / (1024 * 1024))} MB limit.` };
-    total += file.size;
-    if (total > MAX_TOTAL_BYTES) return { error: "These files are too large to combine in one go. Use fewer pages or fewer files." };
+    const staged = text(formData, `staged-${i}`);
+    let bytes: Uint8Array;
+    if (staged) {
+      const loaded = await loadStagedPdf(session.userId, staged, maxFileBytes);
+      if (!loaded.ok) return { error: `"${label}": ${loaded.error}` };
+      bytes = loaded.bytes;
+    } else {
+      const file = formData.get(`file-${i}`);
+      if (!(file instanceof File) || file.size === 0) return { error: `"${label}" is missing its file. Add it again.` };
+      if (file.size > maxFileBytes) return { error: `"${label}" is larger than the ${Math.round(maxFileBytes / (1024 * 1024))} MB limit.` };
+      bytes = new Uint8Array(await file.arrayBuffer());
+    }
+    total += bytes.byteLength;
+    if (total > MAX_TOTAL_BYTES) return { error: TOO_LARGE_TOGETHER };
     sources.push({
       title: label,
-      bytes: new Uint8Array(await file.arrayBuffer()),
+      bytes,
       pageRange: text(formData, `pages-${i}`),
       credit: text(formData, `credit-${i}`),
     });
@@ -92,7 +101,8 @@ export async function buildBookletAction(formData: FormData): Promise<BuildBookl
   const fonts = await loadFontChoices(db, session.membership.organization_id, fontChoice);
   if (!fonts.ok) return { error: fonts.message };
 
-  const title = text(formData, "title");
+  // No name typed: the first file's name is used.
+  const title = text(formData, "title").trim() || sources[0]!.title.slice(0, MAX_TITLE_LENGTH);
   let result;
   try {
     result = await assembleBooklet({
