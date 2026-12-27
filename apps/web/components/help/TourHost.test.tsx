@@ -37,20 +37,21 @@ function Home({ path = "/home" }: { path?: string }) {
 }
 
 describe("guided tour", () => {
-  it("is switched off in the code and never starts or offers itself", () => {
-    expect(TOUR_ENABLED).toBe(false);
+  it("is switched on in the code: offers itself, but starts only when asked", () => {
+    expect(TOUR_ENABLED).toBe(true);
     vi.unstubAllEnvs();
-    setTourStep(0);
     render(
       <>
         <Home />
-        <TourOffer userId="u1" />
+        <TourOffer userId="u-new" />
       </>,
     );
     later();
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.queryByText("Show me around")).toBeNull();
-    expect(readTourStep()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show me around" }));
+    later();
+    expect(screen.getByRole("dialog", { name: "Tour" })).toBeTruthy();
+    expect(screen.queryByText("New here?")).toBeNull();
   });
 
   it("offers once, and No thanks is remembered", () => {

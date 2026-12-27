@@ -3,11 +3,11 @@
  */
 
 /**
- * The guided tour is OFF until the owner has looked at every step (the old one, switched off on 2026-10-25, started by
- * itself and covered things). While false nothing offers, starts or resumes a tour.
+ * The guided tour is on since the owner saw its pictures and said yes (2026-12-27). The old one, switched off on
+ * 2026-10-25, started by itself and covered things. While false nothing offers, starts or resumes a tour.
  * To look at it on a developer machine: NEXT_PUBLIC_PRINTIO_TOUR=1 with `next dev`.
  */
-export const TOUR_ENABLED: boolean = false;
+export const TOUR_ENABLED: boolean = true;
 
 export function tourEnabled(): boolean {
   return TOUR_ENABLED || (process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_PRINTIO_TOUR === "1");
@@ -67,6 +67,7 @@ export const HELP_TOPICS = {
     { q: "How do I set up my phone?", a: "Press Set up this phone, or Set up this computer, and follow the pictures. For another one, press I'm setting up something else." },
     { q: "Nothing printed.", a: "Look in My jobs. If your file is there, open it to see why. If it is not there, it never arrived: try another Wi-Fi, or print from this website." },
     { q: "How do I share a file to Printio on Android?", a: "Install Printio from Chrome first: open the menu, then Install app. Then open your file, press Share and choose Printio. If the file does not arrive, remove Printio from the phone and install it again." },
+    { q: "Printio is not in the Share list on my phone.", a: "Printio is probably only a shortcut: its icon then has a small Chrome badge. This happens when the phone has a filter. Ask the filter company to allow webapk.googleapis.com, then remove Printio and install it again from Chrome." },
   ],
   overview: [
     { q: "What do I set up first?", a: "Follow Finish setting up at the top of the Overview page, from the top down." },
