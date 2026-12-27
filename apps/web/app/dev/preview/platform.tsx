@@ -2,6 +2,8 @@ import { PlatformFrame } from "@/app/platform/PlatformFrame";
 import { SchoolView, SchoolsView } from "@/app/platform/views";
 import { TwoStepForm } from "@/app/platform/two-step/TwoStepForm";
 import { loadOverview, loadSchool, type PlatformReader } from "@/lib/platform/status";
+import { WarningsSection } from "@/app/platform/(console)/schools/[schoolId]/WarningsSection";
+import type { SchoolWarning, SchoolWarnings, WatchState } from "@/lib/platform/warnings";
 
 /** Made-up schools for the platform dashboard, run through the real loaders. */
 const now = new Date();
@@ -47,7 +49,35 @@ const reader: PlatformReader = {
   },
 };
 
-export async function PlatformPreview({ page }: { page: "schools" | "school" | "twostep" }) {
+const jev = { calls: 7, failed: 1, tokens: 12_400 };
+const WATCH: Record<string, WatchState> = {
+  ok: { state: "ok", lastRunAt: ago(3), jev },
+  late: { state: "ok", lastRunAt: ago(140), jev },
+  never: { state: "ok", lastRunAt: null, jev: { calls: 0, failed: 0, tokens: 0 } },
+  off: { state: "off" },
+  error: { state: "error" },
+};
+
+const warning = (over: Partial<SchoolWarning>): SchoolWarning => ({
+  id: "w1", name: "Print server offline", team: true, openedAt: ago(190), solvedAt: null, closed: false, facts: ["1 print server, none answering"], lastSeenAt: ago(190),
+  decidedBy: "A fixed rule", toldAt: ago(180), taken: null, ...over,
+});
+const WARNINGS: Record<string, SchoolWarnings> = {
+  ok: {
+    state: "ok",
+    open: [
+      warning({}),
+      warning({ id: "w2", name: "Many prints failing", lastSeenAt: null, decidedBy: "Jev: 83% that a developer is needed", facts: ["5 prints failed in 3 hours", "2 prints worked in 3 hours", "The print computer could not send it to the printer (4)"], taken: { at: ago(20), by: "Pat Levine" } }),
+      warning({ id: "w3", name: "Printer needs someone", team: false, lastSeenAt: null, toldAt: null, facts: ["1 printer in trouble", "1 with a paper jam"] }),
+      warning({ id: "w4", name: "Prints stuck", lastSeenAt: null, toldAt: null, decidedBy: "Not clear, so you were told", facts: ["4 prints stuck for over 30 minutes"] }),
+    ],
+    solved: [warning({ id: "w5", name: "Update failed", lastSeenAt: null, facts: ["The last website update failed"], openedAt: ago(3000), solvedAt: ago(2800) })],
+  },
+  none: { state: "ok", open: [], solved: [] },
+  error: { state: "error" },
+};
+
+export async function PlatformPreview({ page, variant = "ok" }: { page: "schools" | "school" | "twostep"; variant?: string }) {
   if (page === "twostep") {
     return (
       <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-4 px-4 py-8">
@@ -58,8 +88,20 @@ export async function PlatformPreview({ page }: { page: "schools" | "school" | "
   }
   if (page === "school") {
     const result = await loadSchool(reader, id(2), now);
-    return <PlatformFrame role="super_admin">{result.state === "ok" && <SchoolView school={result.school} now={now} />}</PlatformFrame>;
+    return (
+      <PlatformFrame role="super_admin">
+        {result.state === "ok" && (
+          <SchoolView school={result.school} now={now} warnings={<WarningsSection schoolId={id(2)} warnings={WARNINGS[variant] ?? WARNINGS.ok!} canTake />} />
+        )}
+      </PlatformFrame>
+    );
   }
   const result = await loadOverview(reader, now);
-  return <PlatformFrame role="super_admin">{result.state === "ok" && <SchoolsView schools={result.schools} now={now} />}</PlatformFrame>;
+  const watch = WATCH[variant] ?? WATCH.ok!;
+  const warnings = watch.state === "ok" ? { [id(2)]: ["Print server offline", "Many prints failing"] } : {};
+  return (
+    <PlatformFrame role="super_admin">
+      {result.state === "ok" && <SchoolsView schools={result.schools} now={now} watch={watch} warnings={warnings} />}
+    </PlatformFrame>
+  );
 }

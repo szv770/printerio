@@ -35,9 +35,14 @@ export default async function PreviewPage({
   const { section = "admin", path, shell, variant, side } = await searchParams;
   switch (section) {
     case "platform":
-      return <PlatformPreview page="schools" />;
+      return <PlatformPreview page="schools" variant={variant} />;
     case "platformschool":
-      return <PlatformPreview page="school" />;
+      return <PlatformPreview page="school" variant={variant} />;
+    // ?variant=told|taken|school|solved
+    case "warnings":
+      return <AdminHomeSection variant="clear" warnings={variant ?? "told"} />;
+    case "warningsbusy":
+      return <AdminHomeSection warnings={variant ?? "told"} />;
     case "platformtwostep":
       return <PlatformPreview page="twostep" />;
     case "wizard":

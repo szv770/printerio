@@ -17,6 +17,9 @@ import { SetupCard } from "@/components/home/SetupCard";
 import { TourOffer } from "@/components/help/TourOffer";
 import { readDiskSpace } from "@/lib/files/disk-space";
 import { REQUEST_DAYS } from "@/lib/support/levels";
+import { EarlyWarnings } from "@/components/home/EarlyWarnings";
+import { loadAdminWarningRows } from "@/lib/health/admin-rows";
+import { adminWarnings } from "@/lib/health/warnings";
 
 const RECENT_LIMIT = 8;
 const ACTIVE_LIMIT = 8;
@@ -169,6 +172,9 @@ export default async function AdminOverviewPage() {
     supportRequest: supportRes?.data?.[0] ?? null,
   });
 
+  // Early warnings (0069): org admins only, above "Needs attention", which then leaves out what they already say.
+  const warnings = adminWarnings(isOrgAdmin ? await loadAdminWarningRows(supabase, orgId, now) : [], attention, now);
+
   const rightNow = buildRightNow({
     now,
     agents,
@@ -222,8 +228,10 @@ export default async function AdminOverviewPage() {
       />
       <TourOffer userId={session.userId} />
       {showSetup && <SetupCard steps={steps} />}
+      <EarlyWarnings notes={warnings.notes} solved={warnings.solved} />
       <div data-tour="admin-overview-stats">
-        <NeedsAttention items={attention} />
+        {/* No "All clear" under an open warning. */}
+        {(warnings.attention.length > 0 || warnings.notes.length === 0) && <NeedsAttention items={warnings.attention} />}
       </div>
       <RightNow rows={rightNow} />
       {/* Phones only: from md up the sidebar's Print button is the one Print entry (design plan: no duplicates). */}

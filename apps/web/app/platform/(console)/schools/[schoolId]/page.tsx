@@ -13,6 +13,8 @@ import { ReadProblem, SchoolView } from "../../../views";
 import { SetupProgress, SupportPanel, type SupportStatus } from "./SupportPanel";
 import { PauseControl } from "./pause/PauseControl";
 import { loadSchoolPause } from "@/lib/platform/pause";
+import { loadSchoolWarnings } from "@/lib/platform/warnings";
+import { WarningsSection } from "./WarningsSection";
 
 export default async function SchoolPage({ params }: { params: Promise<{ schoolId: string }> }) {
   const session = await platformPage();
@@ -59,9 +61,15 @@ export default async function SchoolPage({ params }: { params: Promise<{ schoolI
     }
   }
 
+  const warnings = await loadSchoolWarnings(db, result.school.id, now);
+
   return (
     <div className="flex flex-col gap-6">
-      <SchoolView school={await protectNames(db, result.school)} now={now} />
+      <SchoolView
+        school={await protectNames(db, result.school)}
+        now={now}
+        warnings={<WarningsSection schoolId={result.school.id} warnings={warnings} canTake={gate.ok} />}
+      />
       {pause && <PauseControl schoolId={result.school.id} pause={pause} />}
       <SetupProgress steps={progress} />
       <SupportPanel schoolId={result.school.id} status={status} now={now} />

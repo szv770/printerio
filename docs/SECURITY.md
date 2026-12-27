@@ -24,6 +24,7 @@ Written for the owner. No jargon. Last reviewed 2026-10-26 (two independent read
 - The booklet builder refuses files over 500 pages or booklets over 1000 pages.
 - Link import and the library can only reach public websites (internal addresses are blocked, redirects re-checked); the library only talks to mafteiach.app.
 - Secrets are not in the code. Device addresses are random, and only a hash is stored.
+- Early warnings (migration 0069, tested on a test database only, not applied live yet): a school's admin reads only their own school's warnings; the website server can only record "I'm on it"; the watcher signs in as `printio_watch`, which can call the functions of the schema `watch` and read or write no table.
 
 ## "Could someone use the website to hack the print computer and reach the whole network?"
 
