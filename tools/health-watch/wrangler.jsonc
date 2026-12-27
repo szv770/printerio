@@ -1,0 +1,22 @@
+{
+  // Early warnings: looks every five minutes and emails the owner. How-to: docs/early-warnings.md
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "printio-watch",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-20",
+  "compatibility_flags": ["nodejs_compat"],
+  // No public address at all: this Worker only runs on its timer.
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "vars": { "ALERT_FROM": "alerts@printio.app", "DASHBOARD_URL": "https://beta.printio.app" },
+  // apps/web/lib/job-failure.ts is imported as it is; this gives it the three things it takes from packages/shared.
+  "alias": { "@printio/shared": "./src/shared-bridge.ts" },
+  "send_email": [{ "name": "EMAIL" }],
+  // Hyperdrive holds the database password and verifies Supabase's certificate against Supabase's own CA (a Worker's
+  // own sockets only trust public CAs). Query caching must stay OFF. setup.sh puts the real id in wrangler.deploy.jsonc.
+  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" }],
+  "durable_objects": { "bindings": [{ "name": "WATCH", "class_name": "Watch" }] },
+  "exports": { "Watch": { "type": "durable-object", "storage": "sqlite" } }
+}
