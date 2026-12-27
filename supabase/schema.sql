@@ -4532,7 +4532,7 @@ $$;
 create or replace function watch.mail_due()
 returns jsonb language sql stable security definer set search_path = '' as $$
   select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-      'id', d.id, 'school', d.name, 'timezone', d.timezone, 'kind', d.kind, 'decided_by', d.decided_by,
+      'id', d.id, 'school_id', d.organization_id, 'school', d.name, 'timezone', d.timezone, 'kind', d.kind, 'decided_by', d.decided_by,
       'developer_chance', d.developer_chance, 'facts', d.facts, 'opened_at', d.opened_at, 'solved_at', d.solved_at)
     order by d.opened_at desc), '[]'::jsonb)
   from (
@@ -4541,6 +4541,8 @@ returns jsonb language sql stable security definer set search_path = '' as $$
     join public.organizations o on o.id = h.organization_id
     left join public.organization_settings s on s.organization_id = o.id
     where h.audience = 'team'
+      and not exists (select 1 from public.school_pauses z where z.organization_id = h.organization_id)
+      and not exists (select 1 from public.support_settings t where t.organization_id = h.organization_id and not t.look_enabled)
       and ((h.told_at is null and h.solved_at is null) or (h.told_at is not null and h.solved_at is not null and h.solved_told_at is null))
     order by h.opened_at desc limit 50) d
 $$;
@@ -4574,9 +4576,14 @@ returns void language sql volatile security definer set search_path = '' as $$
   where id
 $$;
 
--- End of a look. Solved problems are kept for 90 days.
+-- End of a look. Solved problems are kept for 90 days. A school that was paused or turned Look only off is no longer
+-- looked at, so what was open there is closed without a "Solved" mail.
 create or replace function watch.finish()
 returns void language sql volatile security definer set search_path = '' as $$
+  update public.health_problems h set solved_at = now(), solved_told_at = now()
+  where h.solved_at is null
+    and (exists (select 1 from public.school_pauses z where z.organization_id = h.organization_id)
+      or exists (select 1 from public.support_settings t where t.organization_id = h.organization_id and not t.look_enabled));
   delete from public.health_problems where solved_at < now() - interval '90 days';
   update public.health_watch set last_run_at = now() where id;
 $$;
