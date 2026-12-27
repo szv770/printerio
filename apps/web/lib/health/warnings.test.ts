@@ -6,7 +6,7 @@ const now = new Date("2026-03-10T12:00:00Z");
 const ago = (min: number) => new Date(now.getTime() - min * 60_000).toISOString();
 let n = 0;
 const row = (over: Partial<WarningRow> = {}): WarningRow => ({
-  id: `p${++n}`, kind: "server_offline", audience: "team", opened_at: ago(60), last_seen_at: ago(1), solved_at: null, told_at: null, taken_at: null, ...over,
+  id: `p${++n}`, kind: "server_offline", audience: "team", opened_at: ago(60), last_seen_at: ago(1), solved_at: null, told_at: null, solved_told_at: null, taken_at: null, ...over,
 });
 const item = (id: AttentionItem["id"], note = ""): AttentionItem => ({ id, severity: "danger", title: id, note, href: "/x", action: "Check" });
 
@@ -45,6 +45,8 @@ describe("what a school's admin reads", () => {
     const solved = (over: Partial<WarningRow>) => adminWarnings([row({ solved_at: ago(30), told_at: ago(50), ...over })], [], now).solved.map((s) => s.text);
     expect(solved({})).toEqual(["Solved: your print server is back."]);
     expect(solved({ told_at: null })).toEqual([]);
+    // Closed because the school was no longer watched: nothing was fixed.
+    expect(solved({ solved_told_at: ago(30) })).toEqual([]);
     expect(solved({ audience: "school" })).toEqual([]);
     expect(solved({ solved_at: ago(60 * 25) })).toEqual([]);
     expect(adminWarnings([row({ solved_at: ago(30), told_at: ago(50) }), row()], [], now).solved).toEqual([]);

@@ -25,7 +25,7 @@ describe("the admin's notes", () => {
 });
 
 const warning = (over: Partial<SchoolWarning> = {}): SchoolWarning => ({
-  id: "p1", name: "Print server offline", team: true, openedAt: "2026-03-10T11:00:00Z", solvedAt: null, facts: [], lastSeenAt: null,
+  id: "p1", name: "Print server offline", team: true, openedAt: "2026-03-10T11:00:00Z", solvedAt: null, closed: false, facts: [], lastSeenAt: null,
   decidedBy: "A fixed rule", toldAt: null, taken: null, ...over,
 });
 const show = (w: SchoolWarning, canTake = true) =>

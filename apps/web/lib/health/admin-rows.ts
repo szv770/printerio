@@ -16,7 +16,7 @@ export async function loadAdminWarningRows(
   const [rows, look] = await Promise.all([
     supabase
       .from("health_problems")
-      .select("id, kind, audience, opened_at, last_seen_at, solved_at, told_at, taken_at")
+      .select("id, kind, audience, opened_at, last_seen_at, solved_at, told_at, solved_told_at, taken_at")
       .eq("organization_id", organizationId)
       .or(`solved_at.is.null,solved_at.gte.${dayAgo}`)
       .order("opened_at", { ascending: false })

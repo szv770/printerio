@@ -59,7 +59,7 @@ const WATCH: Record<string, WatchState> = {
 };
 
 const warning = (over: Partial<SchoolWarning>): SchoolWarning => ({
-  id: "w1", name: "Print server offline", team: true, openedAt: ago(190), solvedAt: null, facts: ["1 print server, none answering"], lastSeenAt: ago(190),
+  id: "w1", name: "Print server offline", team: true, openedAt: ago(190), solvedAt: null, closed: false, facts: ["1 print server, none answering"], lastSeenAt: ago(190),
   decidedBy: "A fixed rule", toldAt: ago(180), taken: null, ...over,
 });
 const WARNINGS: Record<string, SchoolWarnings> = {

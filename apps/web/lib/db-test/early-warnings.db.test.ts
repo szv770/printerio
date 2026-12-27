@@ -129,6 +129,8 @@ describe("what the watcher does", () => {
   });
 
   it("owes one mail for a new team problem and one once it is solved; solving frees the kind", async () => {
+    // The shared fixture pauses both schools; no mail is owed for a paused one.
+    await fx.admin(`delete from school_pauses`);
     const id = await report(B.org, "update_failed", "team", "rule");
     const due = async () => (await one<{ id: string }[]>(`select watch.mail_due() as v`)).map((d) => d.id);
     expect(await due()).toContain(id);
@@ -165,5 +167,35 @@ describe("what the watcher does", () => {
     await fx.admin(`insert into support_settings (organization_id, look_enabled) values ($1, false)`, [B.org]);
     await fx.pg.exec("alter table support_settings enable trigger user");
     expect(await names()).toEqual([A.org]);
+  });
+
+  it("owes no mail for a paused or closed school, and finish closes what was open there without a Solved", async () => {
+    await fx.admin(`delete from school_pauses`);
+    await fx.admin(`delete from support_settings`);
+    await fx.admin(`delete from health_problems`);
+    const a = await report(A.org, "server_offline", "team", "rule");
+    const b = await report(B.org, "server_offline", "team", "rule");
+    await watcher(`select watch.mailed($1, false)`, [b]);
+    await watcher(`select watch.solve($1)`, [b]);
+    const due = () => one<{ id: string; school_id: string }[]>(`select watch.mail_due() as v`);
+    expect((await due()).map((d) => [d.id, d.school_id]).sort()).toEqual([[a, A.org], [b, B.org]].sort());
+
+    await fx.admin(`insert into school_pauses (organization_id) values ($1)`, [A.org]);
+    await fx.pg.exec("alter table support_settings disable trigger user");
+    await fx.admin(`insert into support_settings (organization_id, look_enabled) values ($1, false)`, [B.org]);
+    await fx.pg.exec("alter table support_settings enable trigger user");
+    expect(await due()).toEqual([]);
+
+    const c = await report(B.org, "printer", "school", "rule");
+    await watcher(`select watch.finish()`);
+    for (const id of [a, c]) {
+      const closed = await row(id);
+      expect(closed.solved_at).not.toBeNull();
+      // The same moment: that is how the website tells a silent close from a real "Solved".
+      expect(closed.solved_told_at).toEqual(closed.solved_at);
+    }
+    await fx.admin(`delete from school_pauses`);
+    await fx.admin(`delete from support_settings`);
+    expect(await due()).toEqual([expect.objectContaining({ id: b })]);
   });
 });

@@ -38,7 +38,7 @@ const PRINTERS = [
 ];
 
 const warning = (id: string, over: Partial<WarningRow>): WarningRow => ({
-  id, kind: "server_offline", audience: "team", opened_at: ago(90), last_seen_at: ago(2), solved_at: null, told_at: ago(60), taken_at: null, ...over,
+  id, kind: "server_offline", audience: "team", opened_at: ago(90), last_seen_at: ago(2), solved_at: null, told_at: ago(60), solved_told_at: null, taken_at: null, ...over,
 });
 const WARNING_ROWS: Record<string, WarningRow[]> = {
   told: [warning("w1", {}), warning("w2", { kind: "update_failed", told_at: null }), warning("w3", { kind: "jobs_stuck", audience: "school" })],

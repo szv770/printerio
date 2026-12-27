@@ -102,6 +102,7 @@ export interface WarningRow {
   last_seen_at: string;
   solved_at: string | null;
   told_at: string | null;
+  solved_told_at: string | null;
   taken_at: string | null;
 }
 
@@ -122,6 +123,10 @@ export interface AdminWarnings {
   /** "Needs attention" without what the notes above already say. */
   attention: AttentionItem[];
 }
+
+/** watch.finish() closes what was open at a school it stopped looking at: both times are the same. Nothing was fixed. */
+export const closedUnwatched = (r: { solved_at: string | null; solved_told_at: string | null }): boolean =>
+  !!r.solved_at && r.solved_at === r.solved_told_at;
 
 export const MAX_NOTES = 3;
 const DAY = 24 * 3600_000;
@@ -155,7 +160,7 @@ export function adminWarnings(rows: readonly WarningRow[], attention: AttentionI
   });
 
   const solved = known
-    .filter((r) => r.audience === "team" && r.told_at && r.solved_at && nowMs - Date.parse(r.solved_at) <= DAY)
+    .filter((r) => r.audience === "team" && r.told_at && r.solved_at && !closedUnwatched(r) && nowMs - Date.parse(r.solved_at) <= DAY)
     // Not "solved" while the same trouble is open again.
     .filter((r) => !open.some((o) => o.kind === r.kind))
     .sort((a, b) => (b.solved_at ?? "").localeCompare(a.solved_at ?? ""))

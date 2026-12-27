@@ -1,5 +1,5 @@
 import "server-only";
-import { decidedByText, isWarningKind, WARNING_KINDS, warningFacts, WARNINGS, type WarningKind } from "@/lib/health/warnings";
+import { closedUnwatched, decidedByText, isWarningKind, WARNING_KINDS, warningFacts, WARNINGS, type WarningKind } from "@/lib/health/warnings";
 import { logger } from "@/lib/logger";
 import { isMissingTable } from "@/lib/school-pause";
 import type { createServiceRoleClient } from "@/lib/supabase/service-role";
@@ -63,6 +63,8 @@ export interface SchoolWarning {
   team: boolean;
   openedAt: string;
   solvedAt: string | null;
+  /** Closed because the school stopped being watched, not because anything was fixed. */
+  closed: boolean;
   facts: string[];
   lastSeenAt: string | null;
   decidedBy: string;
@@ -83,7 +85,7 @@ export async function loadSchoolWarnings(db: Db, organizationId: string, now: Da
   const since = new Date(now.getTime() - SOLVED_DAYS * 24 * 3600_000).toISOString();
   const { data, error } = await db
     .from("health_problems")
-    .select("id, kind, audience, decided_by, developer_chance, facts, opened_at, solved_at, told_at, taken_at, taken_by")
+    .select("id, kind, audience, decided_by, developer_chance, facts, opened_at, solved_at, told_at, solved_told_at, taken_at, taken_by")
     .eq("organization_id", organizationId)
     .or(`solved_at.is.null,solved_at.gte.${since}`)
     .order("opened_at", { ascending: false })
@@ -114,6 +116,7 @@ export async function loadSchoolWarnings(db: Db, organizationId: string, now: Da
       team: r.audience === "team",
       openedAt: r.opened_at,
       solvedAt: r.solved_at,
+      closed: closedUnwatched(r),
       facts: facts.lines,
       lastSeenAt: facts.lastSeenAt,
       decidedBy: decidedByText(r.decided_by, r.developer_chance),

@@ -36,14 +36,14 @@ function Warning({ w, schoolId, canTake }: { w: SchoolWarning; schoolId: string;
       <div className="flex items-start justify-between gap-3">
         <h3 className="min-w-0 break-words font-medium">{w.name}</h3>
         <span className="shrink-0">
-          {w.solvedAt ? <Badge tone="success">Solved</Badge> : <Badge tone={w.team ? "danger" : "warning"}>{w.team ? "For us" : "For the school"}</Badge>}
+          {w.closed ? <Badge>Closed</Badge> : w.solvedAt ? <Badge tone="success">Solved</Badge> : <Badge tone={w.team ? "danger" : "warning"}>{w.team ? "For us" : "For the school"}</Badge>}
         </span>
       </div>
       <p className="mt-1 text-sm text-[var(--color-muted)]">
         Since <LocalTime iso={w.openedAt} />
         {w.solvedAt && (
           <>
-            , solved <LocalTime iso={w.solvedAt} />
+            , {w.closed ? "no longer watched from" : "solved"} <LocalTime iso={w.solvedAt} />
           </>
         )}
       </p>
