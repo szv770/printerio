@@ -289,6 +289,7 @@ const COLUMN_SECRETS: Record<string, { readable: boolean; why: string; gap?: { s
   "organization_members.user_code": { readable: true, why: "Short member code printed on job stamps (not a secret)." },
   "printers.status_code": { readable: true, why: "Printer status code from SNMP (not a secret)." },
   "file_conversions.error_code": { readable: false, why: "Why an Office-file conversion failed (not_installed, timeout, ...): not a secret, but the table is service-role only (0058), so nobody signed in reads it." },
+  "health_watch.jev_tokens": { readable: false, why: "How many tokens the AI judge used today: not a secret, but the table is read by the server only (0069)." },
 };
 
 describe("secret-looking columns", () => {

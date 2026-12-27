@@ -290,6 +290,8 @@ async function seed(db: Db) {
     // 0068 (server only): the application the school came from, and a pause.
     await q(`insert into school_applications (school_name, contact_name, email, people_estimate, printers_estimate, organization_id) values ($1,'Contact','c@x.test',5,1,$2)`, [`School ${s}`, I.org]);
     await q(`insert into school_pauses (organization_id) values ($1)`, [I.org]);
+    // 0069: an open early warning (health_watch has its one row from the migration).
+    await q(`insert into health_problems (organization_id, kind, audience, decided_by) values ($1,'server_offline','team','rule')`, [I.org]);
   }
   // A signed-in user with no school, and a platform-level audit row (organization_id null: only a super_admin may read it).
   await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'nobody@nowhere.test', now())`, [NOMEMBER]);

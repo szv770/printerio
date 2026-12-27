@@ -374,6 +374,84 @@ export type Database = {
           },
         ]
       }
+      health_problems: {
+        Row: {
+          id: string
+          organization_id: string
+          kind: string
+          audience: string
+          decided_by: string
+          developer_chance: number | null
+          facts: Json
+          opened_at: string
+          last_seen_at: string
+          solved_at: string | null
+          told_at: string | null
+          solved_told_at: string | null
+          taken_at: string | null
+          taken_by: string | null
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          kind: string
+          audience: string
+          decided_by: string
+          developer_chance?: number | null
+          facts?: Json
+          opened_at?: string
+          last_seen_at?: string
+          solved_at?: string | null
+          told_at?: string | null
+          solved_told_at?: string | null
+          taken_at?: string | null
+          taken_by?: string | null
+        }
+        Update: {
+          id?: string
+          organization_id?: string
+          kind?: string
+          audience?: string
+          decided_by?: string
+          developer_chance?: number | null
+          facts?: Json
+          opened_at?: string
+          last_seen_at?: string
+          solved_at?: string | null
+          told_at?: string | null
+          solved_told_at?: string | null
+          taken_at?: string | null
+          taken_by?: string | null
+        }
+        Relationships: []
+      }
+      health_watch: {
+        Row: {
+          id: boolean
+          last_run_at: string | null
+          jev_day: string | null
+          jev_calls: number
+          jev_tokens: number
+          jev_failed: number
+        }
+        Insert: {
+          id?: boolean
+          last_run_at?: string | null
+          jev_day?: string | null
+          jev_calls?: number
+          jev_tokens?: number
+          jev_failed?: number
+        }
+        Update: {
+          id?: boolean
+          last_run_at?: string | null
+          jev_day?: string | null
+          jev_calls?: number
+          jev_tokens?: number
+          jev_failed?: number
+        }
+        Relationships: []
+      }
       support_grants: {
         Row: {
           id: string

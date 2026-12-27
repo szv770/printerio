@@ -7,6 +7,8 @@ import { timeAgo } from "@/lib/home/format";
 import { routes } from "@/lib/routes";
 import type { Level } from "@/lib/platform/health";
 import type { SchoolDetail, SchoolRow, WebUpdate } from "@/lib/platform/status";
+import type { WatchState } from "@/lib/platform/warnings";
+import { jevText, WATCHER_LATE_MS } from "@/lib/health/warnings";
 
 /** What the two dashboard pages show. Plain components: the data is prepared (and made safe) in lib/platform/status.ts. */
 
@@ -35,11 +37,55 @@ function Fact({ label, value, bad = false }: { label: string; value: string | nu
   );
 }
 
-export function SchoolsView({ schools, now, waiting = 0, paused = [] }: { schools: SchoolRow[]; now: Date; waiting?: number; paused?: string[] }) {
+/** Is the early-warning watcher itself alive? */
+function Watcher({ watch, now }: { watch: WatchState; now: Date }) {
+  if (watch.state === "off") return <p className="mb-4 text-sm text-[var(--color-muted)]">Early warnings are not switched on yet.</p>;
+  if (watch.state === "error") return <p className="mb-4 text-sm text-[var(--color-muted)]">The watcher&apos;s state could not be read.</p>;
+  const late = !watch.lastRunAt || now.getTime() - Date.parse(watch.lastRunAt) > WATCHER_LATE_MS;
+  return (
+    <div className="mb-4 text-sm">
+      {late ? (
+        <p role="alert" className="rounded-[var(--radius-control)] border border-[var(--color-danger)] px-3 py-2 font-medium text-[var(--color-danger-ink)]">
+          <span className="inline-block">
+            {watch.lastRunAt ? (
+              <>
+                The watcher has not looked since <LocalTime iso={watch.lastRunAt} />.
+              </>
+            ) : (
+              "The watcher has not looked yet."
+            )}
+          </span>{" "}
+          <span className="inline-block">No early warnings until it does.</span>
+        </p>
+      ) : (
+        <StatusDot tone="success">Watcher: checked {timeAgo(watch.lastRunAt!, now)}</StatusDot>
+      )}
+      <p className="mt-1 text-xs text-[var(--color-muted)]">{jevText(watch.jev)}</p>
+    </div>
+  );
+}
+
+export function SchoolsView({
+  schools,
+  now,
+  waiting = 0,
+  paused = [],
+  watch,
+  warnings = {},
+}: {
+  schools: SchoolRow[];
+  now: Date;
+  waiting?: number;
+  paused?: string[];
+  watch?: WatchState;
+  /** Per school id: open early warnings that are for the team. */
+  warnings?: Record<string, string[]>;
+}) {
   const count = (level: Level) => schools.filter((s) => s.health.level === level).length;
   return (
     <div>
       <PageHeader title="All schools" description="Schools with trouble are first. Open a school to see its print servers and printers." />
+      {watch && <Watcher watch={watch} now={now} />}
       {waiting > 0 && (
         <Link href={routes.platformApplications} className="mb-4 block">
           <Card className="flex items-center justify-between gap-3 border-[var(--color-primary)]">
@@ -67,6 +113,9 @@ export function SchoolsView({ schools, now, waiting = 0, paused = [] }: { school
                         <h2 className="break-words font-semibold">{s.name}</h2>
                         <p className="mt-0.5 text-sm">{s.health.reasons[0]}</p>
                         {s.health.reasons.length > 1 && <p className="text-sm text-[var(--color-muted)]">Also: {s.health.reasons.slice(1).join(". ")}</p>}
+                        {warnings[s.id] && (
+                          <p className="mt-1 text-sm font-medium text-[var(--color-danger-ink)]">Early warning: {warnings[s.id]!.join(", ").toLowerCase()}</p>
+                        )}
                       </div>
                       <span className="flex shrink-0 items-center gap-1">
                         {paused.includes(s.id) && <Badge tone="warning">Paused</Badge>}
@@ -107,7 +156,8 @@ export function SchoolsView({ schools, now, waiting = 0, paused = [] }: { school
   );
 }
 
-export function SchoolView({ school, now }: { school: SchoolDetail; now: Date }) {
+/** `warnings`: the early warnings section, placed before the details. */
+export function SchoolView({ school, now, warnings }: { school: SchoolDetail; now: Date; warnings?: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -128,6 +178,8 @@ export function SchoolView({ school, now }: { school: SchoolDetail; now: Date })
           {LATEST_AGENT_VERSION}. Your visit is recorded.
         </p>
       </div>
+
+      {warnings}
 
       <section>
         <h2 className="mb-2 text-base font-semibold">Print servers</h2>

@@ -9,6 +9,8 @@ import { RecentJobs, type RecentJobRow } from "@/components/home/RecentJobs";
 import { SetupCardView } from "@/components/home/SetupCardView";
 import { QuotaLine } from "@/components/home/QuotaLine";
 import { PrinterStatusPill } from "@/components/home/PrinterStatusPill";
+import { EarlyWarnings } from "@/components/home/EarlyWarnings";
+import { adminWarnings, type WarningRow } from "@/lib/health/warnings";
 import { setupChecklist } from "@/lib/admin-setup-checklist";
 import { buildAttentionItems, buildRightNow } from "@/lib/home/admin-home";
 import { quotaCard, teacherEmptyText } from "@/lib/home/teacher-home";
@@ -35,7 +37,17 @@ const PRINTERS = [
   { id: "p3", name: "Library", status: "offline" },
 ];
 
-export function AdminHomeSection({ variant = "busy" }: { variant?: "busy" | "clear" | "setup" }) {
+const warning = (id: string, over: Partial<WarningRow>): WarningRow => ({
+  id, kind: "server_offline", audience: "team", opened_at: ago(90), last_seen_at: ago(2), solved_at: null, told_at: ago(60), taken_at: null, ...over,
+});
+const WARNING_ROWS: Record<string, WarningRow[]> = {
+  told: [warning("w1", {}), warning("w2", { kind: "update_failed", told_at: null }), warning("w3", { kind: "jobs_stuck", audience: "school" })],
+  taken: [warning("w4", { taken_at: ago(5) }), warning("w5", { kind: "server_restarting", audience: "school" }), warning("w6", { kind: "jobs_failing", solved_at: ago(20) })],
+  school: [warning("w7", { kind: "update_failed", audience: "school" }), warning("w8", { kind: "server_restarting", audience: "school" })],
+  solved: [warning("w9", { solved_at: ago(30) })],
+};
+
+export function AdminHomeSection({ variant = "busy", warnings }: { variant?: "busy" | "clear" | "setup"; warnings?: string }) {
   const busy = variant === "busy";
   const attention = buildAttentionItems({
     now: NOW,
@@ -43,11 +55,12 @@ export function AdminHomeSection({ variant = "busy" }: { variant?: "busy" | "cle
     failed: busy
       ? { count: 2, recent: [{ name: "Queue test page.pdf", errorMessage: null }, { name: "Grade 9 handout.pdf", errorMessage: null }] }
       : { count: 0, recent: [] },
-    agents: AGENTS,
+    agents: warnings === "told" ? [{ ...AGENTS[0]!, lastSeenAt: ago(95) }] : AGENTS,
     printers: busy ? PRINTERS : PRINTERS.map((p) => ({ ...p, status: "online" })),
     heldCount: busy ? 1 : 0,
     stuckDevices: busy ? 2 : 0,
   });
+  const early = adminWarnings(WARNING_ROWS[warnings ?? ""] ?? [], attention, NOW);
   const rightNow = buildRightNow({
     now: NOW,
     agents: AGENTS,
@@ -62,7 +75,8 @@ export function AdminHomeSection({ variant = "busy" }: { variant?: "busy" | "cle
     <AdminFrame isOrgAdmin isSuperAdmin userId="preview-user" pendingApprovals={busy ? 3 : 0} user={USER} pathnameOverride="/admin">
       <PageHeader title="Hi, Dana" description="Here is what needs you and what is printing right now." />
       {variant === "setup" && <SetupCardView steps={steps} />}
-      <NeedsAttention items={attention} />
+      <EarlyWarnings notes={early.notes} solved={early.solved} />
+      {(early.attention.length > 0 || early.notes.length === 0) && <NeedsAttention items={early.attention} />}
       <RightNow rows={rightNow} />
       <div className="mb-6">
         <BigPrintCard />
