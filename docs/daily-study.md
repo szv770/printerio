@@ -108,8 +108,9 @@ Owner's five asks, all built, none printed on paper yet. No migration, no new de
 ## Status 2026-12-28: bold titles and opening words
 - Owner: "Rashi titles should be bold, and the regular text should be the regular font". A paragraph can now have a bold `lead` (`Para.lead` in
   `fill.ts`; a line is drawn as runs of fonts, `Seg`). Used for Rashi's opening words, Hayom Yom's lesson names and, with one language, verse numbers.
-- Hebrew bold is the title font when it has every letter and vowel of the words, else David Libre Bold (`boldHebrew`). It has no trop or meteg:
-  those are left out of the few opening words only, never out of the text.
+- Hebrew bold is the title font when it has every letter and mark of the words, else the text's own font drawn thicker (`boldHebrew`; `bolder` in
+  `lib/booklet/shaped.ts`). Owner: "I want it being in the sbl font and make the titles bold sbl"; SBL Hebrew has no bold file.
+- `preferredHebrewFont` picks an uploaded SBL Hebrew as the starting font in the Chitas form and the booklet builder. The font file is never in the repo.
 - `merge.ts` `presentSections` marks headings when the booklet is made, so days saved earlier look right too and the print server needs no update.
   It splits lines after their label, and drops only the footnote numbers the source leaves glued to a word in Tanya's English.
 - Fixed: the pattern that leaves cantillation out of Hebrew inside English also removed the vowels.

@@ -150,7 +150,7 @@ describe("the front page, the footer and the look", () => {
     const text = coverText(r);
     expect(r.plan.pages[0]!.every((o) => o.role === "cover")).toBe(true);
     for (const t of ["לימוד יומי", "Daily Study", cover.dateHe, cover.dateEn, "In this booklet", "בחוברת זו", "Monday:", "יום שני:", cover.contents[0]!.text, cover.contents[0]!.textHe]) expect(text).toContain(t);
-    expect(r.plan.pages[1]!.some((o) => o.role === "heading" && o.logical === "חומש - פרשת בראשית")).toBe(true);
+    expect(r.plan.pages[1]!.some((o) => o.role === "heading" && o.logical.startsWith("חומש"))).toBe(true);
     // the booklet's title is on the front page only
     expect(r.plan.pages.slice(1).flat().some((o) => o.logical === "Daily Study")).toBe(false);
     expect(r.pages % 4).toBe(0);

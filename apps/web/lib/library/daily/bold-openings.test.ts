@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { StudyBlock } from "@printio/shared/library/daily/page";
-import { hebrewRolePlan, resolveFontIds, englishRolePlan, withFacts } from "@/lib/booklet/font-roles";
+import { hebrewRolePlan, preferredHebrewFont, resolveFontIds, englishRolePlan, withFacts } from "@/lib/booklet/font-roles";
 import { buildFilledPdf, type FillInput } from "./fill";
 import { presentSections, withoutNoteNumbers } from "./merge";
 import { tidyPortion } from "./portion";
@@ -21,8 +21,9 @@ describe("opening words are bold and the text runs on after them", () => {
     const heText = all.find((o) => o.font === "hebrew" && o.role === "body")!;
     expect(heText.y).toBe(he.y);
     expect(heText.x + heText.width).toBeLessThan(he.x);
-    // David Libre Bold has no meteg, so it is left out of the opening words; every letter and vowel is there.
-    expect(he.logical).toBe("וַיִּשְׁרְצוּ.");
+    // Every letter, vowel and meteg is there: it is the font of the text, drawn thicker.
+    expect(he.logical).toBe(RASHI.leadHe);
+    expect(he.logical).toContain("\u05bd");
     const en = all.find((o) => o.logical === "Prolific.")!;
     expect(en).toMatchObject({ font: "bold", bold: true });
     const enText = all.find((o) => o.logical.startsWith("They gave"))!;
@@ -101,10 +102,17 @@ describe("titles are bold unless the person says otherwise", () => {
   const ID = "00000000-0000-4000-8000-000000000001";
   const faces = withFacts([{ id: ID, name: "Siddur", hasHebrew: true, hasLatin: false, hasCantillation: true }], undefined);
   const english = englishRolePlan([], [], "");
-  it("a family with no bold gets Printio's bold for titles, and can be told to use its own font", () => {
+  it("booklets start with SBL Hebrew when it was uploaded", () => {
+    const sbl = { name: "SBL Hebrew", hasHebrew: true };
+    expect(preferredHebrewFont([{ name: "OT Vilna", hasHebrew: true }, sbl])).toBe(sbl);
+    expect(preferredHebrewFont([{ name: "SBL_Hbrw", hasHebrew: true }])).toBeDefined();
+    expect(preferredHebrewFont([{ name: "OT Vilna", hasHebrew: true }])).toBeUndefined();
+  });
+
+  it("a family with no bold has its own letters made bold for titles, and can be told to use its own font", () => {
     const hebrew = hebrewRolePlan(faces, "fam:siddur");
     expect(hebrew.auto.body.value).toBe(ID);
-    expect(hebrew.auto.title.label).toBe("Bold (David Libre)");
+    expect(hebrew.auto.title.label).toBe("Bold (Siddur)");
     expect(resolveFontIds({ language: "he", hebrew, english })).toMatchObject({ fontId: ID, titleFontId: null });
     expect(resolveFontIds({ language: "he", hebrew, hebrewOverrides: { title: ID }, english })).toMatchObject({ fontId: ID, titleFontId: ID });
   });

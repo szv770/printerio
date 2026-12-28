@@ -3,13 +3,14 @@
 import { withReason } from "@/lib/ui/error-reason";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Check, ChevronLeft, ChevronRight, Printer } from "lucide-react";
-import { Button, Checkbox, Collapsible, FormError, Segmented, Spinner } from "@/components/ui";
+import { Check, Printer } from "lucide-react";
+import { Button, Checkbox, Collapsible, FormError, Segmented, Skeleton } from "@/components/ui";
 import { buildDailyBookletAction, dailyDayAction, dailyFontsAction, type DailyDayItem } from "@/app/(dashboard)/print/library/daily-actions";
 import { putBuiltBooklet } from "@/lib/booklet/handoff";
 import { builderPrintUrl } from "@/lib/booklet/builder-params";
 import { localIsoDate, shiftIso } from "@printio/shared/library/daily/dates";
-import { DAILY_CREDIT, datesBetween, MAX_BOOKLET_DAYS, type OfferedStudy } from "@/lib/library/daily/studies";
+import { tidyPortion } from "@/lib/library/daily/portion";
+import { DAILY_CREDIT, type OfferedStudy } from "@/lib/library/daily/studies";
 import type { ColumnSplit, Language } from "@/lib/library/daily/fill";
 import type { Arrange } from "@/lib/library/daily/merge";
 import { FONT_ROLES, type FontFacts, type FontRole } from "@/lib/booklet/font-families";
@@ -20,13 +21,16 @@ import {
   familyOfFont,
   hebrewFamilyChoices,
   hebrewRolePlan,
+  preferredHebrewFont,
   resolveFontIds,
-  ROLE_NAMES,
   validOverrides,
   withFacts,
   type RoleOverrides,
   type RolePlan,
 } from "@/lib/booklet/font-roles";
+import { FontSelect, RoleSelects } from "./DailyFonts";
+import { DayPicker, DaysRow } from "./DayPicker";
+import { CARD_CLASS, Credit } from "./parts";
 
 function pdfFile(base64: string, name: string): File {
   const bin = atob(base64);
@@ -41,15 +45,26 @@ export interface DailyApi {
   fonts: typeof dailyFontsAction;
 }
 
-// Remembered on this device. The first three keys are older than font families and held one font's id each; they are still read.
-const FONT_KEY = "printio.daily.hebrewFont";
-const TITLE_FONT_KEY = "printio.daily.titleFont";
+// Remembered on this device. The first key is older than font families and held one font's id; it is still read.
 const LATIN_FONT_KEY = "printio.daily.latinFont";
-const HEBREW_FAMILY_KEY = "printio.daily.hebrewFamily";
+// New names on 2026-12-28, when booklets began to start in SBL Hebrew: Hebrew choices made before that are not read.
+const HEBREW_FAMILY_KEY = "printio.daily.hebrewFamily2";
 const LATIN_FAMILY_KEY = "printio.daily.latinFamily";
-const ROLES_KEY = "printio.daily.fontRoles";
+const ROLES_KEY = "printio.daily.fontRoles2";
 const COLUMNS_KEY = "printio.daily.columns";
 const COVER_KEY = "printio.daily.cover";
+const LANGUAGE_KEY = "printio.daily.language";
+const SHEET_KEY = "printio.daily.sheet";
+// The studies left unticked (not the ticked ones), so a study that was not offered that day stays as it was.
+const OFF_KEY = "printio.daily.studiesOff";
+const readOff = (): string[] => {
+  try {
+    const v: unknown = JSON.parse(readSaved(OFF_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+};
 const readSaved = (key: string): string | null => {
   try {
     return localStorage.getItem(key);
@@ -68,53 +83,8 @@ const saveChoice = (key: string, value: string) => {
 type FontOption = { id: string; name: string; hasVowels: boolean; hasCantillation: boolean; hasHebrew: boolean; hasLatin: boolean };
 type Overrides = { he: RoleOverrides; en: RoleOverrides };
 
-const SELECT_CLASS = "min-h-11 w-full rounded-[var(--radius-control)] border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 text-base";
-
-function FontSelect({
-  label,
-  value,
-  onChange,
-  hint,
-  children,
-}: {
-  label: string;
-  value: string;
-  onChange: (id: string) => void;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <label className="block space-y-1">
-      <span className="block text-sm font-medium">{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className={SELECT_CLASS}>
-        {children}
-      </select>
-      {hint && <span className="block text-[13px] text-[var(--color-muted)]">{hint}</span>}
-    </label>
-  );
-}
-
-/** The three jobs of one language (titles, body text, Rashi): what Printio picked, and a list to change each. */
-function RoleSelects({ heading, plan, overrides, onChange }: { heading: string; plan: RolePlan; overrides: RoleOverrides; onChange: (role: FontRole, value: string) => void }) {
-  return (
-    <fieldset className="space-y-2">
-      <legend className="text-sm font-medium">{heading}</legend>
-      {FONT_ROLES.map((role) => (
-        <label key={role} className="block space-y-1">
-          <span className="block text-[13px] text-[var(--color-muted)]">{ROLE_NAMES[role]}</span>
-          <select value={overrides[role] ?? ""} onChange={(e) => onChange(role, e.target.value)} className={SELECT_CLASS}>
-            <option value="">Automatic: {plan.auto[role].label}</option>
-            {plan.options[role].map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      ))}
-    </fieldset>
-  );
-}
+const LANGUAGE_NAMES: Record<Language, string> = { both: "Hebrew + English", he: "Hebrew", en: "English" };
+const COLUMN_NAMES: Record<ColumnSplit, string> = { auto: "automatic columns", even: "even columns", wider: "wider English", much: "much wider English" };
 
 /**
  * The library's Daily study tab: the day's Chumash with Rashi, Tanya, Hayom Yom and Rambam, in a booklet whose pages are filled
@@ -126,13 +96,14 @@ export function DailyStudyPanel({ api }: { /** Stand-ins for the server actions,
   const router = useRouter();
   const call: DailyApi = { day: dailyDayAction, build: buildDailyBookletAction, fonts: dailyFontsAction, ...api };
   const [date, setDate] = useState<string | null>(null);
+  const [today, setToday] = useState<string | null>(null);
   /** How many days after the first day the booklet goes on (0: one day). */
   const [extraDays, setExtraDays] = useState(0);
   const [arrange, setArrange] = useState<Arrange>("day");
   const [skipMissing, setSkipMissing] = useState(false);
   const [items, setItems] = useState<DailyDayItem[] | null>(null);
   const [loadError, setLoadError] = useState<string | undefined>();
-  const [picked, setPicked] = useState<OfferedStudy[]>([]);
+  const [off, setOff] = useState<string[]>([]);
   const [language, setLanguage] = useState<Language>("both");
   const [sheet, setSheet] = useState<"letter" | "tabloid">("letter");
   const [columns, setColumns] = useState<ColumnSplit>("auto");
@@ -153,7 +124,14 @@ export function DailyStudyPanel({ api }: { /** Stand-ins for the server actions,
   // "Today" is where the person is, which the server render cannot know: set it after mount.
   useEffect(() => {
     const t = setTimeout(() => {
-      setDate(localIsoDate());
+      const now = localIsoDate();
+      setToday(now);
+      setDate(now);
+      const lang = readSaved(LANGUAGE_KEY);
+      if (lang === "both" || lang === "he" || lang === "en") setLanguage(lang);
+      const paper = readSaved(SHEET_KEY);
+      if (paper === "letter" || paper === "tabloid") setSheet(paper);
+      setOff(readOff());
       const saved = readSaved(COLUMNS_KEY);
       if (saved === "auto" || saved === "even" || saved === "wider" || saved === "much") setColumns(saved);
       if (readSaved(COVER_KEY) === "off") setCover(false);
@@ -178,11 +156,11 @@ export function DailyStudyPanel({ api }: { /** Stand-ins for the server actions,
         if (!live || !res.ok) return;
         const all = withFacts(res.fonts, res.faces);
         const english = res.englishFonts.map((f) => ({ value: f.id, label: f.name }));
+        const sbl = preferredHebrewFont(all);
         const he = hebrewFamilyChoices(all).map((c) => c.value);
         const en = englishFamilyChoices(english, all).map((c) => c.value);
-        const oldHebrew = readSaved(FONT_KEY);
         const oldLatin = readSaved(LATIN_FONT_KEY);
-        const heFamily = [readSaved(HEBREW_FAMILY_KEY), oldHebrew ? familyOfFont(all, oldHebrew) : null].find((v): v is string => v != null && he.includes(v)) ?? "";
+        const heFamily = [readSaved(HEBREW_FAMILY_KEY), sbl ? familyOfFont(all, sbl.id) : null].find((v): v is string => v != null && he.includes(v)) ?? "";
         const enFamily = [readSaved(LATIN_FAMILY_KEY), oldLatin, oldLatin ? familyOfFont(all, oldLatin) : null].find((v): v is string => v != null && en.includes(v)) ?? en[0] ?? "";
         let saved: Partial<Overrides> = {};
         try {
@@ -190,14 +168,12 @@ export function DailyStudyPanel({ api }: { /** Stand-ins for the server actions,
         } catch {
           /* start from automatic */
         }
-        const oldTitle = readSaved(TITLE_FONT_KEY);
-        const heSaved = saved.he ?? (oldTitle ? { title: oldTitle } : {});
         setFonts(res.fonts);
         setFacts(res.faces ?? {});
         setEnglishFonts(res.englishFonts);
         setHebrewFamily(heFamily);
         setLatinFamily(enFamily);
-        setOverrides({ he: validOverrides(hebrewRolePlan(all, heFamily), heSaved), en: validOverrides(englishRolePlan(english, all, enFamily), saved.en) });
+        setOverrides({ he: validOverrides(hebrewRolePlan(all, heFamily), saved.he), en: validOverrides(englishRolePlan(english, all, enFamily), saved.en) });
       },
       () => undefined,
     );
@@ -215,7 +191,6 @@ export function DailyStudyPanel({ api }: { /** Stand-ins for the server actions,
     if (!res) return setLoadError("Something went wrong on our side. Try again.");
     if (!res.ok) return setLoadError(res.message);
     setItems(res.items);
-    setPicked(res.items.map((i) => i.study));
   }, []);
 
   useEffect(() => {
@@ -226,7 +201,17 @@ export function DailyStudyPanel({ api }: { /** Stand-ins for the server actions,
 
   const toDate = date ? shiftIso(date, extraDays) : null;
   const several = extraDays > 0;
-  const togglePick = (s: OfferedStudy) => setPicked((cur) => (cur.includes(s) ? cur.filter((x) => x !== s) : [...cur, s]));
+  const picked: OfferedStudy[] = (items ?? []).map((i) => i.study).filter((s) => !off.includes(s));
+  const togglePick = (s: OfferedStudy) => {
+    const next = off.includes(s) ? off.filter((x) => x !== s) : [...off, s];
+    setOff(next);
+    setHeld(null);
+    saveChoice(OFF_KEY, JSON.stringify(next));
+  };
+  const chooseDay = (day: string) => {
+    setHeld(null);
+    setDate(day);
+  };
 
   const setOverride = (lang: "he" | "en", role: FontRole, value: string) => {
     setHeld(null);
@@ -292,193 +277,202 @@ export function DailyStudyPanel({ api }: { /** Stand-ins for the server actions,
   };
   const fontSummary = [language !== "en" ? `Hebrew: ${picks(hebrewPlan, overrides.he)}` : "", language !== "he" ? `English: ${picks(englishPlan, overrides.en)}` : ""].filter(Boolean).join(". ");
 
+  const days = extraDays + 1;
+  const holds = picked.length === 0 ? "Tick at least one study." : `${picked.length} ${picked.length === 1 ? "study" : "studies"}, ${days} ${days === 1 ? "day" : "days"}, ${LANGUAGE_NAMES[language]}`;
+  const moreSummary = [cover ? "Front page" : "No front page", language === "both" ? COLUMN_NAMES[columns] : "", "fonts", several && skipMissing ? "skip missing days" : ""].filter(Boolean).join(", ");
+  const ready = !!items && items.length > 0;
+
   return (
-    <div className="space-y-4">
-      <div className="space-y-2">
-        <div className="flex items-center gap-2">
-          <Button type="button" variant="secondary" size="sm" aria-label="Previous day" disabled={!date} onClick={() => date && setDate(shiftIso(date, -1))}>
-            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-          </Button>
-          <input
-            type="date"
-            aria-label={several ? "First day" : "Day"}
-            value={date ?? ""}
-            onChange={(e) => e.target.value && setDate(e.target.value)}
-            className="min-h-11 min-w-0 flex-1 rounded-[var(--radius-control)] border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 text-base"
-          />
-          <Button type="button" variant="secondary" size="sm" aria-label="Next day" disabled={!date} onClick={() => date && setDate(shiftIso(date, 1))}>
-            <ChevronRight className="h-4 w-4" aria-hidden="true" />
-          </Button>
-        </div>
-        <label className="flex items-center gap-2">
-          <span className="shrink-0 text-sm font-medium">Until</span>
-          <input
-            type="date"
-            aria-label="Last day"
-            value={toDate ?? ""}
-            min={date ?? undefined}
-            max={date ? shiftIso(date, MAX_BOOKLET_DAYS - 1) : undefined}
-            disabled={!date}
-            onChange={(e) => {
-              const days = date && e.target.value ? datesBetween(date, e.target.value) : null;
-              // A day before the first day, or more than a week on, is not a booklet: keep to what fits.
-              setExtraDays(days ? days.length - 1 : date && e.target.value > date ? MAX_BOOKLET_DAYS - 1 : 0);
-              setHeld(null);
-            }}
-            className="min-h-11 min-w-0 flex-1 rounded-[var(--radius-control)] border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 text-base"
-          />
-          <span className="shrink-0 text-[13px] text-[var(--color-muted)]">{several ? `${extraDays + 1} days` : "1 day"}</span>
-        </label>
-        <p className="text-[13px] text-[var(--color-muted)]">One booklet can hold up to {MAX_BOOKLET_DAYS} days in a row.</p>
+    <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[auto_1fr_auto] lg:items-start">
+      <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-span-2 lg:row-start-1">
+        <DayPicker date={date} today={today} several={several} onChange={chooseDay} />
+        <DaysRow
+          date={date}
+          days={days}
+          onChange={(n) => {
+            setHeld(null);
+            setExtraDays(n - 1);
+          }}
+        />
+
+        {items === null && !loadError && (
+          <div role="status" className={CARD_CLASS}>
+            <span className="sr-only">Getting the day&apos;s study...</span>
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div key={i} aria-hidden="true" className="flex gap-3 border-t border-[var(--color-border)] p-4 first:border-t-0">
+                <Skeleton className="h-5 w-5 shrink-0" />
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-4 w-2/5" />
+                  <Skeleton className="h-3 w-3/5" />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {loadError && (
+          <div className="space-y-2">
+            <FormError message={loadError} />
+            <Button type="button" variant="secondary" size="sm" onClick={() => date && void load(date)}>
+              Try again
+            </Button>
+          </div>
+        )}
+
+        {items && items.length === 0 && <p className="text-sm text-[var(--color-muted)]">Nothing is listed for this day.</p>}
+
+        {ready && (
+          <div>
+            {several && <p className="mb-1.5 text-[13px] text-[var(--color-muted)]">What the first day holds:</p>}
+            <ul aria-label="Studies" className={`${CARD_CLASS} divide-y divide-[var(--color-border)]`}>
+              {items.map((i) => {
+                const on = !off.includes(i.study);
+                const portion = tidyPortion(i.study, i.portion);
+                return (
+                  <li key={i.study}>
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={on}
+                      onClick={() => togglePick(i.study)}
+                      className="flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-start hover:bg-[var(--color-surface-2)] focus-visible:outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--color-primary)]"
+                    >
+                      <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border ${on ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-[var(--color-primary-fg)]" : "border-[var(--color-border-strong)]"}`} aria-hidden="true">
+                        {on && <Check className="h-3.5 w-3.5" />}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className={`block text-[15px] font-semibold ${on ? "" : "text-[var(--color-muted)]"}`}>{i.label}</span>
+                        {portion && portion !== i.label && <span className="block text-[13px] text-[var(--color-muted)] [overflow-wrap:anywhere]">{portion}</span>}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
       </div>
 
-      {items === null && !loadError && (
-        <p className="flex items-center gap-2 text-sm text-[var(--color-muted)]">
-          <Spinner /> Getting the day&apos;s study...
-        </p>
-      )}
-      {loadError && (
-        <div className="space-y-2">
-          <FormError message={loadError} />
-          <Button type="button" variant="secondary" size="sm" onClick={() => date && void load(date)}>
-            Try again
-          </Button>
-        </div>
-      )}
-
-      {items && items.length === 0 && <p className="text-sm text-[var(--color-muted)]">Nothing is listed for this day.</p>}
-
-      {items && items.length > 0 && (
-        <ul className="space-y-2">
-          {items.map((i) => {
-            const on = picked.includes(i.study);
-            return (
-              <li key={i.study}>
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={on}
-                  onClick={() => togglePick(i.study)}
-                  className={`flex min-h-14 w-full items-start gap-3 rounded-[var(--radius-card)] border p-3.5 text-start focus-visible:outline-none focus-visible:shadow-[var(--ring)] ${on ? "border-[var(--color-primary)] bg-[var(--color-primary-soft)]" : "border-[var(--color-border)] bg-[var(--color-surface)]"}`}
-                >
-                  <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border ${on ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-[var(--color-primary-fg)]" : "border-[var(--color-border-strong)]"}`} aria-hidden="true">
-                    {on && <Check className="h-3.5 w-3.5" />}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium">{i.label}</span>
-                    <span className="block text-[13px] text-[var(--color-muted)] [overflow-wrap:anywhere]">{several ? `First day: ${i.portion}` : i.portion}</span>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
-      {items && items.length > 0 && (
-        <div className="space-y-3 rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)] p-3.5">
-          {several && (
-            <>
-              <Segmented<Arrange>
-                label="Arrange"
-                value={arrange}
-                onChange={setArrange}
-                options={[
-                  { value: "day", label: "By day" },
-                  { value: "study", label: "By study" },
-                ]}
-                hint={arrange === "day" ? "Each day's studies together, one day after another." : "Every day's Chumash together, then every day's Tanya, and so on."}
-              />
-              <Checkbox
-                label="Skip days that are not available"
-                description="Off: if a day cannot be had, Printio stops and says which. On: the booklet is made without it."
-                checked={skipMissing}
-                onChange={(e) => setSkipMissing(e.target.checked)}
-              />
-            </>
-          )}
-          <Checkbox
-            label="Front page"
-            description="A first page with the dates and what is inside. Off: the text starts on page 1 under a title."
-            checked={cover}
-            onChange={(e) => {
-              setCover(e.target.checked);
-              saveChoice(COVER_KEY, e.target.checked ? "on" : "off");
-            }}
-          />
+      {ready && (
+        <div className="min-w-0 space-y-4 lg:col-start-2 lg:row-start-1">
           <Segmented<Language>
             label="Language"
             value={language}
-            onChange={setLanguage}
+            onChange={(v) => {
+              setHeld(null);
+              setLanguage(v);
+              saveChoice(LANGUAGE_KEY, v);
+            }}
             options={[
               { value: "both", label: "Hebrew + English" },
               { value: "he", label: "Hebrew" },
               { value: "en", label: "English" },
             ]}
           />
-          {language === "both" && (
-            <FontSelect
-              label="Column widths"
-              value={columns}
-              onChange={(v) => {
-                setColumns(v as ColumnSplit);
-                saveChoice(COLUMNS_KEY, v);
-              }}
-              hint="Automatic measures the text: English is usually longer, so it gets more room and the booklet needs fewer pages."
-            >
-              <option value="auto">Automatic</option>
-              <option value="even">Even (50 / 50)</option>
-              <option value="wider">Wider English (40 / 60)</option>
-              <option value="much">Much wider English (33 / 67)</option>
-            </FontSelect>
-          )}
           <Segmented<"letter" | "tabloid">
-            label="Sheet"
+            label="Paper"
             value={sheet}
-            onChange={setSheet}
+            onChange={(v) => {
+              setHeld(null);
+              setSheet(v);
+              saveChoice(SHEET_KEY, v);
+            }}
             options={[
               { value: "letter", label: "Regular Letter" },
               { value: "tabloid", label: "11x17" },
             ]}
           />
-          {language !== "en" && (
-            <FontSelect
-              label="Hebrew font"
-              value={hebrewFamily}
-              onChange={(v) => chooseFamily("he", v)}
-              hint={hebrewChoices.length <= 1 ? "An admin can add more Hebrew fonts under Admin, Fonts." : "Fonts marked \"no trop\" leave out the cantillation marks (the Chumash needs them)."}
-            >
-              {hebrewChoices.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </FontSelect>
+          {several && (
+            <Segmented<Arrange>
+              label="Arrange"
+              value={arrange}
+              onChange={setArrange}
+              options={[
+                { value: "day", label: "By day" },
+                { value: "study", label: "By study" },
+              ]}
+              hint={arrange === "day" ? "Each day's studies together, one day after another." : "Every day's Chumash together, then every day's Tanya, and so on."}
+            />
           )}
-          {language !== "he" && (
-            <FontSelect
-              label="English font"
-              value={latinFamily}
-              onChange={(v) => chooseFamily("en", v)}
-              hint={faces.some((f) => f.hasLatin) ? "Includes the English fonts your admins uploaded." : "An admin can upload your own English fonts under Admin, Fonts."}
-            >
-              {englishChoices.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </FontSelect>
-          )}
-          <Collapsible id="daily-fonts" title="Fonts" summary={fontSummary} headingLevel={3} independent>
+          <Collapsible id="daily-more" title="More options" summary={moreSummary} independent>
             <div className="space-y-4">
-              <p className="text-[13px] text-[var(--color-muted)]">
-                Printio uses a family&apos;s Bold for titles and headings and its Regular for the text and for Rashi. A family with one weight uses it for everything. Change any of them here.
-              </p>
-              {language !== "en" && <RoleSelects heading="Hebrew" plan={hebrewPlan} overrides={overrides.he} onChange={(role, v) => setOverride("he", role, v)} />}
-              {language !== "he" && <RoleSelects heading="English" plan={englishPlan} overrides={overrides.en} onChange={(role, v) => setOverride("en", role, v)} />}
+              <Checkbox
+                label="Front page"
+                description="A first page with the dates and what is inside. Off: the text starts on page 1 under a title."
+                checked={cover}
+                onChange={(e) => {
+                  setCover(e.target.checked);
+                  saveChoice(COVER_KEY, e.target.checked ? "on" : "off");
+                }}
+              />
+              {several && (
+                <Checkbox
+                  label="Skip days that are not available"
+                  description="Off: if a day cannot be had, Printio stops and says which. On: the booklet is made without it."
+                  checked={skipMissing}
+                  onChange={(e) => setSkipMissing(e.target.checked)}
+                />
+              )}
+              {language === "both" && (
+                <FontSelect
+                  label="Column widths"
+                  value={columns}
+                  onChange={(v) => {
+                    setColumns(v as ColumnSplit);
+                    saveChoice(COLUMNS_KEY, v);
+                  }}
+                  hint="Automatic measures the text: English is usually longer, so it gets more room and the booklet needs fewer pages."
+                >
+                  <option value="auto">Automatic</option>
+                  <option value="even">Even (50 / 50)</option>
+                  <option value="wider">Wider English (40 / 60)</option>
+                  <option value="much">Much wider English (33 / 67)</option>
+                </FontSelect>
+              )}
+              {language !== "en" && (
+                <FontSelect
+                  label="Hebrew font"
+                  value={hebrewFamily}
+                  onChange={(v) => chooseFamily("he", v)}
+                  hint={hebrewChoices.length <= 1 ? "An admin can add more Hebrew fonts under Admin, Fonts." : "Fonts marked \"no trop\" leave out the cantillation marks (the Chumash needs them)."}
+                >
+                  {hebrewChoices.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </FontSelect>
+              )}
+              {language !== "he" && (
+                <FontSelect
+                  label="English font"
+                  value={latinFamily}
+                  onChange={(v) => chooseFamily("en", v)}
+                  hint={faces.some((f) => f.hasLatin) ? "Includes the English fonts your admins uploaded." : "An admin can upload your own English fonts under Admin, Fonts."}
+                >
+                  {englishChoices.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </FontSelect>
+              )}
+              <Collapsible id="daily-fonts" title="Fonts" summary={fontSummary} headingLevel={3} independent>
+                <div className="space-y-4">
+                  <p className="text-[13px] text-[var(--color-muted)]">
+                    Printio uses a family&apos;s Bold for titles and headings and its Regular for the text and for Rashi. When a Hebrew family has no Bold, Printio makes its letters bold. Change any of them here.
+                  </p>
+                  {language !== "en" && <RoleSelects heading="Hebrew" plan={hebrewPlan} overrides={overrides.he} onChange={(role, v) => setOverride("he", role, v)} />}
+                  {language !== "he" && <RoleSelects heading="English" plan={englishPlan} overrides={overrides.en} onChange={(role, v) => setOverride("en", role, v)} />}
+                </div>
+              </Collapsible>
+              <p className="text-[13px] text-[var(--color-muted)]">The text fills every page edge to edge, using the fewest sheets that stay easy to read. {cover ? "The front page lists what is inside. " : ""}Hebrew-only booklets bind on the right.</p>
             </div>
           </Collapsible>
-          <p className="text-[13px] text-[var(--color-muted)]">The text fills every page edge to edge, using the fewest sheets that stay easy to read. {cover ? "The front page lists what is inside. " : ""}Hebrew-only booklets bind on the right.</p>
+        </div>
+      )}
+
+      {ready && (
+        <div className="sticky bottom-[var(--sticky-bottom,0.75rem)] z-30 max-h-[70vh] min-w-0 space-y-2 overflow-y-auto rounded-[1.25rem] border border-[var(--color-border-strong)] bg-[var(--color-surface)] p-3 shadow-[var(--shadow-pop)] lg:static lg:col-start-2 lg:row-start-2 lg:max-h-none lg:border-[var(--color-border)] lg:shadow-[var(--shadow-card)]">
           {error && <FormError message={error} />}
           {held && (
             <div role="alert" className="space-y-2 rounded-[var(--radius-control)] border border-[var(--color-border-strong)] p-3 text-sm">
@@ -497,14 +491,19 @@ export function DailyStudyPanel({ api }: { /** Stand-ins for the server actions,
               </div>
             </div>
           )}
-          <Button type="button" className="w-full sm:w-auto" onClick={make} pending={building} pendingLabel="Building the booklet..." disabled={picked.length === 0}>
+          <p className="text-center text-[13px] text-[var(--color-muted)]" role="status">
+            {holds}
+          </p>
+          <Button type="button" size="lg" className="w-full" onClick={make} pending={building} pendingLabel="Building the booklet..." disabled={picked.length === 0}>
             <Printer className="h-4 w-4" aria-hidden="true" />
-            Make a booklet
+            Make the booklet
           </Button>
         </div>
       )}
 
-      <p className="text-[13px] text-[var(--color-muted)]">{DAILY_CREDIT}</p>
+      <div className="lg:col-span-2 lg:row-start-3">
+        <Credit>{DAILY_CREDIT}</Credit>
+      </div>
     </div>
   );
 }

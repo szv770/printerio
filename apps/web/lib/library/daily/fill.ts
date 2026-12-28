@@ -1,7 +1,6 @@
 import { PDFDocument, rgb, type PDFFont } from "pdf-lib";
-import { DAVID_LIBRE_BOLD_BASE64 } from "@/lib/booklet/fonts/david-libre-bold";
 import { EZRA_SIL_REGULAR_BASE64 } from "@/lib/booklet/fonts/ezra-sil-regular";
-import { drawShaped, widthOfShaped } from "@/lib/booklet/shaped";
+import { drawShaped, isBoldFont, widthOfShaped } from "@/lib/booklet/shaped";
 import { drawableRuns, embedFonts, embedHebrewFont, embedLatinFont, type Fonts, type LatinFontBytes } from "@/lib/booklet/frontmatter";
 import { hebrewNumeral } from "./titles-he";
 import { hasHebrew, paragraphDirection, type Direction } from "@/lib/booklet/bidi";
@@ -44,15 +43,13 @@ interface LayoutFonts extends Fonts {
   rashi?: PDFFont;
   /** English in Rashi, when a font was given for it. */
   rashiLatin?: PDFFont;
-  /** Printio's own bold Hebrew (David Libre Bold): titles and opening words when no title font was given, or when it lacks a letter or vowel. */
-  boldHebrew: PDFFont;
   /** An English font replaced David Libre, so Hebrew letters inside English text need the Hebrew font. */
   latinReplaced: boolean;
 }
 type FontKind = DrawOp["font"];
 const kindFont = (f: LayoutFonts, kind: FontKind): PDFFont =>
-  kind === "title" ? f.title ?? f.boldHebrew : kind === "boldHebrew" ? f.boldHebrew : kind === "hebrew" ? f.hebrew : kind === "rashi" ? f.rashi ?? f.hebrew : kind === "rashiLatin" ? f.rashiLatin ?? f.regular : kind === "bold" ? f.bold : f.regular;
-/** A Hebrew title is drawn in the title font when there is one, else in Printio's own bold; Rashi falls back to the body fonts. */
+  kind === "title" ? f.title ?? f.hebrew : kind === "hebrew" || kind === "boldHebrew" ? f.hebrew : kind === "rashi" ? f.rashi ?? f.hebrew : kind === "rashiLatin" ? f.rashiLatin ?? f.regular : kind === "bold" ? f.bold : f.regular;
+/** A Hebrew title is drawn in the title font when there is one, else in the body Hebrew font made bold ("boldHebrew": the same letters drawn thicker); Rashi falls back to the body fonts. */
 const resolveKind = (f: LayoutFonts, kind: Para["kind"]): FontKind =>
   kind === "title" ? (f.title ? "title" : "boldHebrew") : kind === "rashi" ? (f.rashi ? "rashi" : "hebrew") : kind === "rashiLatin" ? (f.rashiLatin ? "rashiLatin" : "regular") : kind;
 
@@ -71,22 +68,11 @@ const covers = (font: PDFFont, text: string): boolean => {
   return Array.from(text).every((ch) => /\s/.test(ch) || set!.has(ch.codePointAt(0)!));
 };
 
-/** Cantillation marks and the meteg: the marks a bold Hebrew font usually has no glyphs for. */
+/** Cantillation marks and the meteg, which the English fonts have no glyphs for. */
 const FINE_MARKS = /[\u0591-\u05af\u05bd]/g;
 
-/**
- * Opening words in bold: the title font when it has every letter and vowel of them, else Printio's own bold, else (a letter neither
- * has) the font of the text. A bold font has no cantillation marks or meteg, so those are left out of the few opening words only,
- * as they are left out of Hebrew quoted inside English; every letter and vowel is drawn.
- */
-function boldHebrewLead(f: LayoutFonts, text: string): { text: string; font: FontKind } {
-  const plain = text.replace(FINE_MARKS, "");
-  if (f.title && covers(f.title, text)) return { text, font: "title" };
-  if (f.title && covers(f.title, plain)) return { text: plain, font: "title" };
-  if (covers(f.boldHebrew, text)) return { text, font: "boldHebrew" };
-  if (covers(f.boldHebrew, plain)) return { text: plain, font: "boldHebrew" };
-  return { text, font: "hebrew" };
-}
+/** Opening words in bold: the title font when it has every letter and mark of them, else the font of the text drawn thicker, which always has them. */
+const boldHebrewLead = (f: LayoutFonts, text: string): { text: string; font: FontKind } => ({ text, font: f.title && covers(f.title, text) ? "title" : "boldHebrew" });
 
 /**
  * The font that draws one piece of a line (a run of one direction): a Hebrew font never draws English letters, nor an English font
@@ -984,8 +970,7 @@ export async function buildFilledPdf(input: FillInput): Promise<FillResult> {
     ...(input.latinFont ? { latinFont: input.latinFont } : {}),
     ...(input.titleFont ? { titleFont: input.titleFont } : {}),
   });
-  const fonts: LayoutFonts = { ...base, hebrew: base.hebrew!, boldHebrew: base.bold, latinReplaced: !!input.latinFont };
-  if (input.latinFont) fonts.boldHebrew = await doc.embedFont(Buffer.from(DAVID_LIBRE_BOLD_BASE64, "base64"), { subset: true });
+  const fonts: LayoutFonts = { ...base, hebrew: base.hebrew!, latinReplaced: !!input.latinFont };
   if (input.rashiFont) fonts.rashi = await embedHebrewFont(doc, input.rashiFont);
   if (input.latinRashiFont) fonts.rashiLatin = await embedLatinFont(doc, input.latinRashiFont);
   const minSize = input.minSize ?? MIN_SIZE;
@@ -1057,8 +1042,9 @@ export async function buildFilledPdf(input: FillInput): Promise<FillResult> {
       let x = op.x;
       const runs = drawableRuns(op.logical, op.dir);
       for (const r of runs) {
-        const font = kindFont(fonts, pieceKind(fonts, op.font, r.visual));
-        drawShaped(page, r.draw, { x, y: op.y, size: op.size, font, color: INK });
+        const kind = pieceKind(fonts, op.font, r.visual);
+        const font = kindFont(fonts, kind);
+        drawShaped(page, r.draw, { x, y: op.y, size: op.size, font, color: INK, bolder: kind === "boldHebrew" && !isBoldFont(font) });
         // Only a line made of several pieces needs each piece measured; the usual single piece does not.
         if (runs.length > 1) x += widthOfShaped(font, r.draw, op.size);
       }

@@ -6,8 +6,12 @@ import {
   pushGraphicsState,
   setFillingColor,
   setFontAndSize,
+  setLineWidth,
+  setStrokingColor,
   setTextMatrix,
+  setTextRenderingMode,
   showText,
+  TextRenderingMode,
   type Color,
   type PDFFont,
   type PDFPage,
@@ -73,11 +77,20 @@ export function widthOfShaped(font: PDFFont, text: string, size: number): number
   return (units * size) / s.e.font.unitsPerEm;
 }
 
-/** Draws one piece of text at `x`, `y` (baseline), like `page.drawText`, with every Hebrew glyph at the position the font gives it. */
-export function drawShaped(page: PDFPage, text: string, o: { x: number; y: number; size: number; font: PDFFont; color: Color }): void {
+/** How much wider "bolder" strokes are, as a share of the font size. */
+const BOLDER = 0.035;
+
+/** Whether a font is already a bold one by its name, so it is never thickened again. */
+export const isBoldFont = (font: PDFFont): boolean => /bold|black|heavy/i.test(font.name);
+
+/**
+ * Draws one piece of text at `x`, `y` (baseline), like `page.drawText`, with every Hebrew glyph at the position the font gives it.
+ * `bolder` thickens Hebrew letters with an outline of the same ink: SBL Hebrew, Ezra SIL and other book fonts have no bold file.
+ */
+export function drawShaped(page: PDFPage, text: string, o: { x: number; y: number; size: number; font: PDFFont; color: Color; bolder?: boolean }): void {
   const s = shape(o.font, text);
   if (!s) {
-    page.drawText(text, o);
+    page.drawText(text, { x: o.x, y: o.y, size: o.size, font: o.font, color: o.color });
     return;
   }
   const { e, glyphs, positions } = s;
@@ -94,6 +107,7 @@ export function drawShaped(page: PDFPage, text: string, o: { x: number; y: numbe
   const key = page.node.newFontDictionary(o.font.name, o.font.ref);
   const k = o.size / e.font.unitsPerEm;
   const ops = [pushGraphicsState(), setFillingColor(o.color), beginText(), setFontAndSize(key, o.size)];
+  if (o.bolder) ops.push(setStrokingColor(o.color), setLineWidth(o.size * BOLDER), setTextRenderingMode(TextRenderingMode.FillAndOutline));
   let pen = o.x;
   glyphs.forEach((_, i) => {
     const p = positions[i]!;

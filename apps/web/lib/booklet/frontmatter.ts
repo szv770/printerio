@@ -1,5 +1,5 @@
 import "server-only";
-import { drawShaped, widthOfShaped } from "@/lib/booklet/shaped";
+import { drawShaped, widthOfShaped, isBoldFont } from "@/lib/booklet/shaped";
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { hasHebrew, paragraphDirection, visualRuns, type Direction } from "./bidi";
@@ -57,7 +57,7 @@ export interface Fonts {
   /** Latin text: David Libre unless an English font was given. `bold` is the same face as `regular` when that font has no bold. */
   regular: PDFFont;
   bold: PDFFont;
-  /** A custom Hebrew font, when one was given: text with Hebrew letters is set in it (never synthesised bold). With an English font and no Hebrew font, David Libre's Hebrew. */
+  /** A custom Hebrew font, when one was given: text with Hebrew letters is set in it; bold Hebrew is the same font drawn thicker (see `bolder` in shaped.ts). With an English font and no Hebrew font, David Libre's Hebrew. */
   hebrew?: PDFFont;
   /** David Libre Bold, only when it stands in for Hebrew bold (an English font replaced it and no Hebrew font was given). */
   hebrewBold?: PDFFont;
@@ -72,6 +72,8 @@ export interface Fonts {
 export interface Face {
   he: PDFFont;
   other: PDFFont;
+  /** The Hebrew is bold but the font has no bold file: its letters are drawn thicker. */
+  bolder?: boolean;
 }
 export type LineFont = PDFFont | Face;
 const isFace = (f: LineFont): f is Face => "he" in f;
@@ -143,7 +145,9 @@ export function fontFor(fonts: Fonts, text: string, weight: "regular" | "bold" =
   const other = fonts[weight];
   if (!hasHebrew(text)) return other;
   const he = hebrewOf(fonts, weight, title);
-  return he ? { he, other } : other;
+  if (!he) return other;
+  const bolder = weight === "bold" && he === fonts.hebrew && !isBoldFont(he);
+  return { he, other, ...(bolder ? { bolder } : {}) };
 }
 
 /** The font of one drawn piece of a line. */
@@ -195,12 +199,12 @@ export function drawableRuns(logical: string, dir: Direction): { visual: string;
 function drawLine(page: PDFPage, logical: string, font: LineFont, size: number, o: { x0: number; x1: number; y: number; dir: Direction; center?: boolean; color?: ReturnType<typeof rgb> }): number {
   const runs = drawableRuns(logical, o.dir).map((r) => {
     const f = pieceFont(font, r.visual);
-    return { ...r, f, w: widthOfShaped(f, r.draw, size) };
+    return { ...r, f, w: widthOfShaped(f, r.draw, size), bolder: isFace(font) && !!font.bolder && f === font.he };
   });
   const w = runs.reduce((sum, r) => sum + r.w, 0);
   let x = o.center ? (o.x0 + o.x1 - w) / 2 : o.dir === "rtl" ? o.x1 - w : o.x0;
   for (const r of runs) {
-    drawShaped(page, r.draw, { x, y: o.y, size, font: r.f, color: o.color ?? INK });
+    drawShaped(page, r.draw, { x, y: o.y, size, font: r.f, color: o.color ?? INK, bolder: r.bolder });
     x += r.w;
   }
   return w;

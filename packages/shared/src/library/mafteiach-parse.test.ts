@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseEntryPage, parseLikkutSichos, parseListPage, stripIconNames } from "./mafteiach-parse";
+import { likkutPageFromLabel, sieForLikkut } from "./sie";
+import { SIE_WEEKLY } from "./sie-weekly";
 
 // Trimmed copies of the real mafteiach.app pages (see fixtures/), so these tests break if the parser stops matching them.
 const fixture = (name: string) => readFileSync(join(__dirname, "fixtures", name), "utf8");
@@ -16,6 +18,16 @@ describe("parseLikkutSichos (a Likkutei Sichos volume page)", () => {
       { n: 3, label: "ג" },
     ]);
     expect(page.current).toBe(1);
+  });
+
+  it("still lists the volumes now that the site draws them as links, not buttons", () => {
+    const links = parseLikkutSichos(fixture("likkutei-volume-links.html"));
+    expect(links.volumes).toEqual([
+      { n: 1, label: "א" },
+      { n: 2, label: "ב" },
+      { n: 3, label: "ג" },
+    ]);
+    expect(links.current).toBe(1);
   });
 
   it("groups the sichos under their parsha", () => {
@@ -111,5 +123,12 @@ describe("icon names", () => {
   it("cleans a page that was cached with them, and keeps real words", () => {
     const cached = { parshiyos: [{ name: "expand_more בראשית", entries: [{ label: "expand_more ח\"א share", summary: "we share", title: "Time to share" }] }] };
     expect(stripIconNames(cached)).toEqual({ parshiyos: [{ name: "בראשית", entries: [{ label: 'ח"א', summary: "we share", title: "Time to share" }] }] });
+  });
+});
+
+describe("the English button on a Likkutei Sichos row", () => {
+  it("is there for Bereishis, volume 1 page 1: the open volume is read from the page's links", () => {
+    const { current } = parseLikkutSichos(fixture("likkutei-volume-links.html"));
+    expect(sieForLikkut(current, likkutPageFromLabel("בראשית - ח\"א ע' 1"), SIE_WEEKLY, 4).map((e) => e.title)).toContain("Bereishis");
   });
 });
