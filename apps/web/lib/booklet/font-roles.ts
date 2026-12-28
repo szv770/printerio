@@ -33,6 +33,9 @@ export interface RolePlan {
 
 export const ROLE_NAMES: Record<FontRole, string> = { title: "Titles", body: "Body text", rashi: "Rashi" };
 export const DEFAULT_HEBREW_NAME = "Ezra SIL";
+/** Printio's own bold Hebrew, for titles and opening words when the chosen family has no bold of its own (value ""). */
+const OWN_BOLD: Choice = { value: "", label: "Bold (David Libre)" };
+const BOLD_ENOUGH = 600;
 const FAMILY_PREFIX = "fam:";
 
 /** Each uploaded font with its family and weight (from the server's reading of the file, else from its name). */
@@ -77,16 +80,17 @@ function uploadedPlan(faces: readonly Face[], family: string, script: "hasHebrew
   if (!fam || !picked) return null;
   const all = uniq([...fam.faces.map(faceChoice), ...faces.filter((f) => f[script]).map(faceChoice)]);
   const auto = (role: FontRole): Choice => ({ value: picked[role].id, label: fam.faces.length > 1 ? `${weightLabel(picked[role].weight)} (${picked[role].name})` : picked[role].name });
-  return { auto: { title: auto("title"), body: auto("body"), rashi: auto("rashi") }, options: { title: all, body: all, rashi: all } };
+  const title = script === "hasHebrew" && picked.title.id === picked.body.id && picked.title.weight < BOLD_ENOUGH ? OWN_BOLD : auto("title");
+  return { auto: { title, body: auto("body"), rashi: auto("rashi") }, options: { title: all, body: all, rashi: all } };
 }
 
-/** The Hebrew plan for a family value ("" is Printio's own font, which has one weight). An unknown family falls back to Printio's own. */
+/** The Hebrew plan for a family value ("" is Printio's own font: Ezra SIL for the text, David Libre Bold for titles). An unknown family falls back to Printio's own. */
 export function hebrewRolePlan(faces: readonly Face[], family: string): RolePlan {
   const plan = family ? uploadedPlan(faces, family, "hasHebrew") : null;
   if (plan) return plan;
   const own: Choice = { value: "", label: DEFAULT_HEBREW_NAME };
   const others = faces.filter((f) => f.hasHebrew).map(faceChoice);
-  return { auto: { title: own, body: own, rashi: own }, options: { title: others, body: others, rashi: others } };
+  return { auto: { title: OWN_BOLD, body: own, rashi: own }, options: { title: others, body: others, rashi: others } };
 }
 
 /** The English plan for a family value: a bundled family (regular for body and Rashi, bold for titles) or an uploaded one. */
@@ -146,7 +150,8 @@ export function resolveFontIds(input: {
     const pick = (role: FontRole) => effective(input.hebrew, input.hebrewOverrides, role).value;
     const body = pick("body");
     out.fontId = body || null;
-    out.titleFontId = pick("title") && pick("title") !== body ? pick("title") : null;
+    // Always sent when there is one: without it the builder uses Printio's own bold, not the font of the text.
+    out.titleFontId = pick("title") || null;
     out.rashiFontId = pick("rashi") && pick("rashi") !== body ? pick("rashi") : null;
   }
   if (input.language !== "he") {

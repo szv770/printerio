@@ -1,7 +1,8 @@
-import type { StudySection } from "@printio/shared/library/daily/page";
+import type { StudyBlock, StudySection } from "@printio/shared/library/daily/page";
 import type { ContentsRow, FillItem } from "./fill";
 import { CONTENTS_LABELS, dayAndMonth, longDate, OFFERED_STUDIES, STUDY_LABELS, weekday, type OfferedStudy } from "./studies";
-import { CONTENTS_LABELS_HE, hebrewDate, hebrewPortionName, hebrewWeekday, STUDY_LABELS_HE } from "./titles-he";
+import { tidyPortion } from "./portion";
+import { CONTENTS_LABELS_HE, hebrewAliyah, hebrewDate, hebrewPortionName, hebrewWeekday, STUDY_LABELS_HE } from "./titles-he";
 
 /**
  * Puts the saved text of one or several days into one booklet. Pure: it is given each day's text (or that the day is not
@@ -48,6 +49,35 @@ export type MergeResult =
 
 export const SKIP_LABEL = "Skip days that are not available";
 
+/** The parts of Hayom Yom's daily lessons, which the source glues to their text ("Chumash:Vayechi", "חומש:ויחי"). */
+const LESSON_HE = /^\s*((?:שיעורים|חומש|תהילים|תהלים|תניא)\s*:)\s*(.*)$/s;
+const LESSON_EN = /^\s*((?:Torah lessons|Chumash|Tehillim|Tanya)\s*:)\s*(.*)$/is;
+
+/**
+ * Marks the opening words that are headings, so the page can draw them bold. Nothing is reworded: a line is only split after its
+ * label. Hayom Yom: its date line and the names of the daily lessons. Tanya: the footnote numbers the source leaves stuck to a
+ * word ("bnei aliyah:8") have no footnotes in a booklet, so they are left out.
+ */
+export function presentSections(study: OfferedStudy, sections: StudySection[]): StudySection[] {
+  if (study === "tanya") return sections.map((s) => ({ ...s, blocks: s.blocks.map((b) => ({ ...b, en: withoutNoteNumbers(b.en) })) }));
+  if (study !== "hayomyom") return sections;
+  return sections.map((s, si) => ({
+    ...s,
+    blocks: s.blocks.map((b, i): StudyBlock => {
+      if (si === 0 && i === 0 && /תש/.test(b.he) && b.he.length < 60 && b.en.length < 60) return { ...b, he: "", en: "", leadHe: b.he, leadEn: b.en };
+      const he = LESSON_HE.exec(b.he);
+      const en = LESSON_EN.exec(b.en);
+      if (!he || !en) return b;
+      return { ...b, he: he[2]!, en: en[2]!, leadHe: he[1]!, leadEn: en[1]! };
+    }),
+  }));
+}
+
+/** Drops a number glued to the end of a word or its punctuation, or between an opening bracket and a capital. "Psalms 1:8", "119" and "26th" stay. */
+export function withoutNoteNumbers(en: string): string {
+  return en.replace(/(?<=[a-z][.,:;?!’”"')\]]{0,3})\d{1,3}(?=$|[\s—])/g, "").replace(/(?<=[([])\d{1,3}(?=[A-Z])/g, "");
+}
+
 export function mergeDays(input: MergeInput): MergeResult {
   const ordered = OFFERED_STUDIES.filter((s) => input.studies.includes(s));
   const several = input.days.length > 1;
@@ -82,22 +112,26 @@ export function mergeDays(input: MergeInput): MergeResult {
   const grouped = included.length > 1;
   const byStudy = grouped && input.arrange === "study";
   const item = (date: string, s: OfferedStudy, row: DayRow): FillItem => {
-    const portionHe = hebrewPortionName(s, row.portion);
-    const sections = Array.isArray(row.sections) ? row.sections : [];
+    const portionHe = portionNameHe(s, row.portion);
+    const sections = Array.isArray(row.sections) ? presentSections(s, row.sections) : [];
+    const portion = tidyPortion(s, row.portion);
+    // Under the title: the portion, and in Hebrew the parsha, only when the source's portion line gave a name we know.
+    const under = { ...(portion ? { subtitle: portion } : {}), ...(portionHe ? { subtitleHe: portionHe } : {}) };
     const foot = { footer: longDate(date), footerHe: `${hebrewWeekday(date)}, ${hebrewDate(date)}` };
     if (byStudy) {
       // Under the study's own heading each part is named by its day.
       return {
-        title: `${dayAndMonth(date)} - ${row.portion}`,
-        titleHe: `${hebrewWeekday(date)}, ${hebrewDate(date)}${portionHe ? ` - ${portionHe}` : ""}`,
+        title: dayAndMonth(date),
+        titleHe: `${hebrewWeekday(date)}, ${hebrewDate(date)}`,
+        ...under,
         sections,
         ...foot,
       };
     }
     return {
-      title: `${STUDY_LABELS[s]} - ${row.portion}`,
-      // The Hebrew title: the study name and, for the Chumash, the parsha - only when the source's portion line gave a name we know.
-      titleHe: portionHe ? `${STUDY_LABELS_HE[s]} - ${portionHe}` : STUDY_LABELS_HE[s],
+      title: STUDY_LABELS[s],
+      titleHe: STUDY_LABELS_HE[s],
+      ...under,
       sections,
       ...foot,
     };
@@ -125,6 +159,14 @@ export function mergeDays(input: MergeInput): MergeResult {
       studies.forEach((s, i) => {
         items.push({ ...item(d.date, s, d.rows.get(s)!), ...(grouped && i === 0 ? { groupTitle: longDate(d.date), groupTitleHe: `${hebrewWeekday(d.date)}, ${hebrewDate(d.date)}` } : {}) });
       });
+      if (!grouped) {
+        // One day: the front page says what is learned in each study, not the day again.
+        for (const s of studies) {
+          const portion = d.rows.get(s)!.portion;
+          contents.push({ label: CONTENTS_LABELS[s], text: tidyPortion(s, portion), labelHe: CONTENTS_LABELS_HE[s], textHe: portionNameHe(s, portion) ?? "", facing: true });
+        }
+        continue;
+      }
       contents.push({
         label: weekday(d.date),
         text: studies.map((s) => CONTENTS_LABELS[s]).join(", "),
@@ -134,6 +176,13 @@ export function mergeDays(input: MergeInput): MergeResult {
     }
   }
   return { ok: true, items, contents, dates: included.map((d) => d.date), skipped: problems };
+}
+
+/** "פרשת שמות, ראשון" for the Chumash; null when the source's portion line gives no name we know. */
+function portionNameHe(study: OfferedStudy, portion: string): string | null {
+  const name = hebrewPortionName(study, portion);
+  const aliyah = name ? hebrewAliyah(portion) : null;
+  return name && aliyah ? `${name}, ${aliyah}` : name;
 }
 
 /** The dates under the front page's title: one day, or the first and last day of several. */

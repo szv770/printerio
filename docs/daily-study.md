@@ -105,3 +105,12 @@ Owner's five asks, all built, none printed on paper yet. No migration, no new de
 - Checked: sample booklets rendered with the real code and looked at page by page (front page, Hebrew + English with Rashi, Hebrew only, two days by day, two days by study in English, a full week, and a stand-in multi-weight family: DejaVu Sans Regular/Bold for Hebrew, Inter Regular/Bold/Light .otf for English). The merged booklets pass the padding and Hebrew text-fidelity check (`merge.test.ts`).
 - Not yet: printed on paper; looked at with the owner's real font families (their OS/2 weights are unknown: check the "Fonts" section shows the right Bold); Admin -> Fonts still lists files one by one (no family grouping there); the booklet builder (cover/contents of mixed booklets) does not use weights yet; the form's several-days and Fonts states were not screenshotted (only the default state at 375 px).
 
+## Status 2026-12-28: bold titles and opening words
+- Owner: "Rashi titles should be bold, and the regular text should be the regular font". A paragraph can now have a bold `lead` (`Para.lead` in
+  `fill.ts`; a line is drawn as runs of fonts, `Seg`). Used for Rashi's opening words, Hayom Yom's lesson names and, with one language, verse numbers.
+- Hebrew bold is the title font when it has every letter and vowel of the words, else David Libre Bold (`boldHebrew`). It has no trop or meteg:
+  those are left out of the few opening words only, never out of the text.
+- `merge.ts` `presentSections` marks headings when the booklet is made, so days saved earlier look right too and the print server needs no update.
+  It splits lines after their label, and drops only the footnote numbers the source leaves glued to a word in Tanya's English.
+- Fixed: the pattern that leaves cantillation out of Hebrew inside English also removed the vowels.
+- Known and left alone: the source marks literal words in the Rambam's English in bold; Printio prints them regular (the owner wants regular text).

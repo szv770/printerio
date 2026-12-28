@@ -45,28 +45,31 @@ describe("Hebrew titles", () => {
     expect(r.plan.pages.flat().some((o) => o.font === "title")).toBe(false);
   });
 
-  it("Both: the Hebrew title large with the English title smaller directly beneath it, in the same place", async () => {
+  it("Both: the booklet title is Hebrew over English, centred; an item title faces its translation, each over its own column", async () => {
     const r = await buildFilledPdf(input({ titleFont: TITLE }));
     const h = headings(r);
     expect(h.map((o) => o.logical)).toEqual(["לימוד יומי - י״ד חשון", "Daily Study - 14 Cheshvan", "חומש - פרשת בראשית", "Chumash - Bereishit", "Tehillim"]);
     const [heB, enB, heI, enI] = h;
     for (const [he, en] of [[heB!, enB!], [heI!, enI!]] as const) {
-      expect(he.size).toBeGreaterThan(en.size);
-      expect(he.y).toBeGreaterThan(en.y);
-      expect(he.y - en.y).toBeLessThan(he.size * 2);
       expect(he.font).toBe("title");
       expect(en.font).toBe("bold");
     }
+    expect(heB!.size).toBeGreaterThan(enB!.size);
+    expect(heB!.y).toBeGreaterThan(enB!.y);
+    expect(heB!.y - enB!.y).toBeLessThan(heB!.size * 2);
     // the booklet title is centred, both lines
     for (const o of [heB!, enB!]) expect(Math.abs(o.x + o.width / 2 - 198)).toBeLessThan(0.5);
-    // an item title keeps the English title's flush-left place for both lines
-    expect(heI!.x).toBeCloseTo(enI!.x, 5);
+    // the Hebrew item title ends where the Hebrew column ends, and the English one starts where the English column starts
+    const verse = r.plan.pages.flat().filter((o) => o.role === "body");
+    expect(heI!.x + heI!.width).toBeCloseTo(verse.find((o) => o.dir === "rtl")!.x + verse.find((o) => o.dir === "rtl")!.width, 3);
+    expect(enI!.x).toBeCloseTo(verse.find((o) => o.dir === "ltr")!.x, 3);
+    expect(Math.abs(heI!.y - enI!.y)).toBeLessThan(3);
   });
 
-  it("uses the body Hebrew font when there is no title font", async () => {
+  it("is bold in Printio's own Hebrew bold when there is no title font", async () => {
     const r = await buildFilledPdf(input({ language: "he" }));
-    expect(headings(r)[0]!.font).toBe("hebrew");
-    expect(await fontsOf(r.bytes)).not.toMatch(/DavidLibre-Regular/i); // only the English "Tehillim" row is in David Libre (bold)
+    expect(headings(r)[0]!).toMatchObject({ font: "boldHebrew", bold: true });
+    expect(await fontsOf(r.bytes)).not.toMatch(/DavidLibre-Regular/i); // titles are in David Libre Bold, never its regular
   });
 
   it("still fills whole sheets with the taller title rows, and Latin letters inside a Hebrew title stay in the English bold font", async () => {
