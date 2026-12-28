@@ -1,7 +1,8 @@
 import { PDFDocument, rgb, type PDFFont } from "pdf-lib";
 import { EZRA_SIL_REGULAR_BASE64 } from "@/lib/booklet/fonts/ezra-sil-regular";
-import { drawShaped, widthOfShaped } from "@/lib/booklet/shaped";
+import { drawShaped, isBoldFont, widthOfShaped } from "@/lib/booklet/shaped";
 import { drawableRuns, embedFonts, embedHebrewFont, embedLatinFont, type Fonts, type LatinFontBytes } from "@/lib/booklet/frontmatter";
+import { hebrewNumeral } from "./titles-he";
 import { hasHebrew, paragraphDirection, type Direction } from "@/lib/booklet/bidi";
 import type { StudySection } from "@printio/shared/library/daily/page";
 
@@ -47,10 +48,10 @@ interface LayoutFonts extends Fonts {
 }
 type FontKind = DrawOp["font"];
 const kindFont = (f: LayoutFonts, kind: FontKind): PDFFont =>
-  kind === "title" ? f.title ?? f.hebrew : kind === "hebrew" ? f.hebrew : kind === "rashi" ? f.rashi ?? f.hebrew : kind === "rashiLatin" ? f.rashiLatin ?? f.regular : kind === "bold" ? f.bold : f.regular;
-/** A Hebrew title is drawn in the title font when there is one, else the body Hebrew font; Rashi likewise falls back to the body fonts. */
+  kind === "title" ? f.title ?? f.hebrew : kind === "hebrew" || kind === "boldHebrew" ? f.hebrew : kind === "rashi" ? f.rashi ?? f.hebrew : kind === "rashiLatin" ? f.rashiLatin ?? f.regular : kind === "bold" ? f.bold : f.regular;
+/** A Hebrew title is drawn in the title font when there is one, else in the body Hebrew font made bold ("boldHebrew": the same letters drawn thicker); Rashi falls back to the body fonts. */
 const resolveKind = (f: LayoutFonts, kind: Para["kind"]): FontKind =>
-  kind === "title" ? (f.title ? "title" : "hebrew") : kind === "rashi" ? (f.rashi ? "rashi" : "hebrew") : kind === "rashiLatin" ? (f.rashiLatin ? "rashiLatin" : "regular") : kind;
+  kind === "title" ? (f.title ? "title" : "boldHebrew") : kind === "rashi" ? (f.rashi ? "rashi" : "hebrew") : kind === "rashiLatin" ? (f.rashiLatin ? "rashiLatin" : "regular") : kind;
 
 const LATIN_LETTER = /[A-Za-zÀ-ɏ]/;
 const charSets = new WeakMap<PDFFont, Set<number>>();
@@ -60,25 +61,41 @@ const hasLetters = (font: PDFFont, text: string): boolean => {
   return Array.from(text).every((ch) => !LATIN_LETTER.test(ch) || set!.has(ch.codePointAt(0)!));
 };
 
+/** Whether a font has a glyph for every character of a text (spaces aside). */
+const covers = (font: PDFFont, text: string): boolean => {
+  let set = charSets.get(font);
+  if (!set) charSets.set(font, (set = new Set(font.getCharacterSet())));
+  return Array.from(text).every((ch) => /\s/.test(ch) || set!.has(ch.codePointAt(0)!));
+};
+
+/** Cantillation marks and the meteg, which the English fonts have no glyphs for. */
+const FINE_MARKS = /[\u0591-\u05af\u05bd]/g;
+
+/** Opening words in bold: the title font when it has every letter and mark of them, else the font of the text drawn thicker, which always has them. */
+const boldHebrewLead = (f: LayoutFonts, text: string): { text: string; font: FontKind } => ({ text, font: f.title && covers(f.title, text) ? "title" : "boldHebrew" });
+
 /**
  * The font that draws one piece of a line (a run of one direction): a Hebrew font never draws English letters, nor an English font
  * Hebrew letters. Titles always take Latin pieces from the English bold font; a Hebrew paragraph only when its font lacks the letters.
  */
 function pieceKind(f: LayoutFonts, kind: FontKind, text: string): FontKind {
-  if (kind === "hebrew" || kind === "title" || kind === "rashi") {
+  if (kind === "hebrew" || kind === "title" || kind === "boldHebrew" || kind === "rashi") {
     if (hasHebrew(text) || !LATIN_LETTER.test(text)) return kind;
-    if (kind === "title") return "bold";
+    if (kind === "title" || kind === "boldHebrew") return "bold";
     if (hasLetters(kindFont(f, kind), text)) return kind;
     return kind === "rashi" && f.rashiLatin ? "rashiLatin" : "regular";
   }
   if (kind === "rashiLatin") return hasHebrew(text) ? (f.rashi ? "rashi" : "hebrew") : kind;
-  return f.latinReplaced && hasHebrew(text) ? "hebrew" : kind;
+  return f.latinReplaced && hasHebrew(text) ? (kind === "bold" ? "boldHebrew" : "hebrew") : kind;
 }
 
 export interface FillItem {
   title: string;
-  /** The item's title in Hebrew (e.g. "חומש - פרשת בראשית"): drawn instead of, or above, the English title, by the booklet's language. */
+  /** The item's title in Hebrew (e.g. "חומש - פרשת בראשית"): drawn instead of, or beside, the English title, by the booklet's language. */
   titleHe?: string;
+  /** What is learned in it ("Parshat Shemot, 1st portion (1:1-17)"), in the regular font under the title, and the same in Hebrew. */
+  subtitle?: string;
+  subtitleHe?: string;
   sections: StudySection[];
   /** A larger, centred heading drawn before this item: the day (a booklet arranged by day) or the study (arranged by study). Set on the first item of each group. */
   groupTitle?: string;
@@ -94,6 +111,8 @@ export interface ContentsRow {
   text: string;
   labelHe?: string;
   textHe?: string;
+  /** One entry with its text beneath the label, the Hebrew facing the English (a one-day booklet, one entry per study), instead of label and text in a row. */
+  facing?: boolean;
 }
 
 export interface CoverInput {
@@ -146,8 +165,8 @@ export interface DrawOp {
   width: number;
   size: number;
   bold: boolean;
-  /** Which font draws it: Hebrew paragraphs use "hebrew"; Hebrew titles "title" when a title font was given; Rashi "rashi" / "rashiLatin" when it has its own fonts. */
-  font: "regular" | "bold" | "hebrew" | "title" | "rashi" | "rashiLatin";
+  /** Which font draws it: Hebrew paragraphs use "hebrew"; Hebrew titles and opening words "title" when a title font was given, else "boldHebrew"; Rashi "rashi" / "rashiLatin" when it has its own fonts. */
+  font: "regular" | "bold" | "hebrew" | "title" | "boldHebrew" | "rashi" | "rashiLatin";
   dir: Direction;
   role: "heading" | "body" | "credit" | "number" | "cover" | "footer";
 }
@@ -214,17 +233,19 @@ const LINE = 1.28;
 const LINE_MAX = 1.5;
 const LINE_STEP = 0.01;
 const INK = rgb(0.07, 0.07, 0.09);
-const SHADE = rgb(0.95, 0.945, 0.93);
+const SHADE = rgb(0.962, 0.958, 0.948);
 const RULE = rgb(0.45, 0.45, 0.48);
 /** Space between the Hebrew and English columns; the verse number sits in it. */
 const GUTTER = 16;
-const BOX_PAD = 4;
+const BOX_PAD = 3;
 
 // The type scale, in body sizes: day or study group, study title, section heading, body, Rashi and notes, verse number, credit.
 const SCALE = { title: 1.3, group: 1.32, item: 1.15, section: 1.02, body: 1, rashi: 0.9, number: 0.8, credit: 0.75 };
 
 interface Para {
   text: string;
+  /** Opening words drawn bold, with the text running on after them on the same line (Rashi's opening words, a verse number). */
+  lead?: string;
   kind: "regular" | "bold" | "hebrew" | "title" | "rashi" | "rashiLatin";
   /** A right-to-left line kept at the left edge, where the English title next to it sits. */
   flushLeft?: boolean;
@@ -253,18 +274,35 @@ interface Row {
   item: number;
 }
 
+/** "Chapter 21" as a Hebrew heading; anything else has no Hebrew form here. */
+function chapterHe(heading: string): string | undefined {
+  const m = /^chapter (\d{1,3})$/i.exec(heading.trim());
+  return m && Number(m[1]) > 0 ? `פרק ${hebrewNumeral(Number(m[1]))}` : undefined;
+}
+
+const HEBREW_VALUES: Record<string, number> = { א: 1, ב: 2, ג: 3, ד: 4, ה: 5, ו: 6, ז: 7, ח: 8, ט: 9, י: 10, כ: 20, ל: 30, מ: 40, נ: 50, ס: 60, ע: 70, פ: 80, צ: 90, ק: 100, ר: 200, ש: 300, ת: 400 };
+/** A verse number for an English page: "כא" as "21". Anything that is not plain Hebrew letters stays as it is. */
+function numberEn(num: string): string {
+  const letters = num.replace(/[׳״'"]/g, "");
+  if (!/^[א-ת]+$/.test(letters) || /[ךםןףץ]/.test(letters)) return num;
+  return String(Array.from(letters).reduce((n, ch) => n + HEBREW_VALUES[ch]!, 0));
+}
+
 /** One title line: Hebrew letters mean the title font (right-to-left), anything else the English bold font. */
 const titleLine = (text: string, scale: number, flushLeft: boolean, before = 0): Para =>
   hasHebrew(text) ? { text, kind: "title", dir: paragraphDirection(text), scale, before, role: "heading", flushLeft } : { text, kind: "bold", dir: "ltr", scale, before, role: "heading" };
 
 /**
- * A title or heading row. With a Hebrew form: language "he" draws only that; "both" draws it large with the English one smaller beneath,
- * both where the English title sits alone (centred for the booklet's title, at the left edge for the rest); "en" draws only the English.
+ * A title or heading row. With a Hebrew form: language "he" draws only that; "en" draws only the English; "both" draws a centred title
+ * with the Hebrew large and the English smaller beneath, and any other title with each language at the head of its own column.
  */
 function heading(language: Language, text: string, textHe: string | undefined, scale: number, before: number, center = false, item = -1): Row {
   const he = textHe?.trim();
   const flushLeft = language !== "he";
   let left: Para[];
+  if (he && language === "both" && text.trim() && !center) {
+    return { left: [titleLine(he, scale * 1.08, false)], right: [titleLine(text, scale, false)], full: false, center, keepWithNext: true, before, item };
+  }
   if (he && language === "he") left = [titleLine(he, scale, false)];
   else if (he && language === "both" && text.trim()) left = [titleLine(he, scale * 1.2, flushLeft), titleLine(text, Math.max(0.85, scale * 0.72), flushLeft, 0.1)];
   else if (he && language === "both") left = [titleLine(he, scale * 1.2, flushLeft)];
@@ -279,26 +317,47 @@ function rows(input: FillInput): Row[] {
   const he = (text: string, scale: number, before = 0, rashi = false): Para => ({ text, kind: rashi ? "rashi" : "hebrew", dir: "rtl", scale, before, role: "body" });
   // English is set in David Libre, which has the letters and vowel marks but no cantillation marks: leave those out of Hebrew words quoted inside English.
   // A non-breaking hyphen ("G‑d") is drawn as a plain hyphen: the English fonts have no glyph for it and would show an empty box.
-  const en = (text: string, scale: number, before = 0, kind: Para["kind"] = "regular"): Para => ({ text: text.replace(/[֑-ֽ֯]/g, "").replace(/‑/g, "-"), kind, dir: "ltr", scale, before, role: "body" });
+  const en = (text: string, scale: number, before = 0, kind: Para["kind"] = "regular"): Para => ({ text: text.replace(FINE_MARKS, "").replace(/‑/g, "-"), kind, dir: "ltr", scale, before, role: "body" });
 
   input.items.forEach((item, idx) => {
     const grouped = !!(item.groupTitle?.trim() || item.groupTitleHe?.trim());
     if (grouped) {
       out.push({ ...heading(input.language, item.groupTitle ?? "", item.groupTitleHe, SCALE.group, out.length === 0 ? 0 : 1.5, true, idx), rule: "ornament" });
     }
-    out.push({ ...heading(input.language, item.title, item.titleHe, SCALE.item, grouped ? 0.7 : 1, false, idx), rule: "thin" });
+    const title = heading(input.language, item.title, item.titleHe, SCALE.item, grouped ? 0.7 : 1, false, idx);
+    // What is learned, in the regular font under the study's name: each language under its own title.
+    const sub = item.subtitle?.trim();
+    const subHe = item.subtitleHe?.trim();
+    const under = (p: Para): Para => ({ ...p, role: "heading", before: 0 });
+    if (title.full) {
+      if (input.language === "he" && (subHe || item.titleHe?.trim())) {
+        // No English line under a Hebrew title in a Hebrew booklet.
+        if (subHe) title.left.push(under(he(subHe, SCALE.rashi)));
+      } else if (sub) title.left.push(under(en(sub, SCALE.rashi)));
+    } else {
+      if (subHe) title.left.push(under(he(subHe, SCALE.rashi)));
+      if (sub) title.right.push(under(en(sub, SCALE.rashi)));
+    }
+    out.push({ ...title, rule: "thin" });
     for (const section of item.sections) {
-      if (section.heading && section.heading !== item.title) out.push(heading(input.language, section.heading, undefined, SCALE.section, 0.7, false, idx));
+      if (section.heading && section.heading !== item.title) out.push(heading(input.language, section.heading, chapterHe(section.heading), SCALE.section, 0.7, false, idx));
       for (const b of section.blocks) {
         const rashi = b.kind === "rashi";
         const scale = rashi || b.kind === "note" ? SCALE.rashi : SCALE.body;
         const hePart: Para[] = [];
         const enPart: Para[] = [];
-        if (rashi && b.leadHe) hePart.push(he(b.leadHe, scale, 0, true));
-        if (b.he) hePart.push(he(b.he, scale, rashi && b.leadHe ? 0.15 : 0, rashi));
-        if (rashi && b.leadEn) enPart.push(en(b.leadEn, scale, 0, "bold"));
-        if (b.en) enPart.push(en(b.en, scale, rashi && b.leadEn ? 0.15 : 0, rashi ? "rashiLatin" : "regular"));
-        const base = { before: rashi ? 0.5 : 0.55, item: idx, ...(rashi ? { shade: true } : {}) };
+        // Opening words are bold with the text running on after them, as Rashi is always printed. One language alone has no middle
+        // column for the verse numbers, so there the number opens the verse.
+        const num = b.kind === "verse" && !both ? b.num : undefined;
+        const leadHe = b.leadHe || num;
+        // Where the source's English title is only the Hebrew words ("מִסִּים - is from the word..."), those words open the English too.
+        const leadEn = b.leadEn || (rashi && b.en ? b.leadHe?.replace(/[.:]\s*$/, "") : undefined) || (num ? numberEn(num) : undefined);
+        if (b.he || b.leadHe) hePart.push({ ...he(b.he, scale, 0, rashi), ...(leadHe ? { lead: leadHe } : {}) });
+        // Some Rashi translations start with the dash that joined them to their title.
+        const enText = rashi && b.leadEn ? b.en.replace(/^\s*[-–—]\s+/, "") : b.en;
+        if (b.en || b.leadEn) enPart.push({ ...en(enText, scale, 0, rashi ? "rashiLatin" : "regular"), ...(leadEn ? { lead: en(leadEn, scale).text } : {}) });
+        // Rashi on one verse is one quiet panel: its comments stand close together.
+        const base = { before: rashi ? (out[out.length - 1]?.shade ? 0.12 : 0.4) : 0.55, item: idx, ...(rashi ? { shade: true } : {}) };
         if (both) {
           if (hePart.length === 0 && enPart.length === 0) continue;
           out.push({ left: hePart, right: enPart, full: false, num: b.kind === "verse" ? b.num : undefined, ...base });
@@ -335,34 +394,70 @@ type Measure = ReturnType<typeof measurer>;
 
 const wordsOf = (text: string): string[] => text.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
 
-/** Breaks text into lines that fit `maxWidth`; a word wider than a line is cut by letters rather than overflowing. */
-function wrap(text: string, font: FontKind, size: number, maxWidth: number, measure: Measure): { text: string; width: number }[] {
-  const words = wordsOf(text);
-  const space = measure(font, size, " ");
-  const lines: { text: string; width: number }[] = [];
-  let line = "";
-  let lineW = 0;
-  for (const word of words) {
-    let w = measure(font, size, word);
-    if (line && lineW + space + w <= maxWidth) {
-      line += " " + word;
-      lineW += space + w;
+/** A run of words of one line in one font. */
+interface Seg {
+  text: string;
+  width: number;
+  font: FontKind;
+}
+interface WrappedLine {
+  segs: Seg[];
+  width: number;
+}
+interface Word {
+  text: string;
+  font: FontKind;
+}
+
+/** A paragraph's words, each with the font that draws it: the bold opening words first, then the text. */
+function paraWordList(p: Para, fonts: LayoutFonts): Word[] {
+  const body = resolveKind(fonts, p.kind);
+  const lead = !p.lead ? null : hasHebrew(p.lead) ? boldHebrewLead(fonts, p.lead) : { text: p.lead, font: "bold" as const };
+  return [...(lead ? wordsOf(lead.text).map((text) => ({ text, font: lead.font })) : []), ...wordsOf(p.text).map((text) => ({ text, font: body }))];
+}
+
+/** Breaks words into lines that fit `maxWidth`; a word wider than a line is cut by letters rather than overflowing. The space before a word is that word's own. */
+function wrapWords(words: readonly Word[], size: number, maxWidth: number, measure: Measure): WrappedLine[] {
+  const lines: WrappedLine[] = [];
+  let line: WrappedLine = { segs: [], width: 0 };
+  const add = (text: string, font: FontKind, w: number, space: number) => {
+    const last = line.segs[line.segs.length - 1];
+    if (last && last.font === font) {
+      last.text += " " + text;
+      last.width += space + w;
+    } else line.segs.push({ text, font, width: w });
+    line.width += (last ? space : 0) + w;
+  };
+  const flush = () => {
+    if (line.segs.length > 0) lines.push(line);
+    line = { segs: [], width: 0 };
+  };
+  for (const { text, font } of words) {
+    const space = measure(font, size, " ");
+    let w = measure(font, size, text);
+    if (line.segs.length > 0 && line.width + space + w <= maxWidth) {
+      add(text, font, w, space);
       continue;
     }
-    if (line) lines.push({ text: line, width: lineW });
-    let rest = word;
+    flush();
+    let rest = text;
     while (w > maxWidth && rest.length > 1) {
       let cut = rest.length - 1;
       while (cut > 1 && measure(font, size, rest.slice(0, cut)) > maxWidth) cut--;
-      lines.push({ text: rest.slice(0, cut), width: measure(font, size, rest.slice(0, cut)) });
+      add(rest.slice(0, cut), font, measure(font, size, rest.slice(0, cut)), space);
+      flush();
       rest = rest.slice(cut);
       w = measure(font, size, rest);
     }
-    line = rest;
-    lineW = w;
+    add(rest, font, w, space);
   }
-  if (line) lines.push({ text: line, width: lineW });
+  flush();
   return lines;
+}
+
+/** Breaks a text in one font into lines. */
+function wrap(text: string, font: FontKind, size: number, maxWidth: number, measure: Measure): { text: string; width: number }[] {
+  return wrapWords(wordsOf(text).map((t) => ({ text: t, font })), size, maxWidth, measure).map((l) => ({ text: l.segs[0]!.text, width: l.width }));
 }
 
 /** Breaks a list ("Chumash with Rashi, Tanya, Rambam (1 perek)") between its entries, never inside one (unless one entry is wider than a line). */
@@ -390,9 +485,8 @@ export interface ParaWords {
 }
 
 function paraWords(p: Para, fonts: LayoutFonts, size: number, measure: Measure): ParaWords {
-  const font = resolveKind(fonts, p.kind);
   const sz = size * p.scale;
-  return { words: wordsOf(p.text).map((w) => measure(font, sz, w)), space: measure(font, sz, " ") };
+  return { words: paraWordList(p, fonts).map((w) => measure(w.font, sz, w.text)), space: measure(resolveKind(fonts, p.kind), sz, " ") };
 }
 
 /** How many lines a paragraph takes in a column, breaking between words exactly as `wrap` does. */
@@ -443,10 +537,9 @@ export function chooseHebrewShare(pairs: readonly SharePair[], width: number, sp
 
 /** One laid-out line of a column, waiting to be placed on a page. */
 interface ColLine {
-  text: string;
+  segs: Seg[];
   width: number;
   size: number;
-  font: FontKind;
   flushLeft: boolean;
   dir: Direction;
   role: DrawOp["role"];
@@ -460,10 +553,9 @@ function column(paras: Para[], fonts: LayoutFonts, size: number, width: number, 
   const out: ColLine[] = [];
   paras.forEach((p, pi) => {
     const sz = size * p.scale;
-    const font = resolveKind(fonts, p.kind);
     const lh = sz * line;
-    wrap(p.text, font, sz, width, measure).forEach((l, li) => {
-      out.push({ text: l.text, width: l.width, size: sz, font, flushLeft: !!p.flushLeft, dir: p.dir, role: p.role, lh, h: lh + (li === 0 && pi > 0 ? p.before * size : 0) });
+    wrapWords(paraWordList(p, fonts), sz, width, measure).forEach((l, li) => {
+      out.push({ segs: l.segs, width: l.width, size: sz, flushLeft: !!p.flushLeft, dir: p.dir, role: p.role, lh, h: lh + (li === 0 && pi > 0 ? p.before * size : 0) });
     });
   });
   return out;
@@ -507,7 +599,7 @@ function layout(input: FillInput, fonts: LayoutFonts, size: number, measure: Mea
     const pairs = new Map<number, SharePair[]>();
     if (split === "auto") {
       for (const row of all) {
-        if (row.full) continue;
+        if (row.full || row.keepWithNext) continue;
         const list = pairs.get(row.item) ?? [];
         const scale = Math.max(...[...row.left, ...row.right].map((p) => p.scale), 0.1);
         list.push({ he: row.left.map((p) => paraWords(p, fonts, size, measure)), en: row.right.map((p) => paraWords(p, fonts, size, measure)), weight: scale });
@@ -540,6 +632,7 @@ function layout(input: FillInput, fonts: LayoutFonts, size: number, measure: Mea
     const total = p.total;
     // Keep a short row together; a heading also stays with whatever follows it: the headings right after it and the first lines of the text.
     const pageH = top - bottom;
+    const staysWhole = (h: number) => h <= Math.max(4 * size * line, pageH * 0.18);
     let need = total + gap;
     if (row.keepWithNext) {
       let j = index + 1;
@@ -548,9 +641,10 @@ function layout(input: FillInput, fonts: LayoutFonts, size: number, measure: Mea
         j++;
       }
       const next = prepared[j];
-      if (next) need += next.row.before * size + 2 * next.pad + Math.min(next.total, 2 * size * line);
+      // A short row is never split, so a heading needs room for all of it; a long one only for its first lines.
+      if (next) need += next.row.before * size + (staysWhole(next.total) ? next.total : 2 * next.pad + 2 * size * line);
     }
-    const together = row.keepWithNext || total <= Math.max(4 * size * line, pageH * 0.18);
+    const together = row.keepWithNext || staysWhole(total);
     if (!first && y - need < bottom - size * line * 0.2 && together && need <= pageH) newPage();
     else if (!first) y -= gap;
     first = false;
@@ -589,7 +683,14 @@ function layout(input: FillInput, fonts: LayoutFonts, size: number, measure: Mea
           const h = startOfRow && k === from ? l.lh : l.h;
           yy -= h;
           const x = row.center ? (left + right - l.width) / 2 : l.flushLeft ? x0 : l.dir === "rtl" || rtlSide ? x1 - l.width : x0;
-          emit({ logical: l.text, x, y: yy + l.lh * 0.22, width: l.width, size: l.size, bold: l.font === "bold", font: l.font, dir: l.dir, role: l.role });
+          // The runs of a line follow each other in reading order: from the right for Hebrew, from the left for English.
+          let at = l.dir === "rtl" ? x + l.width : x;
+          l.segs.forEach((g, gi) => {
+            const space = gi > 0 ? measure(g.font, l.size, " ") : 0;
+            at += l.dir === "rtl" ? -(space + g.width) : space;
+            emit({ logical: g.text, x: at, y: yy + l.lh * 0.22, width: g.width, size: l.size, bold: g.font === "bold" || g.font === "boldHebrew", font: g.font, dir: l.dir, role: l.role });
+            if (l.dir !== "rtl") at += g.width;
+          });
         }
       };
       if (row.full) place(L, li, a.n, hebrewX, hebrewX + heW, false);
@@ -605,7 +706,11 @@ function layout(input: FillInput, fonts: LayoutFonts, size: number, measure: Mea
           emit({ logical: row.num, x: hebrewX + heW + (GUTTER - nw) / 2, y: cy - lh0 + lh0 * 0.22, width: nw, size: numSize, bold: false, font: numKind, dir: "rtl", role: "number" });
         }
       }
-      if (row.shade) rects[rects.length - 1]!.push({ x: left, y: boxTop - used - 2 * pad, width: right - left, height: used + 2 * pad });
+      if (row.shade) {
+        // One comment right after another on the same page: one panel, not a box each.
+        const joined = startOfRow && prepared[index - 1]?.row.shade && boxTop < top - 0.01 ? gap : 0;
+        rects[rects.length - 1]!.push({ x: left, y: boxTop - used - 2 * pad, width: right - left, height: used + 2 * pad + joined });
+      }
       y = boxTop - used - 2 * pad;
       li += a.n;
       ri += b.n;
@@ -715,7 +820,7 @@ function coverPage(input: FillInput, fonts: LayoutFonts, measure: Measure): { op
     for (const l of wrap(t, font, size, maxW, measure)) {
       stack.push({
         h: lh,
-        draw: (top) => ops.push({ logical: l.text, x: (x0 + x1 - l.width) / 2, y: top - lh + lh * 0.25, width: l.width, size, bold: font === "bold", font, dir: hasHebrew(l.text) ? "rtl" : "ltr", role: "cover" }),
+        draw: (top) => ops.push({ logical: l.text, x: (x0 + x1 - l.width) / 2, y: top - lh + lh * 0.25, width: l.width, size, bold: font === "bold" || font === "boldHebrew", font, dir: hasHebrew(l.text) ? "rtl" : "ltr", role: "cover" }),
       });
     }
   };
@@ -764,9 +869,37 @@ function coverPage(input: FillInput, fonts: LayoutFonts, measure: Measure): { op
       const labelKind = (he: boolean): FontKind => resolveKind(fonts, he ? "title" : "bold");
       const textKind = (he: boolean): FontKind => (he ? "hebrew" : "regular");
       const labelText = (l: string) => (l ? `${l}:` : "");
+      const facing = cover.contents.some((r) => r.facing);
       const labelW = (he: boolean) => Math.max(0, ...list.flat().filter((v) => v.he === he && v.label).map((v) => measure(labelKind(he), cs, labelText(v.label)))) + cs * 0.7;
       const widths = { he: labelW(true), en: labelW(false) };
       const lh = cs * 1.3;
+      if (facing) {
+        // One entry per study: its name in English at the left edge, in Hebrew at the right (or the one language of the booklet), and the portion under it.
+        const small = cs * 0.86;
+        const slh = small * 1.3;
+        const enW = lang === "both" ? maxW * 0.56 : maxW;
+        const heW = lang === "both" ? maxW - enW - cs : maxW;
+        const pads = cs * 0.5;
+        cover.contents.forEach((r, ri) => {
+          const put = (text: string, kind: FontKind, size: number, hebrew: boolean, w: number) => (text && lang !== (hebrew ? "en" : "he") ? wrap(text, kind, size, w, measure).map((l) => ({ ...l, kind, size, hebrew })) : []);
+          const names = [put(r.label.trim(), "bold", cs, false, enW), put(r.labelHe?.trim() ?? "", resolveKind(fonts, "title"), cs, true, heW)];
+          const parts = [put(r.text.trim(), "regular", small, false, enW), put(r.textHe?.trim() ?? "", "hebrew", small, true, heW)];
+          const nameLines = Math.max(names[0]!.length, names[1]!.length, 1);
+          const partLines = Math.max(parts[0]!.length, parts[1]!.length);
+          blocks.push({
+            h: nameLines * lh + partLines * slh + 2 * pads,
+            draw: (t) => {
+              if (ri > 0) rules.push({ x1: x0, y1: t, x2: x1, y2: t, thickness: 0.3 });
+              const y0 = t - pads;
+              const line = (l: (typeof names)[0][0], base: number) =>
+                ops.push({ logical: l.text, x: l.hebrew ? x1 - l.width : x0, y: base, width: l.width, size: l.size, bold: l.kind === "bold" || l.kind === "boldHebrew", font: l.kind, dir: l.hebrew ? "rtl" : "ltr", role: "cover" });
+              for (const side of names) side.forEach((l, i) => line(l, y0 - (i + 1) * lh + lh * 0.25));
+              for (const side of parts) side.forEach((l, i) => line(l, y0 - nameLines * lh - (i + 1) * slh + slh * 0.25));
+            },
+          });
+        });
+        return { blocks, h: blocks.reduce((s, b) => s + b.h, 0) };
+      }
       list.forEach((vs, di) => {
         if (di > 0) blocks.push({ h: cs * (lang === "both" ? 0.75 : 0.45), draw: () => undefined });
         for (const v of vs) {
@@ -778,9 +911,9 @@ function coverPage(input: FillInput, fonts: LayoutFonts, measure: Measure): { op
             draw: (top) => {
               const base = (i: number) => top - (i + 1) * lh + lh * 0.25;
               if (v.label) {
-                const t = labelText(v.label);
+                const t = v.text ? labelText(v.label) : v.label;
                 const w = measure(labelKind(v.he), cs, t);
-                ops.push({ logical: t, x: v.he ? x1 - w : x0, y: base(0), width: w, size: cs, bold: !v.he, font: labelKind(v.he), dir: v.he ? "rtl" : "ltr", role: "cover" });
+                ops.push({ logical: t, x: v.he ? x1 - w : x0, y: base(0), width: w, size: cs, bold: labelKind(v.he) !== "title", font: labelKind(v.he), dir: v.he ? "rtl" : "ltr", role: "cover" });
               }
               lines.forEach((l, i) => {
                 ops.push({ logical: l.text, x: v.he ? x1 - lw - l.width : x0 + lw, y: base(i), width: l.width, size: cs, bold: false, font: textKind(v.he), dir: v.he ? "rtl" : "ltr", role: "cover" });
@@ -909,8 +1042,9 @@ export async function buildFilledPdf(input: FillInput): Promise<FillResult> {
       let x = op.x;
       const runs = drawableRuns(op.logical, op.dir);
       for (const r of runs) {
-        const font = kindFont(fonts, pieceKind(fonts, op.font, r.visual));
-        drawShaped(page, r.draw, { x, y: op.y, size: op.size, font, color: INK });
+        const kind = pieceKind(fonts, op.font, r.visual);
+        const font = kindFont(fonts, kind);
+        drawShaped(page, r.draw, { x, y: op.y, size: op.size, font, color: INK, bolder: kind === "boldHebrew" && !isBoldFont(font) });
         // Only a line made of several pieces needs each piece measured; the usual single piece does not.
         if (runs.length > 1) x += widthOfShaped(font, r.draw, op.size);
       }

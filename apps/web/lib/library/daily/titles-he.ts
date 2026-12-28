@@ -196,3 +196,11 @@ export function hebrewPortionName(study: string, englishPortion: string | null |
   }
   return null;
 }
+
+const ALIYOS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שביעי"];
+
+/** "ראשון" for "Parshat Shemot, 1st Portion (...)"; null when the line names no portion from 1 to 7. */
+export function hebrewAliyah(englishPortion: string): string | null {
+  const m = /\b([1-7])(?:st|nd|rd|th) Portion\b/i.exec(englishPortion);
+  return m ? ALIYOS[Number(m[1]) - 1]! : null;
+}

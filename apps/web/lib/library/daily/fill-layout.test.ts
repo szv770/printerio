@@ -118,10 +118,10 @@ describe("column widths on the page", () => {
     expect(r.plan.shares).toEqual([share]);
     const { englishLeft } = edges(r);
     expect(englishLeft).toBeCloseTo(28 + inner * share + 16, 1);
-    // Rashi (smaller, inside the shaded box with its 4pt padding) splits at the same share of its own width.
+    // Rashi (smaller, inside the shaded box with its 3pt padding) splits at the same share of its own width.
     const rashi = body(r).filter((o) => o.size < r.fontSize && o.dir === "ltr");
     expect(rashi.length).toBeGreaterThan(0);
-    expect(Math.min(...rashi.map((o) => o.x))).toBeCloseTo(28 + 4 + (inner - 8) * share + 16, 1);
+    expect(Math.min(...rashi.map((o) => o.x))).toBeCloseTo(28 + 3 + (inner - 6) * share + 16, 1);
     expect(r.plan.rects.flat().length).toBeGreaterThan(0);
   });
 
@@ -150,7 +150,7 @@ describe("the front page, the footer and the look", () => {
     const text = coverText(r);
     expect(r.plan.pages[0]!.every((o) => o.role === "cover")).toBe(true);
     for (const t of ["לימוד יומי", "Daily Study", cover.dateHe, cover.dateEn, "In this booklet", "בחוברת זו", "Monday:", "יום שני:", cover.contents[0]!.text, cover.contents[0]!.textHe]) expect(text).toContain(t);
-    expect(r.plan.pages[1]!.some((o) => o.role === "heading" && o.logical === "חומש - פרשת בראשית")).toBe(true);
+    expect(r.plan.pages[1]!.some((o) => o.role === "heading" && o.logical.startsWith("חומש"))).toBe(true);
     // the booklet's title is on the front page only
     expect(r.plan.pages.slice(1).flat().some((o) => o.logical === "Daily Study")).toBe(false);
     expect(r.pages % 4).toBe(0);
@@ -262,7 +262,8 @@ describe("fonts by job", () => {
     const r = await buildFilledPdf(base(rashiBlocks));
     const ops = r.plan.pages.flat();
     expect(ops.some((o) => o.font === "rashi" || o.font === "rashiLatin")).toBe(false);
-    expect(ops.filter((o) => o.role === "body" && o.dir === "rtl").every((o) => o.font === "hebrew")).toBe(true);
+    expect(ops.filter((o) => o.role === "body" && o.dir === "rtl").every((o) => o.font === "hebrew" || o.font === "boldHebrew")).toBe(true);
+    expect(ops.some((o) => o.role === "body" && o.dir === "rtl" && o.font === "hebrew")).toBe(true);
   });
 
   it("a Rashi font that cannot be read is refused with the plain message", async () => {

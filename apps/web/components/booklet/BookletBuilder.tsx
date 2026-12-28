@@ -1,5 +1,6 @@
 "use client";
 
+import { preferredHebrewFont } from "@/lib/booklet/font-roles";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -26,8 +27,10 @@ const nameFromFile = (n: string) => n.replace(/\.pdf$/i, "").replace(/_+/g, " ")
 
 /** Builds one PDF from several (cover, contents, the chosen pages of each), then opens the normal Print page with it. */
 // Shared with the daily-study form: one remembered Hebrew font, title font and English font.
-const FONT_KEY = "printio.daily.hebrewFont";
-const TITLE_FONT_KEY = "printio.daily.titleFont";
+// New names on 2026-12-28, when booklets began to start in SBL Hebrew: choices made before that are not read. "default" is Printio's own font.
+const FONT_KEY = "printio.booklet.hebrewFont";
+const TITLE_FONT_KEY = "printio.booklet.titleFont";
+const OWN_FONT = "default";
 const LATIN_FONT_KEY = "printio.daily.latinFont";
 // Off until switched on, then remembered in this browser.
 const COVER_KEY = "printio.booklet.cover";
@@ -97,7 +100,10 @@ export function BookletBuilder({
   const [sponsorLine, setSponsorLine] = useState(() => readDraft()?.sponsorLine ?? "");
   const [backPage, setBackPage] = useState(() => readDraft()?.backPage ?? true);
   const [sheet, setSheet] = useState<SheetChoice>(() => readDraft()?.sheet ?? "letter");
-  const [fontId, setFontId] = useState(() => readChoice(FONT_KEY, hebrewFonts.map((f) => f.id), ""));
+  const [fontId, setFontId] = useState(() => {
+    const saved = readChoice(FONT_KEY, [OWN_FONT, ...hebrewFonts.map((f) => f.id)], preferredHebrewFont(hebrewFonts)?.id ?? "");
+    return saved === OWN_FONT ? "" : saved;
+  });
   const [titleFontId, setTitleFontId] = useState(() => readChoice(TITLE_FONT_KEY, hebrewFonts.map((f) => f.id), ""));
   const [latinFontId, setLatinFontId] = useState(() =>
     readChoice(LATIN_FONT_KEY, [...englishFonts.map((f) => f.id), ...latinOrgFonts.map((f) => f.id)], englishFonts[0]?.id ?? ""),
@@ -394,7 +400,7 @@ export function BookletBuilder({
               value={fontId}
               onChange={(e) => {
                 setFontId(e.target.value);
-                saveChoice(FONT_KEY, e.target.value);
+                saveChoice(FONT_KEY, e.target.value || OWN_FONT);
               }}
               disabled={building}
               className="min-h-11 w-full rounded-[var(--radius-control)] border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 text-base"
@@ -420,7 +426,7 @@ export function BookletBuilder({
               disabled={building}
               className="min-h-11 w-full rounded-[var(--radius-control)] border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 text-base"
             >
-              <option value="">Same as the Hebrew font</option>
+              <option value="">Same as the Hebrew font, in bold</option>
               {hebrewFonts.map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.name}

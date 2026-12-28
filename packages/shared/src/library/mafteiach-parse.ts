@@ -120,7 +120,8 @@ export function parseLikkutSichos(html: string): LikkutPage {
   const root = parseDocument(html);
   const volumes: LikkutPage["volumes"] = [];
   let current: number | null = null;
-  for (const b of root.querySelectorAll("button.volume")) {
+  // The volume switches were <button>s and are now <a> links; both carry id "volume_N".
+  for (const b of root.querySelectorAll(".volume")) {
     const n = Number(/^volume_(\d+)$/.exec(b.id)?.[1]);
     if (!Number.isInteger(n)) continue;
     volumes.push({ n, label: textOf(b) });

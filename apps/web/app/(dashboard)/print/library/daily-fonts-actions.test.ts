@@ -91,9 +91,9 @@ describe("buildDailyBookletAction: Hebrew titles", () => {
     expect(input.titleHe).toBe("לימוד יומי");
     expect(input.cover.dateHe).toBe("יום שני, כ״ב חשון תשפ״ז");
     expect(input.cover.dateEn).toBe("Monday, November 2, 2026");
-    expect(input.items.map((i) => i.titleHe)).toEqual(["חומש - פרשת חיי שרה", "תניא", "רמב״ם - פרק אחד"]);
-    // The English titles are unchanged.
-    expect(input.items[1]!.title).toMatch(/^Tanya - /);
+    expect(input.items.map((i) => i.titleHe)).toEqual(["חומש", "תניא", "רמב״ם - פרק אחד"]);
+    expect(input.items[0]).toMatchObject({ subtitleHe: expect.stringMatching(/^פרשת חיי שרה/) });
+    expect(input.items[1]!.title).toBe("Tanya");
     // No font chosen: the renderer falls back to its own defaults.
     expect(input.titleFont).toBeUndefined();
     expect(input.latinFont).toBeUndefined();

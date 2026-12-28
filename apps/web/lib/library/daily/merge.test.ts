@@ -34,13 +34,17 @@ const day = (date: string, mark: string, studies = ["chumash", "tanya", "hayomyo
 const all = ["chumash", "tanya", "hayomyom", "rambam3", "rambam1"] as const;
 
 describe("mergeDays: what goes in the booklet, in what order", () => {
-  it("one day: the studies in the printing order, no day headings, one line of contents for the day", () => {
+  it("one day: the studies in the printing order, no day headings, and the front page lists each study with what is learned in it", () => {
     const res = mergeDays({ days: [day(MON, "a")], studies: ["rambam1", "chumash", "tanya"], arrange: "study", skipMissing: false });
     if (!res.ok) throw new Error(res.message);
     expect(res.items.map((i) => i.title.split(" - ")[0])).toEqual(["Chumash with Rashi", "Tanya", "Rambam (1 chapter)"]);
-    expect(res.items[0]!.titleHe).toBe("חומש - פרשת חיי שרה");
+    expect(res.items[0]).toMatchObject({ title: "Chumash with Rashi", titleHe: "חומש", subtitle: "Parshat Chayei Sarah, 2nd portion", subtitleHe: "פרשת חיי שרה, שני" });
     expect(res.items.some((i) => i.groupTitle || i.groupTitleHe)).toBe(false);
-    expect(res.contents).toEqual([{ label: "Monday", text: "Chumash with Rashi, Tanya, Rambam (1 perek)", labelHe: "יום שני", textHe: "חומש עם רש״י, תניא, רמב״ם (פרק אחד)" }]);
+    expect(res.contents).toEqual([
+      { label: "Chumash with Rashi", text: "Parshat Chayei Sarah, 2nd portion", labelHe: "חומש עם רש״י", textHe: "פרשת חיי שרה, שני", facing: true },
+      { label: "Tanya", text: "tanya portion a", labelHe: "תניא", textHe: "", facing: true },
+      { label: "Rambam (1 perek)", text: "rambam1 portion a", labelHe: "רמב״ם (פרק אחד)", textHe: "", facing: true },
+    ]);
     expect(res.dates).toEqual([MON]);
     expect(res.skipped).toEqual([]);
   });
@@ -66,7 +70,7 @@ describe("mergeDays: what goes in the booklet, in what order", () => {
     expect(res.items.map((i) => i.title.split(" - ")[0])).toEqual(["Monday, November 2", "Tuesday, November 3", "Wednesday, November 4", "Monday, November 2", "Tuesday, November 3", "Wednesday, November 4"]);
     expect(res.items.map((i) => i.groupTitle)).toEqual(["Chumash with Rashi", undefined, undefined, "Tanya", undefined, undefined]);
     expect(res.items[0]!.groupTitleHe).toBe("חומש");
-    expect(res.items[0]!.titleHe).toBe("יום שני, כ״ב חשון תשפ״ז - פרשת חיי שרה");
+    expect(res.items[0]).toMatchObject({ titleHe: "יום שני, כ״ב חשון תשפ״ז", subtitleHe: "פרשת חיי שרה, שני" });
     expect(res.items[3]!.sections[0]!.blocks[0]!.he).toContain("atanya");
     expect(res.contents.map((c) => `${c.label}: ${c.text}`)).toEqual(["Chumash with Rashi: Monday, Tuesday, Wednesday", "Tanya: Monday, Tuesday, Wednesday"]);
     expect(res.contents[1]).toMatchObject({ labelHe: "תניא", textHe: "יום שני, יום שלישי, יום רביעי" });
