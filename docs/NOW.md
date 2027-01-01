@@ -12,7 +12,13 @@ fresh one with no memory. This file is the baton. Keep it short and current; his
    Put the branch name and last commit on every in-progress item below.
 4. Move finished items to `docs/FEATURES.md` / the dated docs. Do not let this file grow past about 100 lines.
 
-Last updated: 2026-12-24 (plan for the cloud move). Next: `docs/PLAN-CLOUD-MOVE.md` phase 0.
+Last updated: 2027-01-01. Next: whatever the owner picks; the cloud move plan is `docs/PLAN-CLOUD-MOVE.md`.
+
+## Newest (owner ran Update server and is happy with it, 2027-01-01): #198, #199, #200 are live
+- #199 booklet builder (big files, everything but the files optional); #200 new library screens, Chitas booklets in SBL Hebrew with bold titles
+  (owner: "the bold titles look good"; whether that was on paper or on screen was not said). Details: end of `docs/daily-study.md`.
+- #198 early warnings is in the code and migration 0069 is on the live database, but the watcher is **not deployed**. It waits on the owner:
+  a Cloudflare key with Hyperdrive and SSL rights (the old key's end date was 2026-12-30), the Supabase SSL certificate, a new Jev key. Then ask before going live.
 
 ## How the owner deploys (do not break this)
 - Only the website's **Update server** button (pulls `claude/upcoming-large-project-3d2j9p`, installs, restarts, rebuilds the website).
